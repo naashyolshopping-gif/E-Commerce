@@ -30,7 +30,7 @@ export const getCart = asyncHandler(async (req, res) => {
 });
 
 export const addToCart = asyncHandler(async (req, res) => {
-  const { productId, sku, quantity = 1, attributes } = req.body;
+  const { productId, sku, quantity = 1, attributes, productReferralCode } = req.body;
   const product = await Product.findById(productId);
   if (!product || !product.isActive) {
     res.status(404);
@@ -66,8 +66,9 @@ export const addToCart = asyncHandler(async (req, res) => {
     }
     existing.quantity = newQty;
     if (attributes) existing.attributes = attributes;
+    if (productReferralCode) existing.productReferralCode = productReferralCode.toUpperCase().trim();
   } else {
-    cart.items.push({ product: productId, sku: cartSku, quantity, attributes });
+    cart.items.push({ product: productId, sku: cartSku, quantity, attributes, productReferralCode: productReferralCode ? productReferralCode.toUpperCase().trim() : null });
   }
   await cart.save();
   

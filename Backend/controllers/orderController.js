@@ -9,7 +9,7 @@ import User from "../models/User.js";
 import Inventory from "../models/Inventory.js";
 import Return from "../models/Return.js";
 import { calculateStatus } from "./inventoryController.js";
-import { rewardReferrer } from "./referralController.js";
+import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import { logTransaction } from "./transactionController.js";
 import Setting from "../models/Setting.js";
@@ -178,7 +178,24 @@ export const createOrder = asyncHandler(async (req, res) => {
     const itemDeliveryCharge = paymentMethod === "cod" && !hasGlobalCodCharge
       ? (Number(product.deliveryCharge) || 0) * qty
       : 0;
+
+    const refCode = line.productReferralCode || (req.body.productReferrals && req.body.productReferrals[product._id.toString()]) || req.body.productReferralCode || null;
+    let productReferrerId = null;
+    if (refCode) {
+      const refUser = await User.findOne({
+        $or: [
+          { referralCode: String(refCode).toUpperCase().trim() },
+          { referralCode: String(refCode).toLowerCase().trim() },
+        ],
+      }).select("_id");
+      if (refUser && refUser._id.toString() !== req.user._id.toString()) {
+        productReferrerId = refUser._id;
+      }
+    }
+
     items.push({
+      productReferrer: productReferrerId,
+      productReferralCode: productReferrerId ? String(refCode).toUpperCase().trim() : null,
       productId: product._id,
       sku: line.sku,
       title: `${product.title} (${line.sku})`,
@@ -248,6 +265,37 @@ export const createOrder = asyncHandler(async (req, res) => {
       }
     }
   }
+  let customerDiscount = 0;
+  try {
+    const refSettings = await getStoredReferralSettings();
+    if (refSettings.generalEnabled !== false && Number(refSettings.customerDiscountValue) > 0 && req.user.referredBy) {
+      const priorCount = await Order.countDocuments({
+        user: req.user._id,
+        paymentStatus: { $ne: "failed" },
+      });
+      if (priorCount === 0) {
+        const isGeneralPercent = String(refSettings.customerDiscountType || "").toLowerCase().includes("percent");
+        const val = Number(refSettings.customerDiscountValue);
+        customerDiscount += isGeneralPercent ? (itemsSubtotal * val) / 100 : Math.min(val, itemsSubtotal);
+      }
+    }
+
+    if (refSettings.productEnabled !== false && Number(refSettings.productCustomerDiscountValue) > 0) {
+      const isProdPercent = String(refSettings.productCustomerDiscountType || "").toLowerCase().includes("percent");
+      const val = Number(refSettings.productCustomerDiscountValue);
+      for (const item of items) {
+        if (item.productReferrer || item.productReferralCode) {
+          const itemTotal = item.price * item.quantity;
+          customerDiscount += isProdPercent ? (itemTotal * val) / 100 : Math.min(val * item.quantity, itemTotal);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("Error computing referral customer discount:", err);
+  }
+
+  discountAmount = Math.min(itemsSubtotal, Math.round((discountAmount + customerDiscount) * 100) / 100);
+
   const productSubtotalAfterCoupon = Math.max(0, itemsSubtotal - discountAmount);
   totalAmount = productSubtotalAfterCoupon + deliveryCharge;
 
@@ -566,7 +614,7 @@ export const cancelOrder = asyncHandler(async (req, res) => {
     const adminUsers = await User.find({ role: { $in: ["admin", "superadmin"] } });
     const orderNum = order.orderNumber || order._id.toString().slice(-8).toUpperCase();
     const customerName = req.user?.name || order.address?.fullName || "Customer";
-    const amount = order.totalAmount != null ? ` (₹${order.totalAmount})` : "";
+    const amount = order.totalAmount != null ? ` (AED ${order.totalAmount})` : "";
     for (const admin of adminUsers) {
       await sendNotification(
         admin._id,

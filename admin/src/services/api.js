@@ -1,4 +1,5 @@
-const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : "http://localhost:5000/api";
+// const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : "http://localhost:5000/api";
+const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : "https://naashyol-backend.onrender.com/api";
 
 /** Retrieve stored JWT */
 export const getToken = () => localStorage.getItem("token") || localStorage.getItem("adminToken");
@@ -257,6 +258,8 @@ export const blogCategoriesAPI = {
 // ─────────────────────────────────────────────
 export const referralsAPI = {
   getStats: () => request("GET", "/referrals/stats"),
+  getSettings: () => request("GET", "/referrals/settings"),
+  updateSettings: (data) => request("PUT", "/referrals/settings", data),
   applyCode: (referralCode) => request("POST", "/referrals/apply", { referralCode }),
   getAll: () => request("GET", "/referrals/admin/referrers"),
   getDetail: (id) => request("GET", `/referrals/admin/referrer/${id}`),

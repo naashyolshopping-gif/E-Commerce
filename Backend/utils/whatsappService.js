@@ -1,10 +1,10 @@
 import axios from "axios";
 import dotenv from "dotenv";
+import { parsePhoneNumber } from "libphonenumber-js";
 dotenv.config();
 
 /**
  * Sanitizes template param values: removes newlines, tabs, and double spaces.
- * Crucial for Meta WhatsApp Cloud API / Happilee to prevent payload rejection.
  */
 export const sanitizeTemplateValue = (value) => {
   if (value === null || value === undefined) return "";
@@ -23,18 +23,14 @@ export const normalizePhoneNumber = (phone) => {
 
 export const formatCurrency = (value) => {
   const amount = Number(value || 0);
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(amount);
+  return `AED ${amount.toFixed(2)}`;
 };
 
 export const formatDisplayDate = (value) => {
   if (!value) return "Not available";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Not available";
-  return date.toLocaleDateString("en-IN", {
+  return date.toLocaleDateString("en-US", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -42,48 +38,120 @@ export const formatDisplayDate = (value) => {
 };
 
 /**
- * Core WhatsApp API caller via Happilee
+ * Splits phone into countryCode and recipient number for Chatico WhatsApp API.
+ * Supports UAE (+971), India (+91), and all international formats.
  */
-export const sendWhatsAppTemplate = async ({ phone, templateId, templateParams }) => {
-  const apiKey = process.env.HAPPILEE_API_KEY || "";
-  const baseUrl = process.env.HAPPILEE_BASE_URL || "https://api.happilee.io";
-  const url = `${baseUrl.replace(/\/$/, "")}/api/v1/sendTemplateMessage`;
+export const parsePhoneForChatico = (phone, defaultCountryCode = "971") => {
+  if (!phone) return { countryCode: defaultCountryCode, recipient: "" };
 
-  if (!apiKey || apiKey === "your_happilee_api_key_here") {
-    console.warn("⚠️ Happilee WhatsApp API key is not configured in .env. Skipping WhatsApp message dispatch.");
-    return { mock: true, success: true, message: "Happilee API key not configured" };
-  }
-
-  if (!templateId || templateId.includes("your_")) {
-    console.warn(`⚠️ Happilee template ID (${templateId}) is not configured in .env.`);
-    return { mock: true, success: false, message: "Template ID not configured" };
-  }
-
-  const sanitizedTemplateParams = (templateParams || []).map((param) => ({
-    name: sanitizeTemplateValue(param?.name),
-    value: sanitizeTemplateValue(param?.value),
-  }));
-
-  const payload = {
-    candidate_details: {
-      phone_number: phone,
-    },
-    template_message_id: templateId,
-    template_params: sanitizedTemplateParams,
-  };
+  const raw = String(phone).trim();
+  const withPlus = raw.startsWith("+") ? raw : `+${raw}`;
 
   try {
-    const response = await axios.post(url, payload, {
+    const parsed = parsePhoneNumber(withPlus);
+    if (parsed) {
+      return {
+        countryCode: String(parsed.countryCallingCode),
+        recipient: String(parsed.nationalNumber),
+      };
+    }
+  } catch (err) {}
+
+  let cleaned = raw.replace(/\D/g, "");
+
+  // If starts with 0 and length is 10 or 11, strip leading 0
+  if (cleaned.startsWith("0")) {
+    cleaned = cleaned.substring(1);
+  }
+
+  // 12-digit Indian phone with 91 prefix
+  if (cleaned.length === 12 && cleaned.startsWith("91")) {
+    return { countryCode: "91", recipient: cleaned.substring(2) };
+  }
+
+  // 12-digit UAE phone with 971 prefix
+  if (cleaned.length >= 11 && cleaned.startsWith("971")) {
+    return { countryCode: "971", recipient: cleaned.substring(3) };
+  }
+
+  // 9-digit UAE mobile (e.g. 501234567)
+  if (cleaned.length === 9 && cleaned.startsWith("5")) {
+    return { countryCode: "971", recipient: cleaned };
+  }
+
+  // 10-digit Indian mobile
+  if (cleaned.length === 10 && /^[6-9]/.test(cleaned)) {
+    return { countryCode: "91", recipient: cleaned };
+  }
+
+  // Generic international fallback
+  if (cleaned.length > 9) {
+    return {
+      countryCode: cleaned.slice(0, cleaned.length - 9),
+      recipient: cleaned.slice(-9),
+    };
+  }
+
+  return { countryCode: defaultCountryCode, recipient: cleaned };
+};
+
+/**
+ * Core Chatico WhatsApp Campaign API caller
+ */
+export const sendChaticoCampaign = async ({
+  phone,
+  campaignName,
+  templateName,
+  variables = [],
+  buttons = null,
+}) => {
+  const apiUrl =
+    process.env.CHATICO_API_URL ||
+    "https://chatico.in/api/whatsapp/4012597358/v1.0/send-campaign";
+  const accessToken = process.env.CHATICO_ACCESS_TOKEN || "V2LQZI6CVPD32T5";
+  const expire = Number(process.env.CHATICO_EXPIRE) || 2109223553;
+  const authSignature =
+    process.env.CHATICO_AUTH_SIGNATURE || "5bf0552243517dadc37eb9d87dbe1f7a";
+
+  const { countryCode, recipient } = parsePhoneForChatico(phone);
+
+  if (!recipient) {
+    throw new Error("Invalid recipient phone number for Chatico WhatsApp");
+  }
+
+  const payload = {
+    accessToken,
+    expire,
+    authSignature,
+    campaignName: campaignName || process.env.CHATICO_CAMPAIGN_NAME || "otp",
+    templateName: templateName || process.env.CHATICO_TEMPLATE_NAME || "otp",
+    recipient,
+    scheduleTime: "0",
+    webHookId: "null",
+    countryCode: countryCode || "971",
+    components: {
+      body: {
+        variables: variables.map((v) => sanitizeTemplateValue(v)),
+      },
+      ...(buttons ? { buttons } : {}),
+    },
+  };
+
+  console.log(`📤 [Chatico] Sending WhatsApp campaign "${payload.campaignName}" to +${payload.countryCode} ${payload.recipient}...`);
+
+  try {
+    const response = await axios.post(apiUrl, payload, {
       headers: {
-        "x-api-key": apiKey,
         "Content-Type": "application/json",
         Accept: "application/json",
       },
-      timeout: 10000,
+      timeout: 15000,
     });
+
+    console.log("✅ [Chatico] WhatsApp response:", response.data);
     return response.data;
   } catch (error) {
-    console.error("WhatsApp API Error:", {
+    console.error("❌ [Chatico] WhatsApp API Error:", {
       message: error?.message,
       status: error?.response?.status,
       data: error?.response?.data,
@@ -93,33 +161,53 @@ export const sendWhatsAppTemplate = async ({ phone, templateId, templateParams }
 };
 
 /**
- * Send WhatsApp OTP
+ * Send WhatsApp OTP via Chatico API
  */
-export const sendWhatsappOTP = async ({ phone, otp }) => {
-  const templateId = process.env.HAPPILEE_OTP_TEMPLATE_ID;
-  return await sendWhatsAppTemplate({
+export const sendChaticoOTP = async ({ phone, otp }) => {
+  const campaignName = process.env.CHATICO_CAMPAIGN_NAME || "otp";
+  const templateName = process.env.CHATICO_TEMPLATE_NAME || "otp";
+
+  return await sendChaticoCampaign({
     phone,
-    templateId,
-    templateParams: [
-      {
-        name: "otp",
-        value: otp,
+    campaignName,
+    templateName,
+    variables: [String(otp)],
+    buttons: {
+      "0": {
+        type: "otp",
+        value: String(otp),
       },
-      {
-        name: "1",
-        value: otp,
-      },
-    ],
+    },
   });
 };
 
 /**
- * Send WhatsApp Order Confirmation
+ * Send WhatsApp OTP (Using Chatico API exclusively)
+ */
+export const sendWhatsappOTP = async ({ phone, otp }) => {
+  return await sendChaticoOTP({ phone, otp });
+};
+
+/**
+ * Generic Template sender (routed entirely through Chatico)
+ */
+export const sendWhatsAppTemplate = async ({ phone, templateId, templateParams = [] }) => {
+  const variables = templateParams.map((p) => p.value || p.name || p);
+  return await sendChaticoCampaign({
+    phone,
+    campaignName: templateId || process.env.CHATICO_CAMPAIGN_NAME || "otp",
+    templateName: templateId || process.env.CHATICO_TEMPLATE_NAME || "otp",
+    variables,
+  });
+};
+
+/**
+ * Send WhatsApp Order Confirmation via Chatico API
  */
 export const sendOrderConfirmation = async (order) => {
   try {
     if (!order || !order._id) {
-      console.error("Order confirmation failed: missing order object");
+      console.error("[Chatico] Order confirmation failed: missing order object");
       return false;
     }
 
@@ -131,58 +219,31 @@ export const sendOrderConfirmation = async (order) => {
     );
 
     if (!phone) {
-      console.error("Order confirmation failed: missing customer phone number for order", order._id);
+      console.warn(`[Chatico] Missing phone number for order #${order.orderNumber || order._id}, skipping WhatsApp notification`);
       return false;
     }
 
-    // Format products line - support both orderItems and items
-    const rawItems = order.orderItems || order.items || [];
-    const productLines = rawItems
-      .map((item) => {
-        const itemName = item.name || item.title || item.product?.name || item.product?.title || "Item";
-        const quantity = item.quantity || 1;
-        const price = formatCurrency(item.price || 0);
-        return `${itemName} x ${quantity} @ ${price}`;
-      })
-      .join(" | ");
+    const orderNum = order.orderNumber || String(order._id).slice(-8).toUpperCase();
+    const orderTotal = formatCurrency(order.totalAmount || 0);
 
-    // Delivery address
-    const deliveryAddress = [
-      shippingAddress.street || shippingAddress.address,
-      shippingAddress.city,
-      shippingAddress.state,
-      shippingAddress.pincode,
-      shippingAddress.phone,
-    ]
-      .filter(Boolean)
-      .join(", ");
+    const orderCampaign = process.env.CHATICO_ORDER_CAMPAIGN_NAME;
+    const orderTemplate = process.env.CHATICO_ORDER_TEMPLATE_NAME;
 
-    // Message summary text
-    const messageSummary = [
-      `Customer Name: ${customerName}`,
-      `Order Date: ${formatDisplayDate(order.createdAt)}`,
-      `Products: ${productLines || "Not available"}`,
-      `Grand Total: ${formatCurrency(order.totalAmount || 0)}`,
-      `Payment Method: ${order.paymentMethod || "COD"}`,
-      `Payment Status: ${order.paymentStatus || "Pending"}`,
-      `Delivery Address: ${deliveryAddress || "Not available"}`,
-    ].join(" | ");
+    if (!orderCampaign || !orderTemplate) {
+      console.log(`ℹ️ [Chatico] Order #${orderNum} confirmed for ${customerName} (${phone}) - Total: ${orderTotal}. (Configure CHATICO_ORDER_CAMPAIGN_NAME in .env to dispatch live template)`);
+      return true;
+    }
 
-    const templateParams = [
-      { name: "1", value: customerName },
-      { name: "2", value: String(order._id) },
-      { name: "3", value: messageSummary },
-    ];
-
-    const response = await sendWhatsAppTemplate({
+    const response = await sendChaticoCampaign({
       phone,
-      templateId: process.env.HAPPILEE_ORDER_TEMPLATE_ID,
-      templateParams,
+      campaignName: orderCampaign,
+      templateName: orderTemplate,
+      variables: [customerName, orderNum, orderTotal],
     });
 
     return response;
   } catch (error) {
-    console.error("WhatsApp Order Confirmation Error:", error?.response?.data || error.message);
+    console.error("❌ [Chatico] Order Confirmation WhatsApp Error:", error?.response?.data || error.message);
     return false;
   }
 };

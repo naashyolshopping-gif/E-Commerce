@@ -7,6 +7,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { toast } from "sonner";
 import { X, MessageCircle, KeyRound, ArrowLeft, CheckCircle2, Eye, EyeOff } from "lucide-react";
+import InternationalPhoneInput from "./InternationalPhoneInput";
 
 interface ForgotPasswordModalProps {
   isOpen: boolean;
@@ -20,7 +21,7 @@ export default function ForgotPasswordModal({
   onSuccess,
 }: ForgotPasswordModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState("+91");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -41,9 +42,9 @@ export default function ForgotPasswordModal({
 
   const handleSendOTP = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanPhone = phone.replace(/\D/g, "");
-    if (cleanPhone.length < 10) {
-      toast.error("Please enter a valid 10-digit WhatsApp phone number");
+    const cleanPhone = phone.trim();
+    if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
+      toast.error("Please enter a valid phone number with country code (e.g. +91...)");
       return;
     }
 
@@ -78,7 +79,7 @@ export default function ForgotPasswordModal({
     try {
       setLoading(true);
       const res = await authApi.resetPasswordWhatsapp({
-        phone: phone.replace(/\D/g, ""),
+        phone: phone.trim(),
         otp,
         newPassword,
       });
@@ -118,7 +119,7 @@ export default function ForgotPasswordModal({
             <p className="text-xs text-muted-foreground">
               {step === 1
                 ? "Enter your registered WhatsApp number"
-                : `Enter the code sent to +91 ${phone}`}
+                : `Enter the code sent to ${phone}`}
             </p>
           </div>
         </div>
@@ -126,30 +127,21 @@ export default function ForgotPasswordModal({
         {step === 1 ? (
           <form onSubmit={handleSendOTP} className="space-y-4">
             <div>
-              <Label htmlFor="reset-phone" className="text-sm font-medium">
+              <Label htmlFor="reset-phone" className="text-sm font-medium mb-1 block">
                 WhatsApp Number
               </Label>
-              <div className="relative mt-1 flex items-center">
-                <span className="absolute left-3 text-sm font-semibold text-muted-foreground">
-                  +91
-                </span>
-                <Input
-                  id="reset-phone"
-                  type="tel"
-                  maxLength={10}
-                  placeholder="9876543210"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                  className="pl-12"
-                  required
-                />
-              </div>
+              <InternationalPhoneInput
+                id="reset-phone"
+                value={phone}
+                onChange={(val) => setPhone(val)}
+                required
+              />
             </div>
 
             <Button
               type="submit"
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-all shadow-sm"
-              disabled={loading || phone.length < 10}
+              disabled={loading || phone.trim().length < 8}
             >
               {loading ? "Sending WhatsApp Code..." : "Send Verification Code"}
             </Button>
@@ -164,7 +156,7 @@ export default function ForgotPasswordModal({
                 id="reset-otp"
                 type="text"
                 maxLength={6}
-                placeholder="123456"
+                placeholder="Enter 6-digit OTP"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                 className="mt-1 text-center text-lg tracking-widest font-mono"

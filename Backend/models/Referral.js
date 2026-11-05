@@ -13,7 +13,31 @@ const referralSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true, // One user can only be referred once
+      index: true,
+    },
+
+    type: {
+      type: String,
+      enum: ["general", "product"],
+      default: "general",
+      index: true,
+    },
+
+    productId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Product",
+      default: null,
+    },
+
+    productTitle: {
+      type: String,
+      default: "",
+    },
+
+    orderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Order",
+      default: null,
     },
 
     rewardGranted: {

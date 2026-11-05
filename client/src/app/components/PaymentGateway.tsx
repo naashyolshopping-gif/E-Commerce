@@ -113,44 +113,44 @@ export function PaymentGateway({
   const selectedMethod = paymentMethods.find((m) => m.id === paymentMethod);
 
   return (
-    <Card className="p-4 sm:p-6 bg-card border-none shadow-none">
+    <Card className="p-1 sm:p-2 bg-card border-none shadow-none">
       {showTitle && (
         <>
-          <div className="flex items-center justify-between mb-4 sm:mb-6">
-            <h2 className="text-lg sm:text-xl font-bold text-foreground">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-bold text-foreground">
               Payment Gateway
             </h2>
             <Badge
               variant="outline"
-              className="bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800 text-xs"
+              className="bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800 text-[11px]"
             >
               <Shield className="size-3 mr-1" />
               Secure
             </Badge>
           </div>
-          <Separator className="mb-4 sm:mb-6" />
+          <Separator className="mb-3" />
         </>
       )}
 
       {/* Amount Display */}
-      <div className="mb-4 sm:mb-6 p-3 sm:p-4 bg-gradient-to-r from-[var(--primary-color)]/10 to-orange-500/10 dark:from-[var(--primary-color)]/20 dark:to-orange-500/20 rounded-lg border-2 border-[var(--primary-color)]/30">
+      <div className="mb-3.5 p-2.5 sm:p-3 bg-gradient-to-r from-[var(--primary-color)]/10 to-orange-500/10 dark:from-[var(--primary-color)]/20 dark:to-orange-500/20 rounded-xl border border-[var(--primary-color)]/30">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             Total Amount
           </span>
-          <span className="text-xl sm:text-2xl font-bold text-[var(--primary-color)]">
+          <span className="text-lg sm:text-xl font-bold text-[var(--primary-color)]">
             AED {amount.toFixed(2)}
           </span>
         </div>
       </div>
 
       {/* Payment Method Selection */}
-      <div className="mb-4 sm:mb-6">
-        <Label className="text-sm font-semibold mb-3 sm:mb-4 block text-foreground">
+      <div className="mb-3">
+        <Label className="text-xs font-semibold mb-2 block text-foreground">
           Select Payment Method
         </Label>
         <RadioGroup value={paymentMethod} onValueChange={handleMethodSelect}>
-          <div className="grid grid-cols-1 gap-2 sm:gap-3">
+          <div className="grid grid-cols-1 gap-2">
             {paymentMethods.map((method) => {
               const Icon = method.icon;
               const isSelected = paymentMethod === method.id;
@@ -158,7 +158,7 @@ export function PaymentGateway({
               return (
                 <div
                   key={method.id}
-                  className={`relative flex items-center space-x-3 border-2 rounded-xl p-3 sm:p-4 cursor-pointer transition-all hover:shadow-md ${isSelected
+                  className={`relative flex items-center space-x-2.5 border-2 rounded-xl p-2.5 cursor-pointer transition-all hover:shadow-sm ${isSelected
                       ? "border-[var(--primary-color)] bg-[var(--primary-color)]/5 dark:bg-[var(--primary-color)]/10"
                       : "border-gray-200 dark:border-gray-700 hover:border-[var(--primary-color)]/50"
                     }`}
@@ -169,40 +169,40 @@ export function PaymentGateway({
                     htmlFor={method.id}
                     className="flex-1 cursor-pointer"
                   >
-                    <div className="flex items-start gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2">
                       <div
-                        className={`p-1.5 sm:p-2 rounded-lg flex-shrink-0 ${isSelected
+                        className={`p-1.5 rounded-lg flex-shrink-0 ${isSelected
                             ? "bg-[var(--primary-color)] text-inverse"
                             : "bg-muted text-muted-foreground"
                           }`}
                       >
-                        <Icon className="size-4 sm:size-5" />
+                        <Icon className="size-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-semibold text-sm sm:text-base text-foreground truncate">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-xs sm:text-sm text-foreground truncate">
                             {method.name}
                           </span>
                           {method.logos.map((logo, idx) => (
-                            <span key={idx} className="text-base sm:text-lg flex-shrink-0">
+                            <span key={idx} className="text-sm flex-shrink-0">
                               {logo}
                             </span>
                           ))}
                         </div>
-                        <p className="text-xs text-muted-foreground line-clamp-1">
+                        <p className="text-[11px] text-muted-foreground line-clamp-1">
                           {method.description}
                         </p>
                       </div>
                       <Badge
                         variant="secondary"
-                        className="text-xs bg-muted flex-shrink-0 hidden sm:flex"
+                        className="text-[10px] bg-muted flex-shrink-0 hidden sm:flex py-0.5 px-1.5"
                       >
                         {method.badge}
                       </Badge>
                     </div>
                   </Label>
                   {isSelected && (
-                    <CheckCircle2 className="absolute top-2 right-2 size-4 sm:size-5 text-[var(--primary-color)]" />
+                    <CheckCircle2 className="absolute top-2 right-2 size-4 text-[var(--primary-color)]" />
                   )}
                 </div>
               );
@@ -211,23 +211,23 @@ export function PaymentGateway({
         </RadioGroup>
       </div>
 
-      <Separator className="my-4 sm:my-6" />
+      <Separator className="my-3" />
 
       {/* Payment Details Based on Selected Method */}
-      <div className="space-y-6">
+      <div className="space-y-3">
         {paymentMethod === "card" && (
-          <div className="space-y-4 animate-in fade-in slide-in-from-top-3 duration-300">
-            <div className="p-6 bg-blue-50 dark:bg-blue-900/20 border-2 border-blue-200 dark:border-blue-800 rounded-xl">
-              <div className="flex items-start gap-4">
-                <CreditCard className="size-8 text-blue-600 flex-shrink-0 mt-1" />
+          <div className="space-y-2 animate-in fade-in slide-in-from-top-3 duration-300">
+            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-xl">
+              <div className="flex items-start gap-3">
+                <CreditCard className="size-5 text-blue-600 flex-shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-foreground mb-2">
+                  <h3 className="font-semibold text-xs text-foreground mb-1">
                     Pay via Stripe
                   </h3>
-                  <p className="text-sm text-muted-foreground mb-3">
+                  <p className="text-xs text-muted-foreground mb-1.5">
                     You will be securely redirected to Stripe or a secure modal will appear to complete your card payment.
                   </p>
-                  <div className="flex gap-2 text-sm text-muted-foreground">
+                  <div className="flex gap-2 text-[11px] text-muted-foreground">
                     <span>💳 Visa</span>
                     <span>💳 Mastercard</span>
                     <span>💳 Amex</span>
@@ -239,19 +239,19 @@ export function PaymentGateway({
         )}
 
         {paymentMethod === "cod" && (
-          <div className="space-y-4 animate-in fade-in slide-in-from-top-3 duration-300">
-            <div className="p-6 bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-200 dark:border-amber-800 rounded-xl">
-              <div className="flex items-start gap-4">
-                <Banknote className="size-8 text-amber-600 flex-shrink-0 mt-1" />
+          <div className="space-y-2 animate-in fade-in slide-in-from-top-3 duration-300">
+            <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl">
+              <div className="flex items-start gap-3">
+                <Banknote className="size-5 text-amber-600 flex-shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-semibold text-foreground mb-2">
+                  <h3 className="font-semibold text-xs text-foreground mb-1">
                     Cash on Delivery
                   </h3>
-                  <p className="text-sm text-muted-foreground mb-3">
+                  <p className="text-xs text-muted-foreground mb-1.5">
                     Pay with cash when your order is delivered to your doorstep.
                   </p>
-                  <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-                    <AlertCircle className="size-4 flex-shrink-0 mt-0.5" />
+                  <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+                    <AlertCircle className="size-3.5 flex-shrink-0 mt-0.5" />
                     <span>
                       COD orders may take 1-2 additional days for processing
                     </span>
@@ -263,19 +263,18 @@ export function PaymentGateway({
         )}
       </div>
 
-      <Separator className="my-4 sm:my-6" />
+      <Separator className="my-3" />
 
       {/* Security Info */}
-      <div className="mb-4 sm:mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
-        <div className="flex items-start gap-3">
-          <Shield className="size-5 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
-          <div className="text-sm">
-            <p className="font-semibold text-green-900 dark:text-green-300 mb-1">
+      <div className="mb-3 p-2.5 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
+        <div className="flex items-start gap-2.5">
+          <Shield className="size-4 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
+          <div className="text-xs">
+            <p className="font-semibold text-green-900 dark:text-green-300 mb-0.5">
               Secure Payment
             </p>
-            <p className="text-green-700 dark:text-green-400">
-              All transactions are encrypted and secure. Your payment information
-              is never stored on our servers.
+            <p className="text-[11px] text-green-700 dark:text-green-400 leading-tight">
+              All transactions are encrypted and secure. Your payment information is never stored on our servers.
             </p>
           </div>
         </div>
@@ -285,30 +284,29 @@ export function PaymentGateway({
       <Button
         size="lg"
         onClick={handlePayment}
-        className={`w-full bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white h-14 text-lg font-semibold shadow-lg hover:shadow-xl transition-all border-none ${disabled || isProcessing ? "opacity-50 cursor-not-allowed" : ""
+        className={`w-full bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white h-11 text-base font-semibold shadow-md hover:shadow-lg transition-all border-none ${disabled || isProcessing ? "opacity-50 cursor-not-allowed" : ""
           }`}
       >
         {isProcessing ? (
           <>
-            <div className="size-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+            <div className="size-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
             {paymentMethod === "cod" ? "Placing Order..." : "Processing Payment..."}
           </>
         ) : paymentMethod === "cod" ? (
           <>
-            <CheckCircle2 className="size-5 mr-2" />
+            <CheckCircle2 className="size-4 mr-2" />
             Place Order (AED {amount.toFixed(2)})
           </>
         ) : (
           <>
-            <Lock className="size-5 mr-2" />
+            <Lock className="size-4 mr-2" />
             Pay Now (AED {amount.toFixed(2)})
           </>
         )}
       </Button>
 
-
       {/* Trust Badges */}
-      <div className="mt-4 sm:mt-6 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+      <div className="mt-3 flex items-center justify-center gap-3 text-[11px] text-muted-foreground">
         <div className="flex items-center gap-1">
           <Shield className="size-3" />
           <span>SSL Encrypted</span>

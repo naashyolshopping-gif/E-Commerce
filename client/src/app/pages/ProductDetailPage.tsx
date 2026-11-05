@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Star, ShoppingCart, Heart, Share2, Truck, Shield, RotateCcw, ChevronLeft, Plus, Minus, Zap, Check, MessageSquare, X, Loader2 } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -13,7 +13,8 @@ import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
-import { productsApi, reviewsApi } from "@/services/api";
+import { useAuth } from "../contexts/AuthContext";
+import { productsApi, reviewsApi, referralsApi } from "@/services/api";
 
 export function ProductDetailPage() {
   const { id } = useParams();
@@ -26,6 +27,49 @@ export function ProductDetailPage() {
   const [selectedImage, setSelectedImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [selectedAttributes, setSelectedAttributes] = useState<Record<string, string>>({});
+  const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const [productRefSettings, setProductRefSettings] = useState<any>(null);
+  const [copiedProductLink, setCopiedProductLink] = useState(false);
+
+  useEffect(() => {
+    referralsApi.getSettings()
+      .then(s => setProductRefSettings(s))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (product && searchParams) {
+      const pref = searchParams.get("pref") || searchParams.get("ref");
+      if (pref && typeof window !== "undefined") {
+        localStorage.setItem("nashyol_pref_" + product._id, pref.toUpperCase().trim());
+      }
+    }
+  }, [product, searchParams]);
+
+  const isFixedProductReward = String(productRefSettings?.productReferrerRewardType || "").toLowerCase().includes("fix");
+  const productRewardLabel = isFixedProductReward
+    ? `AED ${productRefSettings?.productReferrerRewardValue || 25}`
+    : `${productRefSettings?.productReferrerRewardValue || 5}%`;
+
+  const handleCopyProductReferral = () => {
+    if (!user) {
+      toast.error("Please login to share your product referral link");
+      navigate.push("/login");
+      return;
+    }
+    const code = user.referralCode;
+    if (!code) {
+      toast.error("Referral code not available. Please visit Rewards page.");
+      return;
+    }
+    const slugOrId = product.slug || product._id;
+    const url = `${window.location.origin}/products/${slugOrId}?pref=${code}`;
+    navigator.clipboard.writeText(url);
+    setCopiedProductLink(true);
+    toast.success(`Product referral link copied! Earn ${productRewardLabel} in points when friends buy!`);
+    setTimeout(() => setCopiedProductLink(false), 2500);
+  };
 
   // Review Modal states
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -372,6 +416,33 @@ export function ProductDetailPage() {
                   <Heart className={`size-6 ${isInWishlist(product._id) ? "fill-white text-white" : ""}`} />
                 </Button>
               </div>
+
+              {/* Product Referral Program Banner */}
+              {productRefSettings?.productEnabled !== false && (
+                <div className="mt-5 p-4 rounded-2xl bg-gradient-to-r from-orange-500/15 via-amber-500/10 to-orange-500/5 border border-orange-400/40 dark:border-orange-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                      <Zap className="size-4 fill-orange-500 text-orange-500" />
+                      <span>Product Referral Reward</span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-foreground font-medium leading-relaxed">
+                      {isFixedProductReward ? (
+                        <>Refer this product to friends and earn flat <strong className="text-orange-600 dark:text-orange-400 font-bold">AED {productRefSettings?.productReferrerRewardValue || 25}</strong> in referral points on every purchase!</>
+                      ) : (
+                        <>Refer this product to friends and earn <strong className="text-orange-600 dark:text-orange-400 font-bold">{productRefSettings?.productReferrerRewardValue || 5}%</strong> of the product price in referral points when they buy!</>
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleCopyProductReferral}
+                    className="shrink-0 bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs h-11 px-5 rounded-xl shadow-md gap-2"
+                  >
+                    {copiedProductLink ? <Check className="size-4 text-white" /> : <Share2 className="size-4" />}
+                    <span>{copiedProductLink ? "Copied Link!" : "Refer & Earn"}</span>
+                  </Button>
+                </div>
+              )}
             </div>
 
             <Separator className="bg-border" />

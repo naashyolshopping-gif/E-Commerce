@@ -8,7 +8,7 @@ import Setting from "../models/Setting.js";
 import Coupon from "../models/Coupon.js";
 import User from "../models/User.js";
 import { logTransaction } from "./transactionController.js";
-import { rewardReferrer } from "./referralController.js";
+import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
 
 // @desc    Get all payments & stats for admin from real database orders
 // @route   GET /api/payments/admin
@@ -61,7 +61,7 @@ export const getAdminPayments = asyncHandler(async (req, res) => {
       name: order.user?.name || order.address?.fullName || "Customer",
       email: order.user?.email || "N/A",
       phone: order.user?.phone || order.address?.phone || "",
-      amount: `₹${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      amount: `AED ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       amountNum: amount,
       referralDiscount: order.referralDiscount || 0,
       pointsUsed: order.pointsUsed || 0,
@@ -165,12 +165,12 @@ export const createPaymentIntent = asyncHandler(async (req, res) => {
 
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
   
-  // Convert totalAmount to smallest currency unit (e.g. paise for INR)
+  // Convert totalAmount to smallest currency unit (e.g. fils for AED)
   const amount = Math.round(order.totalAmount * 100);
 
   const paymentIntent = await stripe.paymentIntents.create({
     amount,
-    currency: "inr",
+    currency: "aed",
     metadata: {
       orderId: order._id.toString(),
       userId: req.user._id.toString(),
@@ -242,6 +242,39 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
     ? (configuredFreeThreshold > 0 && itemsSubtotal >= configuredFreeThreshold ? 0 : configuredShippingCharge)
     : 0;
 
+  let customerDiscount = 0;
+  try {
+    const refSettings = await getStoredReferralSettings();
+    if (refSettings.generalEnabled !== false && Number(refSettings.customerDiscountValue) > 0 && req.user.referredBy) {
+      const priorCount = await Order.countDocuments({
+        user: req.user._id,
+        paymentStatus: { $ne: "failed" },
+      });
+      if (priorCount === 0) {
+        const isGeneralPercent = String(refSettings.customerDiscountType || "").toLowerCase().includes("percent");
+        const val = Number(refSettings.customerDiscountValue);
+        customerDiscount += isGeneralPercent ? (itemsSubtotal * val) / 100 : Math.min(val, itemsSubtotal);
+      }
+    }
+
+    if (refSettings.productEnabled !== false && Number(refSettings.productCustomerDiscountValue) > 0) {
+      const isProdPercent = String(refSettings.productCustomerDiscountType || "").toLowerCase().includes("percent");
+      const val = Number(refSettings.productCustomerDiscountValue);
+      for (const line of cart.items) {
+        if (line.productReferralCode) {
+          const v = line.product?.variants?.find((va) => va.sku === line.sku);
+          const pr = v?.sellingPrice || line.product?.offerPrice || line.product?.price || 0;
+          const itemTotal = pr * (line.quantity || 1);
+          customerDiscount += isProdPercent ? (itemTotal * val) / 100 : Math.min(val * (line.quantity || 1), itemTotal);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("Error calculating referral customer discount for payment intent:", err);
+  }
+
+  discountAmount = Math.min(itemsSubtotal, Math.round((discountAmount + customerDiscount) * 100) / 100);
+
   const productSubtotalAfterCoupon = Math.max(0, itemsSubtotal - discountAmount);
   let totalAmount = productSubtotalAfterCoupon + shipping;
 
@@ -264,7 +297,7 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
   const paymentIntent = await stripe.paymentIntents.create({
     amount,
-    currency: "inr",
+    currency: "aed",
     metadata: {
       userId: req.user._id.toString(),
       isFromCart: "true"

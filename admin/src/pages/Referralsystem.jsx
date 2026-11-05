@@ -39,19 +39,42 @@ const styles = `
 
 function Toggle({ enabled, onToggle }) {
   return (
-    <button onClick={onToggle} style={{
-      width: 36, height: 20, borderRadius: 10,
-      background: enabled ? "#f97316" : "#d1d5db",
-      border: "none", cursor: "pointer", position: "relative",
-      transition: "background 0.2s", flexShrink: 0,
-    }}>
-      <span style={{
-        position: "absolute", top: 2,
-        left: enabled ? 18 : 2,
-        width: 16, height: 16, borderRadius: "50%",
-        background: "#fff", transition: "left 0.2s",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
-      }} />
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onToggle();
+      }}
+      style={{
+        width: 44,
+        height: 24,
+        borderRadius: 12,
+        background: enabled ? "#f97316" : "#cbd5e1",
+        border: "none",
+        cursor: "pointer",
+        position: "relative",
+        transition: "background 0.2s ease",
+        flexShrink: 0,
+        padding: 0,
+        outline: "none",
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          top: 2,
+          left: enabled ? 22 : 2,
+          width: 20,
+          height: 20,
+          borderRadius: "50%",
+          background: "#fff",
+          transition: "left 0.2s ease",
+          boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+        }}
+      />
     </button>
   );
 }
@@ -96,8 +119,27 @@ function BarLegend() {
 export default function ReferralSystem() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("general");
+
+  // General Referral Settings
   const [generalEnabled, setGeneralEnabled] = useState(true);
-  const [productEnabled, setProductEnabled] = useState(false);
+  const [generalDiscountType, setGeneralDiscountType] = useState("Percentage (%)");
+  const [generalDiscountValue, setGeneralDiscountValue] = useState(5);
+  const [generalRewardType, setGeneralRewardType] = useState("Points");
+  const [generalRewardValue, setGeneralRewardValue] = useState(100);
+
+  // Product Referral Settings
+  const [productEnabled, setProductEnabled] = useState(true);
+  const [productDiscountType, setProductDiscountType] = useState("Percentage (%)");
+  const [productDiscountValue, setProductDiscountValue] = useState(0);
+
+  // Product Referrer Reward: ONLY ONE can be activated at a time: "percentage" or "fixed"
+  const [productRewardType, setProductRewardType] = useState("percentage"); // "percentage" | "fixed"
+  const [productRewardPercent, setProductRewardPercent] = useState(5); // % of product price
+  const [productRewardFixed, setProductRewardFixed] = useState(25); // AED fixed amount
+
+  const [isSavingGeneral, setIsSavingGeneral] = useState(false);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+
   const [referralData, setReferralData] = useState([]);
   const [referralStats, setReferralStats] = useState({ referrals: 0, conversions: 0, revenue: 0, activeCoupons: 0 });
   const [activeReferrers, setActiveReferrers] = useState(0);
@@ -105,6 +147,29 @@ export default function ReferralSystem() {
   const [topReferrers, setTopReferrers] = useState([]);
 
   useEffect(() => {
+    // Load Settings
+    referralsAPI.getSettings().then((s) => {
+      if (s) {
+        setGeneralEnabled(s.generalEnabled !== false);
+        setGeneralDiscountType(s.customerDiscountType || "Percentage (%)");
+        setGeneralDiscountValue(s.customerDiscountValue !== undefined ? s.customerDiscountValue : 5);
+        setGeneralRewardType(s.referrerRewardType || "Points");
+        setGeneralRewardValue(s.referrerRewardValue !== undefined ? s.referrerRewardValue : 100);
+
+        setProductEnabled(s.productEnabled !== false);
+        setProductDiscountType(s.productCustomerDiscountType || "Percentage (%)");
+        setProductDiscountValue(s.productCustomerDiscountValue !== undefined ? s.productCustomerDiscountValue : 0);
+
+        const isFix = String(s.productReferrerRewardType || "").toLowerCase().includes("fix");
+        setProductRewardType(isFix ? "fixed" : "percentage");
+        if (isFix) {
+          setProductRewardFixed(s.productReferrerRewardValue !== undefined ? s.productReferrerRewardValue : 25);
+        } else {
+          setProductRewardPercent(s.productReferrerRewardValue !== undefined ? s.productReferrerRewardValue : 5);
+        }
+      }
+    }).catch(console.error);
+
     dashboardAPI.getAdminStats().then((response) => {
       const referrals = response?.stats?.referrals || 0;
       const conversionCount = (response?.charts?.referrals || []).reduce((sum, month) => sum + (month.conversions || 0), 0);
@@ -152,6 +217,65 @@ export default function ReferralSystem() {
     }).catch(console.error);
   }, []);
 
+  const handleToggleGeneral = async () => {
+    const nextVal = !generalEnabled;
+    setGeneralEnabled(nextVal);
+    try {
+      await referralsAPI.updateSettings({ generalEnabled: nextVal });
+      toast.success(`General referrals ${nextVal ? "enabled" : "disabled"}`);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleToggleProduct = async () => {
+    const nextVal = !productEnabled;
+    setProductEnabled(nextVal);
+    try {
+      await referralsAPI.updateSettings({ productEnabled: nextVal });
+      toast.success(`Product referrals ${nextVal ? "enabled" : "disabled"}`);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleSaveGeneral = async () => {
+    setIsSavingGeneral(true);
+    try {
+      await referralsAPI.updateSettings({
+        generalEnabled,
+        customerDiscountType: generalDiscountType,
+        customerDiscountValue: Number(generalDiscountValue) || 0,
+        referrerRewardType: generalRewardType,
+        referrerRewardValue: Number(generalRewardValue) || 0,
+      });
+      toast.success("General referral settings saved successfully!");
+    } catch (err) {
+      toast.error(err.message || "Failed to save general settings");
+    } finally {
+      setIsSavingGeneral(false);
+    }
+  };
+
+  const handleSaveProduct = async () => {
+    setIsSavingProduct(true);
+    try {
+      const activeValue = productRewardType === "fixed" ? (Number(productRewardFixed) || 0) : (Number(productRewardPercent) || 0);
+      await referralsAPI.updateSettings({
+        productEnabled,
+        productCustomerDiscountType: productDiscountType,
+        productCustomerDiscountValue: Number(productDiscountValue) || 0,
+        productReferrerRewardType: productRewardType, // "percentage" or "fixed"
+        productReferrerRewardValue: activeValue,
+      });
+      toast.success("Product referral settings saved successfully!");
+    } catch (err) {
+      toast.error(err.message || "Failed to save product settings");
+    } finally {
+      setIsSavingProduct(false);
+    }
+  };
+
   return (
     <>
       <style>{styles}</style>
@@ -176,8 +300,8 @@ export default function ReferralSystem() {
             {[
               { label: "Auto-Generated Codes:", desc: "Customers automatically get unique referral codes when they register" },
               { label: "Customer Sharing:", desc: "Customers share their codes to bring in new customers who get discounts" },
-              { label: "Admin-Controlled Rewards:", desc: "You manually create and distribute coupon rewards to referrers" },
-              { label: "Product-Specific Coupons:", desc: "Configure special referral rewards for individual products" },
+              { label: "Product-Specific Referrals:", desc: "Customers can share product links and earn a percentage or fixed AED reward per sale" },
+              { label: "Admin-Controlled Activation:", desc: "Enable or disable general and product referrals at any time" },
             ].map((item, i) => (
               <li key={i} style={{ fontSize: 14.5 }}>
                 <span style={{ color: "#374151", fontWeight: 700 }}>✓ {item.label}</span>
@@ -185,9 +309,6 @@ export default function ReferralSystem() {
               </li>
             ))}
           </ul>
-          <p style={{ fontSize: 14.5, color: "#3b82f6", margin: 0, cursor: "pointer" }}>
-            · Monitor referral activity and generate reward coupons for successful referrers
-          </p>
         </div>
 
         {/* STATS */}
@@ -273,14 +394,15 @@ export default function ReferralSystem() {
           {/* Tabs */}
           <div style={{ display: "inline-flex", marginBottom: 24, border: "1.5px solid #d1d5db", borderRadius: 20, overflow: "hidden", width: "fit-content" }}>
             {["general", "product"].map((tab, i) => (
-              <button key={tab} onClick={() => setActiveTab(tab)} style={{
-                padding: "6px 18px", fontSize: 13,
-                fontWeight: activeTab === tab ? 600 : 400,
-                background: "#fff",
+              <button key={tab} type="button" onClick={() => setActiveTab(tab)} style={{
+                padding: "8px 20px", fontSize: 13.5,
+                fontWeight: activeTab === tab ? 700 : 500,
+                background: activeTab === tab ? "#f97316" : "#fff",
                 border: "none",
                 borderLeft: i === 1 ? "1.5px solid #d1d5db" : "none",
-                color: activeTab === tab ? "#1f2937" : "#6b7280",
+                color: activeTab === tab ? "#fff" : "#6b7280",
                 cursor: "pointer",
+                transition: "all 0.2s ease"
               }}>
                 {tab === "general" ? "General Referrals" : "Product Referrals"}
               </button>
@@ -289,12 +411,12 @@ export default function ReferralSystem() {
 
           {activeTab === "general" ? (
             <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, background: "#f8fafc", padding: "16px 20px", borderRadius: 12 }}>
                 <div>
-                  <p style={{ fontWeight: 600, fontSize: 16, color: "#1f2937", margin: 0 }}>Enable General Referrals</p>
-                  <p style={{ fontSize: 13.5, color: "#6b7280", margin: "4px 0 0 0" }}>Rewards for referring customers who make any purchase</p>
+                  <p style={{ fontWeight: 700, fontSize: 16, color: "#1f2937", margin: 0 }}>Enable General Referrals</p>
+                  <p style={{ fontSize: 13.5, color: "#6b7280", margin: "4px 0 0 0" }}>Rewards for customers who refer friends that register and purchase</p>
                 </div>
-                <Toggle enabled={generalEnabled} onToggle={() => setGeneralEnabled(!generalEnabled)} />
+                <Toggle enabled={generalEnabled} onToggle={handleToggleGeneral} />
               </div>
 
               {generalEnabled && (
@@ -312,14 +434,24 @@ export default function ReferralSystem() {
                     <div className="rs-form-grid">
                       <div>
                         <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Discount Type</label>
-                        <select style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}>
-                          <option>Percentage (%)</option>
-                          <option>Fixed Amount (AED)</option>
+                        <select
+                          value={generalDiscountType}
+                          onChange={(e) => setGeneralDiscountType(e.target.value)}
+                          style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}
+                        >
+                          <option value="Percentage (%)">Percentage (%)</option>
+                          <option value="Fixed Amount (AED)">Fixed Amount (AED)</option>
                         </select>
                       </div>
                       <div>
                         <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Discount Value</label>
-                        <input style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }} defaultValue="" type="number" min="0" />
+                        <input
+                          value={generalDiscountValue}
+                          onChange={(e) => setGeneralDiscountValue(e.target.value)}
+                          style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }}
+                          type="number"
+                          min="0"
+                        />
                       </div>
                     </div>
                   </div>
@@ -333,19 +465,31 @@ export default function ReferralSystem() {
                         <line x1="12" y1="13" x2="12" y2="17" stroke="#f97316" strokeWidth="1.5" strokeLinecap="round"/>
                         <line x1="10" y1="15" x2="14" y2="15" stroke="#f97316" strokeWidth="1.5" strokeLinecap="round"/>
                       </svg>
-                      <span style={{ color: "#f97316", fontWeight: 600, fontSize: 16 }}>Referrer Reward (coupon they earn per referral)</span>
+                      <span style={{ color: "#f97316", fontWeight: 600, fontSize: 16 }}>Referrer Reward (Points earned per referral)</span>
                     </div>
                     <div className="rs-form-grid">
                       <div>
                         <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Reward Type</label>
-                        <select style={{ width: "100%", border: "1px solid #fed7aa", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}>
-                          <option>Percentage (%)</option>
-                          <option>Fixed Amount (AED)</option>
+                        <select
+                          value={generalRewardType}
+                          onChange={(e) => setGeneralRewardType(e.target.value)}
+                          style={{ width: "100%", border: "1px solid #fed7aa", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}
+                        >
+                          <option value="Points">Points</option>
+                          <option value="Fixed Amount (AED)">Fixed Amount (AED)</option>
+                          <option value="Percentage (%)">Percentage (%)</option>
                         </select>
                       </div>
                       <div>
-                        <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Reward Value</label>
-                        <input style={{ width: "100%", border: "1px solid #fed7aa", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }} defaultValue="" type="number" min="0" />
+                        <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Referral Points per Referral</label>
+                        <input
+                          value={generalRewardValue}
+                          onChange={(e) => setGeneralRewardValue(e.target.value)}
+                          style={{ width: "100%", border: "1px solid #fed7aa", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }}
+                          type="number"
+                          min="0"
+                          placeholder="e.g. 100"
+                        />
                       </div>
                     </div>
                   </div>
@@ -353,23 +497,41 @@ export default function ReferralSystem() {
               )}
 
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button onClick={() => toast.success("General referral settings saved successfully!")} style={{ background: "#f97316", color: "#fff", border: "none", borderRadius: 10, padding: "8px 20px", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
-                  Save General Settings
+                <button
+                  type="button"
+                  disabled={isSavingGeneral}
+                  onClick={handleSaveGeneral}
+                  style={{
+                    background: "#f97316",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 10,
+                    padding: "10px 24px",
+                    fontWeight: 700,
+                    fontSize: 14,
+                    cursor: isSavingGeneral ? "not-allowed" : "pointer",
+                    opacity: isSavingGeneral ? 0.7 : 1,
+                    boxShadow: "0 2px 6px rgba(249,115,22,0.3)"
+                  }}
+                >
+                  {isSavingGeneral ? "Saving..." : "Save General Settings"}
                 </button>
               </div>
             </>
           ) : (
             <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+              {/* Product-Specific Referrals Header & Toggle */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, background: "#f8fafc", padding: "16px 20px", borderRadius: 12 }}>
                 <div>
-                  <p style={{ fontWeight: 600, fontSize: 16, color: "#1f2937", margin: 0 }}>Enable Product-Specific Referrals</p>
-                  <p style={{ fontSize: 13.5, color: "#6b7280", margin: "4px 0 0 0" }}>Rewards for referring customers who buy specific products</p>
+                  <p style={{ fontWeight: 700, fontSize: 16, color: "#1f2937", margin: 0 }}>Enable Product-Specific Referrals</p>
+                  <p style={{ fontSize: 13.5, color: "#6b7280", margin: "4px 0 0 0" }}>Rewards for customers who share specific product links when friends purchase</p>
                 </div>
-                <Toggle enabled={productEnabled} onToggle={() => setProductEnabled(!productEnabled)} />
+                <Toggle enabled={productEnabled} onToggle={handleToggleProduct} />
               </div>
 
               {productEnabled && (
                 <>
+                  {/* Default Customer Discount */}
                   <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: "20px 24px", marginBottom: 18 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 17 }}>
                       <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
@@ -383,56 +545,197 @@ export default function ReferralSystem() {
                     <div className="rs-form-grid">
                       <div>
                         <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Discount Type</label>
-                        <select style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}>
-                          <option>Percentage (%)</option>
-                          <option>Fixed Amount (AED)</option>
+                        <select
+                          value={productDiscountType}
+                          onChange={(e) => setProductDiscountType(e.target.value)}
+                          style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}
+                        >
+                          <option value="Percentage (%)">Percentage (%)</option>
+                          <option value="Fixed Amount (AED)">Fixed Amount (AED)</option>
                         </select>
                       </div>
                       <div>
                         <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Discount Value</label>
-                        <input style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }} defaultValue="" type="number" min="0" />
+                        <input
+                          value={productDiscountValue}
+                          onChange={(e) => setProductDiscountValue(e.target.value)}
+                          style={{ width: "100%", border: "1px solid #d1fae5", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }}
+                          type="number"
+                          min="0"
+                        />
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 12, padding: "20px 24px", marginBottom: 18 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 17 }}>
-                      <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+                  {/* Referrer Reward: Either Percentage OR Fixed Amount (Only one active at a time) */}
+                  <div style={{ background: "#fff7ed", border: "1.5px solid #fed7aa", borderRadius: 14, padding: "24px", marginBottom: 20 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
                         <rect x="3" y="8" width="18" height="13" rx="2" stroke="#f97316" strokeWidth="1.5" fill="none"/>
                         <path d="M12 8V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3v2" stroke="#f97316" strokeWidth="1.5" strokeLinecap="round" fill="none"/>
                         <path d="M12 8V6a3 3 0 0 1 3-3 3 3 0 0 1 3 3v2" stroke="#f97316" strokeWidth="1.5" strokeLinecap="round" fill="none"/>
                         <line x1="12" y1="13" x2="12" y2="17" stroke="#f97316" strokeWidth="1.5" strokeLinecap="round"/>
                         <line x1="10" y1="15" x2="14" y2="15" stroke="#f97316" strokeWidth="1.5" strokeLinecap="round"/>
                       </svg>
-                      <span style={{ color: "#f97316", fontWeight: 600, fontSize: 16 }}>Default Referrer Reward (per product sale)</span>
-                    </div>
-                    <div className="rs-form-grid">
                       <div>
-                        <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Reward Type</label>
-                        <select style={{ width: "100%", border: "1px solid #fed7aa", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, background: "#fff", color: "#1f2937" }}>
-                          <option>Fixed Amount (AED)</option>
-                          <option>Percentage (%)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: 13.5, color: "#374151", fontWeight: 500 }}>Reward Value</label>
-                        <input style={{ width: "100%", border: "1px solid #fed7aa", borderRadius: 9, padding: "11px 14px", marginTop: 6, fontSize: 14.5, boxSizing: "border-box" }} defaultValue="" type="number" min="0" />
+                        <h4 style={{ color: "#c2410c", fontWeight: 700, fontSize: 16.5, margin: 0 }}>
+                          Referrer Reward Mode (Per Product Sale)
+                        </h4>
+                        <p style={{ margin: "2px 0 0 0", fontSize: 13, color: "#9a3412" }}>
+                          Choose whether the referrer gets a <strong>Percentage (%)</strong> of the product price or a <strong>Fixed Amount (AED)</strong>. Only one is active at a time.
+                        </p>
                       </div>
                     </div>
-                  </div>
 
-                  <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "14px 18px", marginBottom: 26 }}>
-                    <p style={{ fontSize: 13.5, color: "#374151", margin: 0 }}>
-                      <span style={{ fontWeight: 700, color: "#1d4ed8" }}>Note:</span> These are default settings. You can configure specific rules for individual products on the{" "}
-                      <span onClick={() => navigate("/products")} style={{ color: "#f97316", textDecoration: "underline", cursor: "pointer" }}>Products page</span>.
-                    </p>
+                    {/* Mode Selector Buttons */}
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 16, marginBottom: 20 }}>
+                      <button
+                        type="button"
+                        onClick={() => setProductRewardType("percentage")}
+                        style={{
+                          padding: "16px 18px",
+                          borderRadius: 12,
+                          border: productRewardType === "percentage" ? "2.5px solid #f97316" : "1.5px solid #e5e7eb",
+                          background: productRewardType === "percentage" ? "#fff" : "#fbfbfb",
+                          cursor: "pointer",
+                          textAlign: "left",
+                          boxShadow: productRewardType === "percentage" ? "0 4px 14px rgba(249,115,22,0.15)" : "none",
+                          transition: "all 0.2s ease"
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                          <span style={{ fontWeight: 700, fontSize: 15, color: productRewardType === "percentage" ? "#ea580c" : "#374151" }}>
+                            Percentage (%) of Price
+                          </span>
+                          {productRewardType === "percentage" ? (
+                            <span style={{ background: "#ea580c", color: "#fff", fontSize: 10.5, fontWeight: 800, padding: "3px 9px", borderRadius: 10, letterSpacing: 0.5 }}>
+                              ✓ ACTIVE
+                            </span>
+                          ) : (
+                            <span style={{ color: "#9ca3af", fontSize: 12 }}>Click to activate</span>
+                          )}
+                        </div>
+                        <p style={{ margin: 0, fontSize: 12.5, color: "#6b7280", lineHeight: 1.4 }}>
+                          Referrer earns a percentage of the referred product's price for each purchase.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setProductRewardType("fixed")}
+                        style={{
+                          padding: "16px 18px",
+                          borderRadius: 12,
+                          border: productRewardType === "fixed" ? "2.5px solid #f97316" : "1.5px solid #e5e7eb",
+                          background: productRewardType === "fixed" ? "#fff" : "#fbfbfb",
+                          cursor: "pointer",
+                          textAlign: "left",
+                          boxShadow: productRewardType === "fixed" ? "0 4px 14px rgba(249,115,22,0.15)" : "none",
+                          transition: "all 0.2s ease"
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                          <span style={{ fontWeight: 700, fontSize: 15, color: productRewardType === "fixed" ? "#ea580c" : "#374151" }}>
+                            Fixed Amount (AED)
+                          </span>
+                          {productRewardType === "fixed" ? (
+                            <span style={{ background: "#ea580c", color: "#fff", fontSize: 10.5, fontWeight: 800, padding: "3px 9px", borderRadius: 10, letterSpacing: 0.5 }}>
+                              ✓ ACTIVE
+                            </span>
+                          ) : (
+                            <span style={{ color: "#9ca3af", fontSize: 12 }}>Click to activate</span>
+                          )}
+                        </div>
+                        <p style={{ margin: 0, fontSize: 12.5, color: "#6b7280", lineHeight: 1.4 }}>
+                          Referrer earns a flat fixed AED reward for each product unit purchased.
+                        </p>
+                      </button>
+                    </div>
+
+                    {/* Active Reward Input Field */}
+                    {productRewardType === "percentage" ? (
+                      <div style={{ background: "#fff", border: "1px solid #fed7aa", borderRadius: 10, padding: "18px 20px" }}>
+                        <label style={{ fontSize: 14, color: "#1f2937", fontWeight: 700, display: "block", marginBottom: 6 }}>
+                          Reward Percentage (% of product selling price)
+                        </label>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, maxWidth: 320 }}>
+                          <input
+                            value={productRewardPercent}
+                            onChange={(e) => setProductRewardPercent(e.target.value)}
+                            style={{
+                              flex: 1,
+                              border: "1.5px solid #fdba74",
+                              borderRadius: 8,
+                              padding: "10px 14px",
+                              fontSize: 16,
+                              fontWeight: 700,
+                              color: "#ea580c",
+                              boxSizing: "border-box"
+                            }}
+                            type="number"
+                            min="0"
+                            max="100"
+                            placeholder="e.g. 5"
+                          />
+                          <span style={{ fontWeight: 800, fontSize: 16, color: "#ea580c" }}>%</span>
+                        </div>
+                        <p style={{ fontSize: 12.5, color: "#6b7280", margin: "8px 0 0 0" }}>
+                          ℹ️ Example: If set to <strong>{productRewardPercent || 5}%</strong>, when a friend buys an item priced at AED 200, the referrer earns <strong>AED {((200 * (Number(productRewardPercent) || 5)) / 100).toFixed(2)}</strong> in referral points.
+                        </p>
+                      </div>
+                    ) : (
+                      <div style={{ background: "#fff", border: "1px solid #fed7aa", borderRadius: 10, padding: "18px 20px" }}>
+                        <label style={{ fontSize: 14, color: "#1f2937", fontWeight: 700, display: "block", marginBottom: 6 }}>
+                          Fixed Reward Amount (AED per item purchased)
+                        </label>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, maxWidth: 320 }}>
+                          <span style={{ fontWeight: 800, fontSize: 14.5, color: "#ea580c" }}>AED</span>
+                          <input
+                            value={productRewardFixed}
+                            onChange={(e) => setProductRewardFixed(e.target.value)}
+                            style={{
+                              flex: 1,
+                              border: "1.5px solid #fdba74",
+                              borderRadius: 8,
+                              padding: "10px 14px",
+                              fontSize: 16,
+                              fontWeight: 700,
+                              color: "#ea580c",
+                              boxSizing: "border-box"
+                            }}
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 25"
+                          />
+                        </div>
+                        <p style={{ fontSize: 12.5, color: "#6b7280", margin: "8px 0 0 0" }}>
+                          ℹ️ Example: If set to <strong>AED {productRewardFixed || 25}</strong>, when a friend purchases 2 units of this product, the referrer earns <strong>AED {((Number(productRewardFixed) || 25) * 2).toFixed(2)}</strong> in referral points.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </>
               )}
 
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button onClick={() => toast.success("Product referral settings saved successfully!")} style={{ background: "#f97316", color: "#fff", border: "none", borderRadius: 10, padding: "8px 20px", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
-                  Save Product Settings
+                <button
+                  type="button"
+                  disabled={isSavingProduct}
+                  onClick={handleSaveProduct}
+                  style={{
+                    background: "#f97316",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 10,
+                    padding: "10px 24px",
+                    fontWeight: 700,
+                    fontSize: 14,
+                    cursor: isSavingProduct ? "not-allowed" : "pointer",
+                    opacity: isSavingProduct ? 0.7 : 1,
+                    boxShadow: "0 2px 6px rgba(249,115,22,0.3)"
+                  }}
+                >
+                  {isSavingProduct ? "Saving..." : "Save Product Settings"}
                 </button>
               </div>
             </>

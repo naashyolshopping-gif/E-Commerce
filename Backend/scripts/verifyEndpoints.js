@@ -1,7 +1,8 @@
 import axios from "axios";
 
 async function verify() {
-  const BASE_URL = "http://localhost:5000";
+  // const BASE_URL = "http://localhost:5000";
+  const BASE_URL = process.env.BACKEND_URL || "https://naashyol-backend.onrender.com";
 
   console.log("1. Testing GET /api/categories...");
   const catRes = await axios.get(`${BASE_URL}/api/categories`);

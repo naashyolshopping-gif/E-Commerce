@@ -81,13 +81,13 @@ export const getFaqs = asyncHandler(async (req, res) => {
       },
       {
         question: "How long does shipping take?",
-        answer: "Standard shipping typically takes 5-7 business days. Free shipping is available on orders over ₹500.",
+        answer: "Standard shipping typically takes 2-4 business days within the UAE. Free shipping is available on orders over AED 100.",
         category: "Shipping",
         status: "Active",
       },
       {
         question: "What payment methods do you accept?",
-        answer: "We accept UPI, Net Banking, Credit/Debit cards, and Cash on Delivery (COD) on eligible orders.",
+        answer: "We accept Credit/Debit cards (Visa, MasterCard), Stripe, and Cash on Delivery (COD) across the UAE.",
         category: "Payments",
         status: "Active",
       },

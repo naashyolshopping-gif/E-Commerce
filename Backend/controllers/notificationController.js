@@ -130,7 +130,7 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
         type: "coupon_expired",
         category: "Coupons",
         title: "Coupon Expired",
-        message: `Coupon code "${coupon.code}" (${coupon.discountValue}${coupon.discountType === "percentage" ? "%" : "₹"} OFF) has expired.`,
+        message: `Coupon code "${coupon.code}" (${coupon.discountValue}${coupon.discountType === "percentage" ? "%" : " AED"} OFF) has expired.`,
         link: "/coupons",
         timestamp: coupon.expiryDate,
         badge: "Expired",
@@ -220,7 +220,7 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     cancelledOrders.forEach((order) => {
       const customerName = order.user?.name || order.address?.fullName || "Customer";
       const orderNum = order.orderNumber || order._id.toString().slice(-8).toUpperCase();
-      const amount = order.totalAmount != null ? ` (₹${order.totalAmount})` : "";
+      const amount = order.totalAmount != null ? ` (AED ${order.totalAmount})` : "";
       const reason = order.cancellationReason || "Cancelled by customer";
       notifications.push({
         id: `cancelled-order-${order._id}`,

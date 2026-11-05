@@ -4,13 +4,14 @@ import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
-import { authApi } from "@/services/api";
+import { authApi, referralsApi } from "@/services/api";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import { Phone, Lock, ShieldCheck, UserPlus, MessageCircle, CheckCircle2, Eye, EyeOff, ArrowLeft } from "lucide-react";
+import InternationalPhoneInput from "../components/InternationalPhoneInput";
 
 function AuthForm() {
   const router = useRouter();
@@ -22,7 +23,7 @@ function AuthForm() {
   const [activeTab, setActiveTab] = useState<"login" | "register">(initialTab);
 
   // Login form state (Phone only)
-  const [loginPhone, setLoginPhone] = useState("");
+  const [loginPhone, setLoginPhone] = useState("+91");
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
@@ -30,15 +31,25 @@ function AuthForm() {
 
   // Register form state
   const [regStep, setRegStep] = useState<1 | 2>(1);
-  const [regPhone, setRegPhone] = useState("");
+  const [regPhone, setRegPhone] = useState("+91");
   const [regOtp, setRegOtp] = useState("");
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [referralCode, setReferralCode] = useState("");
+  const [referralEnabled, setReferralEnabled] = useState(true);
   const [regLoading, setRegLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
+
+  // Check if referral program is enabled
+  useEffect(() => {
+    referralsApi.getSettings().then(s => {
+      if (s && s.generalEnabled === false) {
+        setReferralEnabled(false);
+      }
+    }).catch(() => {});
+  }, []);
 
   // Handle referral code from query params or localStorage
   useEffect(() => {
@@ -71,9 +82,9 @@ function AuthForm() {
     setLoginLoading(true);
 
     try {
-      const cleanPhone = loginPhone.replace(/\D/g, "");
-      if (cleanPhone.length < 10) {
-        throw new Error("Please enter a valid 10-digit phone number");
+      const cleanPhone = loginPhone.trim();
+      if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
+        throw new Error("Please enter a valid phone number with country code (e.g. +91...)");
       }
       await loginWithPhone(cleanPhone, loginPassword);
       toast.success("Welcome back! Logged in successfully.");
@@ -89,9 +100,9 @@ function AuthForm() {
   // Register Step 1: Send WhatsApp OTP
   const handleSendOTP = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanPhone = regPhone.replace(/\D/g, "");
-    if (cleanPhone.length < 10) {
-      toast.error("Please enter a valid 10-digit WhatsApp phone number");
+    const cleanPhone = regPhone.trim();
+    if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
+      toast.error("Please enter a valid phone number with country code (e.g. +91...)");
       return;
     }
 
@@ -99,8 +110,8 @@ function AuthForm() {
       setRegLoading(true);
       const res: any = await authApi.sendRegistrationOTP({ phone: cleanPhone });
       toast.success(res.message || "OTP sent to your WhatsApp!");
-      if (res.otp || res.mockOtp) {
-        setRegOtp(res.otp || res.mockOtp);
+      if (res.otp) {
+        setRegOtp(res.otp);
       }
       setRegStep(2);
       setCountdown(60);
@@ -140,12 +151,12 @@ function AuthForm() {
     try {
       setRegLoading(true);
       await registerWithPhoneOtp({
-        phone: regPhone.replace(/\D/g, ""),
+        phone: regPhone.trim(),
         otp: regOtp,
         name: regName.trim(),
         email: regEmail.trim().toLowerCase(),
         password: regPassword,
-        referralCode: referralCode.trim() || undefined,
+        referralCode: referralEnabled ? (referralCode.trim() || undefined) : undefined,
       });
 
       toast.success("Account created successfully!");
@@ -201,24 +212,15 @@ function AuthForm() {
 
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
-                <Label htmlFor="login-phone" className="text-sm font-medium">
+                <Label htmlFor="login-phone" className="text-sm font-medium mb-1 block">
                   Phone Number
                 </Label>
-                <div className="relative mt-1 flex items-center">
-                  <span className="absolute left-3 text-sm font-semibold text-muted-foreground">
-                    +91
-                  </span>
-                  <Input
-                    id="login-phone"
-                    type="tel"
-                    maxLength={10}
-                    placeholder="9876543210"
-                    value={loginPhone}
-                    onChange={(e) => setLoginPhone(e.target.value.replace(/\D/g, ""))}
-                    className="pl-12 h-11"
-                    required
-                  />
-                </div>
+                <InternationalPhoneInput
+                  id="login-phone"
+                  value={loginPhone}
+                  onChange={(val) => setLoginPhone(val)}
+                  required
+                />
               </div>
 
               <div>
@@ -258,7 +260,7 @@ function AuthForm() {
               <Button
                 type="submit"
                 className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold h-11 rounded-xl shadow-sm transition-all"
-                disabled={loginLoading || loginPhone.length < 10}
+                disabled={loginLoading || loginPhone.trim().length < 8}
               >
                 {loginLoading ? "Logging in..." : "Login"}
               </Button>
@@ -296,7 +298,7 @@ function AuthForm() {
               <p className="text-xs sm:text-sm text-muted-foreground">
                 {regStep === 1
                   ? "Verify your WhatsApp number to begin account setup"
-                  : `Enter the 6-digit code sent to +91 ${regPhone} and set your password`}
+                  : `Enter the 6-digit code sent to ${regPhone} and set your password`}
               </p>
             </div>
 
@@ -320,25 +322,16 @@ function AuthForm() {
             {regStep === 1 ? (
               <form onSubmit={handleSendOTP} className="space-y-4">
                 <div>
-                  <Label htmlFor="reg-phone" className="text-sm font-medium">
+                  <Label htmlFor="reg-phone" className="text-sm font-medium mb-1 block">
                     WhatsApp Phone Number
                   </Label>
-                  <div className="relative mt-1 flex items-center">
-                    <span className="absolute left-3 text-sm font-semibold text-muted-foreground">
-                      +91
-                    </span>
-                    <Input
-                      id="reg-phone"
-                      type="tel"
-                      maxLength={10}
-                      placeholder="9876543210"
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value.replace(/\D/g, ""))}
-                      className="pl-12 h-11"
-                      required
-                    />
-                  </div>
-                  <p className="mt-1.5 text-xs text-muted-foreground">
+                  <InternationalPhoneInput
+                    id="reg-phone"
+                    value={regPhone}
+                    onChange={(val) => setRegPhone(val)}
+                    required
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
                     We will send a 6-digit verification code to your WhatsApp to verify your identity.
                   </p>
                 </div>
@@ -346,7 +339,7 @@ function AuthForm() {
                 <Button
                   type="submit"
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-11 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2"
-                  disabled={regLoading || regPhone.length < 10}
+                  disabled={regLoading || regPhone.trim().length < 8}
                 >
                   <MessageCircle className="h-4 w-4" />
                   {regLoading ? "Sending WhatsApp OTP..." : "Get OTP via WhatsApp"}
@@ -359,23 +352,17 @@ function AuthForm() {
                     <Label htmlFor="reg-otp" className="text-sm font-medium">
                       6-Digit WhatsApp OTP
                     </Label>
-                    <span className="text-xs font-semibold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                      Mock OTP: 123456
-                    </span>
                   </div>
                   <Input
                     id="reg-otp"
                     type="text"
                     maxLength={6}
-                    placeholder="123456"
+                    placeholder="Enter 6-digit OTP"
                     value={regOtp}
                     onChange={(e) => setRegOtp(e.target.value.replace(/\D/g, ""))}
                     className="mt-1 text-center text-lg tracking-widest font-mono h-11"
                     required
                   />
-                  <p className="mt-1 text-[11px] text-muted-foreground text-center">
-                    Testing enabled: use code <strong className="text-emerald-500">123456</strong> to verify.
-                  </p>
                 </div>
 
                 <div>
@@ -432,19 +419,21 @@ function AuthForm() {
                   </div>
                 </div>
 
-                <div>
-                  <Label htmlFor="reg-refcode" className="text-sm font-medium text-muted-foreground">
-                    Referral Code <span className="text-xs font-normal">(Optional)</span>
-                  </Label>
-                  <Input
-                    id="reg-refcode"
-                    type="text"
-                    placeholder="e.g. AB12CD34"
-                    value={referralCode}
-                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                    className="mt-1 font-mono tracking-wider uppercase h-11"
-                  />
-                </div>
+                {referralEnabled && (
+                  <div>
+                    <Label htmlFor="reg-refcode" className="text-sm font-medium text-muted-foreground">
+                      Referral Code <span className="text-xs font-normal">(Optional)</span>
+                    </Label>
+                    <Input
+                      id="reg-refcode"
+                      type="text"
+                      placeholder="e.g. AB12CD34"
+                      value={referralCode}
+                      onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                      className="mt-1 font-mono tracking-wider uppercase h-11"
+                    />
+                  </div>
+                )}
 
                 <div className="flex gap-2 pt-2">
                   <Button

@@ -23,6 +23,10 @@ const cartSchema = new mongoose.Schema(
           type: Number,
           default: 1,
         },
+        productReferralCode: {
+          type: String,
+          default: null,
+        },
         attributes: [
           {
             name: String,

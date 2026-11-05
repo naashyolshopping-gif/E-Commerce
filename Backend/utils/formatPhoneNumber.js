@@ -1,22 +1,32 @@
+import { parsePhoneNumber } from "libphonenumber-js";
+
 /**
  * Normalizes and formats a phone number with country code.
- * Strips out spaces, dashes, parentheses, plus sign, etc.
- * Prepends default country code (91) if missing.
+ * Preserves international country codes (e.g. +971..., +1..., +91...).
+ * Defaults to +91 (India) if a plain 10-digit number is provided.
  */
 export const formatPhoneNumber = (phone, defaultCountryCode = "91") => {
   if (!phone) return null;
-  // Remove all non-digit characters
-  let formatted = phone.toString().replace(/\D/g, "");
-  // If user entered e.g. 09876543210, strip leading 0
-  if (formatted.length === 11 && formatted.startsWith("0")) {
-    formatted = formatted.substring(1);
+  const raw = String(phone).trim();
+  const withPlus = raw.startsWith("+") ? raw : `+${raw}`;
+
+  try {
+    const parsed = parsePhoneNumber(withPlus);
+    if (parsed) {
+      return parsed.number; // E.164 e.g. +918129429517 or +971501234567
+    }
+  } catch (err) {}
+
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.substring(1);
   }
-  // If already starts with the country code, return as is
-  if (formatted.startsWith(defaultCountryCode)) {
-    return formatted;
+
+  if (digits.length === 10) {
+    return `+${defaultCountryCode}${digits}`;
   }
-  // Prepend country code
-  return `${defaultCountryCode}${formatted}`;
+
+  return raw.startsWith("+") ? raw : `+${digits}`;
 };
 
 export default formatPhoneNumber;

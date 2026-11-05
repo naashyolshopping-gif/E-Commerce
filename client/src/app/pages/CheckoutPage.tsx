@@ -250,8 +250,19 @@ export function CheckoutPage() {
       }
 
       // COD Flow
+      const productReferrals: Record<string, string> = {};
+      if (typeof window !== "undefined") {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("nashyol_pref_")) {
+            productReferrals[key.replace("nashyol_pref_", "")] = localStorage.getItem(key) || "";
+          }
+        }
+      }
+
       const orderData = {
         couponCode: appliedCoupon?.code,
+        productReferrals,
         useReferralPoints: useReferralPoints && referralPointsDiscount > 0,
         referralPointsToUse: referralPointsDiscount,
         address: {
@@ -321,65 +332,65 @@ export function CheckoutPage() {
   }
 
   return (
-    <div className="min-h-screen bg-muted dark:bg-transparent pt-24 pb-12">
+    <div className="min-h-screen bg-muted dark:bg-transparent pt-20 pb-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-4 mb-8">
-          <div className="p-3 bg-primary/10 rounded-2xl">
-            <CheckCircle2 className="size-6 text-primary" />
+        <div className="flex items-center gap-3 mb-4">
+          <div className="p-2 bg-primary/10 rounded-xl">
+            <CheckCircle2 className="size-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-foreground">Checkout</h1>
-            <p className="text-muted-foreground">Complete your order</p>
+            <h1 className="text-2xl font-bold text-foreground">Checkout</h1>
+            <p className="text-xs text-muted-foreground">Complete your order</p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          <div className="lg:col-span-2 space-y-4">
             {/* Shipping Information */}
-            <Card className="p-6 border-0 shadow-sm rounded-3xl bg-card">
-              <div className="flex items-center gap-3 mb-6">
-                <Truck className="size-5 text-primary" />
-                <h2 className="text-xl font-bold text-foreground">Shipping Information</h2>
+            <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card">
+              <div className="flex items-center gap-2.5 mb-3.5">
+                <Truck className="size-4 text-primary" />
+                <h2 className="text-lg font-bold text-foreground">Shipping Information</h2>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <Label htmlFor="firstName">First Name</Label>
-                  <Input id="firstName" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Enter your first name" className="rounded-xl border-border" />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2.5">
+                <div className="space-y-1">
+                  <Label htmlFor="firstName" className="text-xs font-medium">First Name</Label>
+                  <Input id="firstName" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Enter your first name" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="lastName">Last Name</Label>
-                  <Input id="lastName" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Enter your last name" className="rounded-xl border-border" />
+                <div className="space-y-1">
+                  <Label htmlFor="lastName" className="text-xs font-medium">Last Name</Label>
+                  <Input id="lastName" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Enter your last name" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="email">Email Address</Label>
-                  <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Enter your email address" className="rounded-xl border-border" />
+                <div className="space-y-1 md:col-span-2">
+                  <Label htmlFor="email" className="text-xs font-medium">Email Address</Label>
+                  <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Enter your email address" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="address">Street Address</Label>
-                  <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Enter your street address" className="rounded-xl border-border" />
+                <div className="space-y-1 md:col-span-2">
+                  <Label htmlFor="address" className="text-xs font-medium">Street Address</Label>
+                  <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Enter your street address" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="city">City</Label>
-                  <Input id="city" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Enter your city" className="rounded-xl border-border" />
+                <div className="space-y-1">
+                  <Label htmlFor="city" className="text-xs font-medium">City</Label>
+                  <Input id="city" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Enter your city" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="state">State / Province</Label>
-                  <Input id="state" value={state} onChange={(e) => setState(e.target.value)} placeholder="Enter your state" className="rounded-xl border-border" />
+                <div className="space-y-1">
+                  <Label htmlFor="state" className="text-xs font-medium">State / Province</Label>
+                  <Input id="state" value={state} onChange={(e) => setState(e.target.value)} placeholder="Enter your state" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="zip">ZIP / Postal Code</Label>
-                  <Input id="zip" value={zip} onChange={(e) => setZip(e.target.value)} placeholder="Enter your zip code" className="rounded-xl border-border" />
+                <div className="space-y-1">
+                  <Label htmlFor="zip" className="text-xs font-medium">ZIP / Postal Code</Label>
+                  <Input id="zip" value={zip} onChange={(e) => setZip(e.target.value)} placeholder="Enter your zip code" className="h-9 text-xs rounded-lg border-border" />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Phone Number</Label>
-                  <Input id="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Enter your phone number" className="rounded-xl border-border" />
+                <div className="space-y-1">
+                  <Label htmlFor="phone" className="text-xs font-medium">Phone Number</Label>
+                  <Input id="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Enter your phone number" className="h-9 text-xs rounded-lg border-border" />
                 </div>
               </div>
             </Card>
 
             {/* Payment Method */}
-            <Card className="p-6 border-0 shadow-sm rounded-3xl bg-card">
+            <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card">
               <PaymentGateway
                 amount={total}
                 onPaymentComplete={handlePaymentComplete}
@@ -390,13 +401,13 @@ export function CheckoutPage() {
                 disabled={!termsAccepted}
               />
 
-              <div className="mt-6 flex items-center space-x-2">
+              <div className="mt-3.5 flex items-center space-x-2">
                 <Checkbox
                   id="terms"
                   checked={termsAccepted}
                   onCheckedChange={(checked) => setTermsAccepted(checked as boolean)}
                 />
-                <Label htmlFor="terms" className="text-sm text-muted-foreground">
+                <Label htmlFor="terms" className="text-xs text-muted-foreground">
                   I agree to the <Link href="/terms" className="text-primary hover:underline">Terms & Conditions</Link> and <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link>
                 </Label>
               </div>
@@ -404,31 +415,31 @@ export function CheckoutPage() {
           </div>
 
           {/* Order Summary */}
-          <div className="space-y-6">
-            <Card className="p-6 border-0 shadow-sm rounded-3xl bg-card sticky top-24">
-              <div className="flex items-center gap-3 mb-6">
-                <Package className="size-5 text-primary" />
-                <h2 className="text-xl font-bold text-foreground">Order Summary</h2>
+          <div className="space-y-4">
+            <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card sticky top-20">
+              <div className="flex items-center gap-2.5 mb-3.5">
+                <Package className="size-4 text-primary" />
+                <h2 className="text-lg font-bold text-foreground">Order Summary</h2>
               </div>
 
-              <div className="space-y-4 mb-6 max-h-[40vh] overflow-y-auto pr-2 custom-scrollbar">
+              <div className="space-y-3 mb-3 max-h-[30vh] overflow-y-auto pr-1.5 custom-scrollbar">
                 {items.map((item) => (
-                  <div key={`${item.id}-${item.sku}`} className="flex gap-4">
-                    <div className="size-16 rounded-xl bg-muted overflow-hidden flex-shrink-0">
+                  <div key={`${item.id}-${item.sku}`} className="flex gap-3 items-center">
+                    <div className="size-12 rounded-lg bg-muted overflow-hidden flex-shrink-0">
                       <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-bold text-foreground truncate">{item.name}</h4>
-                      <p className="text-xs text-muted-foreground">Qty: {item.quantity} × AED {item.price.toFixed(2)}</p>
+                      <h4 className="text-xs font-bold text-foreground truncate">{item.name}</h4>
+                      <p className="text-[11px] text-muted-foreground">Qty: {item.quantity} × AED {item.price.toFixed(2)}</p>
                       {item.variant?.attributes && (
-                        <div className="flex flex-wrap gap-1 mt-1">
+                        <div className="flex flex-wrap gap-1 mt-0.5">
                           {item.variant.attributes.map((a: any) => (
-                            <span key={a.name} className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">{a.name}: {a.value}</span>
+                            <span key={a.name} className="text-[9px] text-muted-foreground bg-muted px-1 py-0.2 rounded border border-border">{a.name}: {a.value}</span>
                           ))}
                         </div>
                       )}
                     </div>
-                    <div className="text-sm font-bold text-foreground">
+                    <div className="text-xs font-bold text-foreground">
                       AED {(item.price * item.quantity).toFixed(2)}
                     </div>
                   </div>
@@ -436,42 +447,42 @@ export function CheckoutPage() {
               </div>
 
               {/* Coupon Code Section */}
-              <div className="my-5 p-3.5 bg-muted/60 dark:bg-card rounded-2xl border border-dashed border-border">
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Tag className="size-4 text-[var(--primary-color)]" />
-                  <span className="text-xs font-bold text-foreground uppercase tracking-wider">Have a Coupon Code?</span>
+              <div className="my-3 p-2.5 bg-muted/60 dark:bg-card rounded-xl border border-dashed border-border">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <Tag className="size-3.5 text-[var(--primary-color)]" />
+                  <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">Have a Coupon Code?</span>
                 </div>
                 {appliedCoupon ? (
-                  <div className="flex items-center justify-between p-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl">
-                    <div className="flex items-center gap-2">
-                      <div className="p-1 bg-emerald-500 text-white rounded-full">
-                        <Check className="size-3" />
+                  <div className="flex items-center justify-between p-2 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg">
+                    <div className="flex items-center gap-1.5">
+                      <div className="p-0.5 bg-emerald-500 text-white rounded-full">
+                        <Check className="size-2.5" />
                       </div>
                       <div>
                         <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 font-mono tracking-wide">{appliedCoupon.code}</p>
-                        <p className="text-[11px] text-emerald-600 dark:text-emerald-400">Discount applied: -AED {appliedCoupon.discountAmount.toFixed(2)}</p>
+                        <p className="text-[10px] text-emerald-600 dark:text-emerald-400">Discount: -AED {appliedCoupon.discountAmount.toFixed(2)}</p>
                       </div>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={handleRemoveCoupon} className="h-7 text-xs text-red-500 hover:text-red-700 hover:bg-transparent">
-                      <X className="size-3.5 mr-1" /> Remove
+                    <Button variant="ghost" size="sm" onClick={handleRemoveCoupon} className="h-6 text-[11px] text-red-500 hover:text-red-700 hover:bg-transparent px-1.5">
+                      <X className="size-3 mr-0.5" /> Remove
                     </Button>
                   </div>
                 ) : (
-                  <div className="flex gap-2">
+                  <div className="flex gap-1.5">
                     <Input
                       value={couponCode}
                       onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                       placeholder="e.g. SAVE20"
-                      className="h-10 text-xs sm:text-sm uppercase tracking-wider bg-background border-border"
+                      className="h-8 text-xs uppercase tracking-wider bg-background border-border"
                       onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
                     />
                     <Button
                       type="button"
                       onClick={handleApplyCoupon}
                       disabled={isApplyingCoupon || !couponCode.trim()}
-                      className="h-10 px-4 text-xs font-semibold bg-[var(--primary-color)] hover:bg-orange-600 text-white shrink-0"
+                      className="h-8 px-3 text-xs font-semibold bg-[var(--primary-color)] hover:bg-orange-600 text-white shrink-0"
                     >
-                      {isApplyingCoupon ? "Applying..." : "Apply"}
+                      {isApplyingCoupon ? "..." : "Apply"}
                     </Button>
                   </div>
                 )}
@@ -479,12 +490,12 @@ export function CheckoutPage() {
 
               {/* Referral Points Section */}
               {availablePoints > 0 && (
-                <div className="my-5 p-4 bg-orange-50 dark:bg-orange-950/20 rounded-2xl border border-orange-200 dark:border-orange-800 space-y-3">
+                <div className="my-3 p-3 bg-orange-50 dark:bg-orange-950/20 rounded-xl border border-orange-200 dark:border-orange-800 space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
                       <span className="text-xs font-bold text-foreground block">🎁 Apply Referral Points</span>
-                      <span className="text-[11px] text-muted-foreground">
-                        Available: <strong className="text-[var(--primary-color)]">{availablePoints} Points</strong> (1 Point = AED 1)
+                      <span className="text-[10px] text-muted-foreground">
+                        Available: <strong className="text-[var(--primary-color)]">{availablePoints} Pts</strong> (1 Pt = AED 1)
                       </span>
                     </div>
                     <input
@@ -497,51 +508,51 @@ export function CheckoutPage() {
                           setCustomPointsInput(String(Math.min(availablePoints, rawBeforeReferral)));
                         }
                       }}
-                      className="size-5 text-[var(--primary-color)] rounded cursor-pointer accent-[var(--primary-color)]"
+                      className="size-4 text-[var(--primary-color)] rounded cursor-pointer accent-[var(--primary-color)]"
                     />
                   </div>
 
                   {useReferralPoints && (
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex items-center gap-1.5 pt-0.5">
                       <Input
                         type="number"
                         min={1}
                         max={availablePoints}
                         value={customPointsInput}
                         onChange={(e) => setCustomPointsInput(e.target.value)}
-                        placeholder="Enter points to use"
-                        className="h-9 text-xs bg-background border-border"
+                        placeholder="Points"
+                        className="h-8 text-xs bg-background border-border"
                       />
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         onClick={() => setCustomPointsInput(String(Math.min(availablePoints, rawBeforeReferral)))}
-                        className="h-9 text-xs shrink-0 font-medium border-orange-200 text-[var(--primary-color)] hover:bg-orange-100"
+                        className="h-8 text-[11px] shrink-0 font-medium border-orange-200 text-[var(--primary-color)] hover:bg-orange-100 px-2"
                       >
-                        Use Max ({Math.min(availablePoints, rawBeforeReferral)} Pts)
+                        Max ({Math.min(availablePoints, rawBeforeReferral)})
                       </Button>
                     </div>
                   )}
                 </div>
               )}
 
-              <Separator className="my-6 bg-muted" />
+              <Separator className="my-3 bg-muted" />
 
-              <div className="space-y-3">
+              <div className="space-y-2 text-xs">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Subtotal</span>
                   <span className="font-semibold text-foreground">AED {subtotal.toFixed(2)}</span>
                 </div>
                 {couponDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
-                    <span className="flex items-center gap-1"><Tag className="size-3.5" /> Coupon Discount ({appliedCoupon?.code})</span>
+                    <span className="flex items-center gap-1"><Tag className="size-3" /> Coupon ({appliedCoupon?.code})</span>
                     <span>-AED {couponDiscount.toFixed(2)}</span>
                   </div>
                 )}
                 {referralPointsDiscount > 0 && (
                   <div className="flex justify-between text-orange-600 dark:text-orange-400 font-semibold">
-                    <span className="flex items-center gap-1">🎁 Referral Points Discount</span>
+                    <span className="flex items-center gap-1">🎁 Referral Discount</span>
                     <span>-AED {referralPointsDiscount.toFixed(2)}</span>
                   </div>
                 )}
@@ -551,18 +562,18 @@ export function CheckoutPage() {
                 </div>
                 {paymentMethod === "cod" && (
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Cash on Delivery charge</span>
+                    <span>Cash on Delivery fee</span>
                     <span className="font-semibold text-foreground">AED {codDeliveryCharge.toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex justify-between items-center pt-4 border-t border-border">
-                  <span className="text-lg font-bold text-foreground">Total</span>
-                  <span className="text-2xl font-black text-primary">AED {total.toFixed(2)}</span>
+                <div className="flex justify-between items-center pt-2.5 border-t border-border">
+                  <span className="text-base font-bold text-foreground">Total</span>
+                  <span className="text-xl font-black text-primary">AED {total.toFixed(2)}</span>
                 </div>
               </div>
 
-              <div className="mt-8 p-4 bg-orange-50 dark:bg-orange-900/10 rounded-2xl border border-orange-100 dark:border-orange-900/20">
-                <p className="text-xs text-orange-800 dark:text-orange-300 font-medium leading-relaxed">
+              <div className="mt-4 p-3 bg-orange-50 dark:bg-orange-900/10 rounded-xl border border-orange-100 dark:border-orange-900/20">
+                <p className="text-[11px] text-orange-800 dark:text-orange-300 font-medium leading-normal">
                   ✨ Secure checkout powered by industry-standard encryption. Your payment data is never stored on our servers.
                 </p>
               </div>
@@ -579,8 +590,19 @@ export function CheckoutPage() {
         onSuccess={async (paymentIntentId) => {
           setStripeModalOpen(false);
           try {
+            const productReferrals: Record<string, string> = {};
+            if (typeof window !== "undefined") {
+              for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith("nashyol_pref_")) {
+                  productReferrals[key.replace("nashyol_pref_", "")] = localStorage.getItem(key) || "";
+                }
+              }
+            }
+
             const orderData = {
               couponCode: appliedCoupon?.code,
+              productReferrals,
               useReferralPoints: useReferralPoints && referralPointsDiscount > 0,
               referralPointsToUse: referralPointsDiscount,
               address: {

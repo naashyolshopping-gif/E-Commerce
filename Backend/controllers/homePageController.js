@@ -210,7 +210,7 @@ export const getInitialSectionsData = async () => {
       items: [
         {
           name: "Kurtas",
-          price: "From ₹299",
+          price: "From AED 299",
           image: "https://images.unsplash.com/photo-1759720887988-3bb77456cb26?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxpbmRpYW4lMjBrdXJ0YSUyMHllbGxvdyUyMGdvbGQlMjBldGhuaWN8ZW58MXx8fHwxNzcxNTAwNTUyfDA&ixlib=rb-4.1.0&q=80&w=1080",
           gradient: "from-yellow-200 to-yellow-300",
           link: "/category?category=Fashion&subcategory=Kurtas",
@@ -226,7 +226,7 @@ export const getInitialSectionsData = async () => {
         },
         {
           name: "Floral Kurtas",
-          price: "From ₹299",
+          price: "From AED 299",
           image: "https://images.unsplash.com/photo-1764583473839-63a1afa95667?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxmbG9yYWwlMjBrdXJ0YSUyMHRyYWRpdGlvbmFsfGVufDF8fHx8MTc3MTUwMDU1M3ww&ixlib=rb-4.1.0&q=80&w=1080",
           gradient: "from-yellow-300 to-amber-300",
           link: "/category?category=Fashion&subcategory=Floral%20Kurtas",
@@ -242,7 +242,7 @@ export const getInitialSectionsData = async () => {
         },
         {
           name: "Jhumkas",
-          price: "From ₹99",
+          price: "From AED 99",
           image: "https://images.unsplash.com/photo-1714733831162-0a6e849141be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxnb2xkJTIwamh1bWthJTIwZWFycmluZ3N8ZW58MXx8fHwxNzcxNTAwNTU0fDA&ixlib=rb-4.1.0&q=80&w=1080",
           gradient: "from-amber-200 to-yellow-300",
           link: "/category?category=Fashion&subcategory=Jhumkas",
@@ -1002,7 +1002,7 @@ export const getTopBarOffers = asyncHandler(async (req, res) => {
     return res.json({
       success: true,
       messages: [
-        "✨ Free shipping on orders over ₹500",
+        "✨ Free shipping on orders over AED 100",
         "🎉 20% OFF on your first order - Use code: WELCOME20",
         "🔥 Flash Sale! Up to 50% OFF on selected items",
         "💎 New Arrivals - Shop the latest trends now",
@@ -1017,7 +1017,7 @@ export const getTopBarOffers = asyncHandler(async (req, res) => {
   const messages = Array.isArray(section.items) && section.items.length > 0
     ? section.items.map((i) => i.title || i.name).filter(Boolean)
     : [
-      "✨ Free shipping on orders over ₹500",
+      "✨ Free shipping on orders over AED 100",
       "🎉 20% OFF on your first order - Use code: WELCOME20",
     ];
 

@@ -3,6 +3,8 @@ import crypto from "crypto";
 import User from "../models/User.js";
 import Referral from "../models/Referral.js";
 import { sendNotification } from "./notificationController.js";
+import { logTransaction } from "./transactionController.js";
+import { getStoredReferralSettings } from "./referralController.js";
 import { body, validationResult } from "express-validator";
 import { generateToken } from "../utils/generateToken.js";
 
@@ -57,34 +59,49 @@ export const register = asyncHandler(async (req, res) => {
   });
 
   if (referrerUser && referrerUser._id.toString() !== user._id.toString()) {
-    const rewardPoints = 100;
-    referrerUser.referralCount = (referrerUser.referralCount || 0) + 1;
-    referrerUser.referralPoints = (referrerUser.referralPoints || 0) + rewardPoints;
-    referrerUser.walletBalance = (referrerUser.walletBalance || 0) + rewardPoints;
-    referrerUser.totalReferralRewards = (referrerUser.totalReferralRewards || 0) + rewardPoints;
-    await referrerUser.save();
+    const settings = await getStoredReferralSettings();
+    if (settings.generalEnabled !== false) {
+      const rewardPoints = Number(settings.referrerRewardValue) || 100;
+      referrerUser.referralCount = (referrerUser.referralCount || 0) + 1;
+      referrerUser.referralPoints = (referrerUser.referralPoints || 0) + rewardPoints;
+      referrerUser.generalReferralPoints = (referrerUser.generalReferralPoints || 0) + rewardPoints;
+      referrerUser.walletBalance = (referrerUser.walletBalance || 0) + rewardPoints;
+      referrerUser.totalReferralRewards = (referrerUser.totalReferralRewards || 0) + rewardPoints;
+      await referrerUser.save();
 
-    try {
-      await Referral.findOneAndUpdate(
-        { referredUser: user._id },
-        {
-          referrer: referrerUser._id,
-          referredUser: user._id,
-          rewardGranted: true,
-          rewardAmount: rewardPoints,
-        },
-        { upsert: true, new: true }
+      try {
+        await Referral.findOneAndUpdate(
+          { referredUser: user._id },
+          {
+            referrer: referrerUser._id,
+            referredUser: user._id,
+            type: "general",
+            rewardGranted: true,
+            rewardAmount: rewardPoints,
+          },
+          { upsert: true, new: true }
+        );
+      } catch (refErr) {
+        console.error("Error creating referral record:", refErr);
+      }
+
+      await logTransaction(
+        referrerUser._id,
+        rewardPoints,
+        "deposit",
+        "wallet",
+        "completed",
+        `Referral points for inviting ${user.name || "a friend"}`,
+        user._id
       );
-    } catch (refErr) {
-      console.error("Error creating referral record:", refErr);
-    }
 
-    await sendNotification(
-      referrerUser._id,
-      "Referral Reward!",
-      `Congratulations! ${user.name} registered using your referral code. You earned ${rewardPoints} referral points!`,
-      "referral"
-    );
+      await sendNotification(
+        referrerUser._id,
+        "Referral Reward!",
+        `Congratulations! ${user.name} registered using your referral code. You earned ${rewardPoints} referral points!`,
+        "referral"
+      );
+    }
   }
 
   const token = generateToken(user._id);

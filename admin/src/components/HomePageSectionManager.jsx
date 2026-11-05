@@ -149,7 +149,8 @@ export default function HomePageSectionManager() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <a
-            href="http://localhost:3000"
+            /* href="http://localhost:3000" */
+            href={import.meta.env.VITE_CLIENT_URL || "/"}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold border border-gray-200 hover:border-gray-300 text-gray-700 hover:text-gray-900 rounded-lg transition-colors bg-white shadow-xs"

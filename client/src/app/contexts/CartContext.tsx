@@ -105,9 +105,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const addItem = useCallback(
     async (productId: string, sku: string, quantity: number = 1, fallbackItem?: Omit<CartItem, "quantity">) => {
       const attributes = fallbackItem?.variant?.attributes;
+      const prefCode = typeof window !== "undefined" ? localStorage.getItem("nashyol_pref_" + productId) : null;
       if (token) {
         try {
-          await cartApi.add(productId, sku, quantity, attributes);
+          await cartApi.add(productId, sku, quantity, attributes, prefCode || undefined);
           await refreshCart();
         } catch (e: any) {
           throw new Error(e instanceof Error ? e.message : "Failed to add item to cart");

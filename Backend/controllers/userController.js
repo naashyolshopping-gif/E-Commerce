@@ -1,3 +1,145 @@
+
+export function getCountryFromPhoneNumber(phone, fallback = "United Arab Emirates") {
+  if (!phone) return fallback;
+  const cleaned = String(phone).replace(/[^\d+]/g, "").trim();
+  if (!cleaned) return fallback;
+
+  const digits = cleaned.replace(/^\+/, "");
+
+  const dialCodes = [
+    // 4 digits
+    { code: "1242", country: "Bahamas" },
+    { code: "1246", country: "Barbados" },
+    { code: "1264", country: "Anguilla" },
+    { code: "1268", country: "Antigua and Barbuda" },
+    { code: "1284", country: "British Virgin Islands" },
+    { code: "1340", country: "U.S. Virgin Islands" },
+    { code: "1345", country: "Cayman Islands" },
+    { code: "1441", country: "Bermuda" },
+    { code: "1473", country: "Grenada" },
+    { code: "1649", country: "Turks and Caicos" },
+    { code: "1664", country: "Montserrat" },
+    { code: "1721", country: "Sint Maarten" },
+    { code: "1758", country: "Saint Lucia" },
+    { code: "1767", country: "Dominica" },
+    { code: "1784", country: "Saint Vincent and the Grenadines" },
+    { code: "1868", country: "Trinidad and Tobago" },
+    { code: "1869", country: "Saint Kitts and Nevis" },
+    { code: "1876", country: "Jamaica" },
+
+    // 3 digits
+    { code: "971", country: "United Arab Emirates" },
+    { code: "966", country: "Saudi Arabia" },
+    { code: "965", country: "Kuwait" },
+    { code: "974", country: "Qatar" },
+    { code: "968", country: "Oman" },
+    { code: "973", country: "Bahrain" },
+    { code: "880", country: "Bangladesh" },
+    { code: "977", country: "Nepal" },
+    { code: "960", country: "Maldives" },
+    { code: "962", country: "Jordan" },
+    { code: "961", country: "Lebanon" },
+    { code: "963", country: "Syria" },
+    { code: "964", country: "Iraq" },
+    { code: "967", country: "Yemen" },
+    { code: "970", country: "Palestine" },
+    { code: "212", country: "Morocco" },
+    { code: "213", country: "Algeria" },
+    { code: "216", country: "Tunisia" },
+    { code: "218", country: "Libya" },
+    { code: "249", country: "Sudan" },
+    { code: "251", country: "Ethiopia" },
+    { code: "254", country: "Kenya" },
+    { code: "256", country: "Uganda" },
+    { code: "255", country: "Tanzania" },
+    { code: "234", country: "Nigeria" },
+    { code: "233", country: "Ghana" },
+    { code: "351", country: "Portugal" },
+    { code: "352", country: "Luxembourg" },
+    { code: "353", country: "Ireland" },
+    { code: "354", country: "Iceland" },
+    { code: "355", country: "Albania" },
+    { code: "356", country: "Malta" },
+    { code: "357", country: "Cyprus" },
+    { code: "358", country: "Finland" },
+    { code: "359", country: "Bulgaria" },
+    { code: "370", country: "Lithuania" },
+    { code: "371", country: "Latvia" },
+    { code: "372", country: "Estonia" },
+    { code: "380", country: "Ukraine" },
+    { code: "381", country: "Serbia" },
+    { code: "385", country: "Croatia" },
+    { code: "420", country: "Czech Republic" },
+    { code: "421", country: "Slovakia" },
+
+    // 2 digits
+    { code: "91", country: "India" },
+    { code: "92", country: "Pakistan" },
+    { code: "93", country: "Afghanistan" },
+    { code: "94", country: "Sri Lanka" },
+    { code: "95", country: "Myanmar" },
+    { code: "98", country: "Iran" },
+    { code: "20", country: "Egypt" },
+    { code: "27", country: "South Africa" },
+    { code: "30", country: "Greece" },
+    { code: "31", country: "Netherlands" },
+    { code: "32", country: "Belgium" },
+    { code: "33", country: "France" },
+    { code: "34", country: "Spain" },
+    { code: "36", country: "Hungary" },
+    { code: "39", country: "Italy" },
+    { code: "40", country: "Romania" },
+    { code: "41", country: "Switzerland" },
+    { code: "43", country: "Austria" },
+    { code: "44", country: "United Kingdom" },
+    { code: "45", country: "Denmark" },
+    { code: "46", country: "Sweden" },
+    { code: "47", country: "Norway" },
+    { code: "48", country: "Poland" },
+    { code: "49", country: "Germany" },
+    { code: "51", country: "Peru" },
+    { code: "52", country: "Mexico" },
+    { code: "54", country: "Argentina" },
+    { code: "55", country: "Brazil" },
+    { code: "56", country: "Chile" },
+    { code: "57", country: "Colombia" },
+    { code: "60", country: "Malaysia" },
+    { code: "61", country: "Australia" },
+    { code: "62", country: "Indonesia" },
+    { code: "63", country: "Philippines" },
+    { code: "64", country: "New Zealand" },
+    { code: "65", country: "Singapore" },
+    { code: "66", country: "Thailand" },
+    { code: "81", country: "Japan" },
+    { code: "82", country: "South Korea" },
+    { code: "84", country: "Vietnam" },
+    { code: "86", country: "China" },
+    { code: "90", country: "Turkey" },
+
+    // 1 digit
+    { code: "1", country: "United States" },
+    { code: "7", country: "Russia" },
+  ];
+
+  for (const item of dialCodes) {
+    if (digits.startsWith(item.code)) {
+      return item.country;
+    }
+  }
+
+  // UAE local numbers (05x or 5x)
+  if (/^(0?5[024568]\d{7})$/.test(digits)) {
+    return "United Arab Emirates";
+  }
+
+  // Indian local 10-digit mobile
+  if (/^[6-9]\d{9}$/.test(digits)) {
+    return "India";
+  }
+
+  return fallback;
+}
+
 import asyncHandler from "express-async-handler";
 import User from "../models/User.js";
 import Order from "../models/Order.js";
@@ -91,12 +233,7 @@ export const getCustomers = asyncHandler(async (req, res) => {
     const stat = statsMap.get(u._id.toString());
     const addr = addressMap.get(u._id.toString());
 
-    let country = "India";
-    if (addr?.country) {
-      country = addr.country;
-    } else if (u.phone && (u.phone.startsWith("+1") || u.phone.startsWith("1"))) {
-      country = "United States";
-    }
+    const country = getCountryFromPhoneNumber(u.phone, addr?.country || u.country || "United Arab Emirates");
 
     const recentOrders = stat?.recentOrders
       ? stat.recentOrders.map((o) => {
@@ -173,9 +310,15 @@ export const getUsers = asyncHandler(async (req, res) => {
     .select("-password")
     .limit(limit)
     .skip(limit * (page - 1))
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .lean();
 
-  res.json({ users, page, pages: Math.ceil(count / limit), total: count });
+  const usersWithCountry = users.map((u) => ({
+    ...u,
+    country: getCountryFromPhoneNumber(u.phone, u.address?.country || "United Arab Emirates"),
+  }));
+
+  res.json({ users: usersWithCountry, page, pages: Math.ceil(count / limit), total: count });
 });
 
 // @desc    Get user by ID

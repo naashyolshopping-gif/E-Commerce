@@ -20,6 +20,15 @@ const orderSchema = new mongoose.Schema(
         quantity: Number,
         deliveryCharge: { type: Number, default: 0 },
         vendorId: mongoose.Schema.Types.ObjectId,
+        productReferrer: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+          default: null,
+        },
+        productReferralCode: {
+          type: String,
+          default: null,
+        },
         attributes: [
           {
             name: String,

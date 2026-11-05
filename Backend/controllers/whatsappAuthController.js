@@ -2,17 +2,16 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import Referral from "../models/Referral.js";
+import { logTransaction } from "./transactionController.js";
+import { getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import generateToken from "../utils/generateToken.js";
 import { formatPhoneNumber } from "../utils/formatPhoneNumber.js";
 import { sendWhatsappOTP } from "../utils/whatsappService.js";
 
-// Mock OTP for testing WhatsApp authentication
-const MOCK_OTP = "123456";
-
-// Helper to generate 6-digit OTP (defaults to MOCK_OTP for local testing)
+// Helper to generate dynamic 6-digit OTP
 const generateOTP = () => {
-  return MOCK_OTP;
+  return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
 /**
@@ -26,9 +25,15 @@ export const phonePasswordLogin = async (req, res) => {
     }
 
     const formattedPhone = formatPhoneNumber(phone);
-    // Find user by normalized phone or exact input
+    const digitsOnly = formattedPhone.replace(/\D/g, "");
+    // Find user by normalized phone, digits only, or exact input
     const user = await User.findOne({
-      $or: [{ phone: formattedPhone }, { phone: phone.toString().trim() }],
+      $or: [
+        { phone: formattedPhone },
+        { phone: digitsOnly },
+        { phone: `+${digitsOnly}` },
+        { phone: phone.toString().trim() }
+      ],
     }).select("+password");
 
     if (!user) {
@@ -93,8 +98,14 @@ export const sendRegistrationOTP = async (req, res) => {
     }
 
     const formattedPhone = formatPhoneNumber(phone);
+    const digitsOnly = formattedPhone.replace(/\D/g, "");
     let user = await User.findOne({
-      $or: [{ phone: formattedPhone }, { phone: phone.toString().trim() }],
+      $or: [
+        { phone: formattedPhone },
+        { phone: digitsOnly },
+        { phone: `+${digitsOnly}` },
+        { phone: phone.toString().trim() }
+      ],
     });
 
     // If user already fully registered with verified phone and password
@@ -112,10 +123,10 @@ export const sendRegistrationOTP = async (req, res) => {
       });
     }
 
-    const rawOtp = MOCK_OTP;
+    const rawOtp = generateOTP();
     const hashedOTP = await bcrypt.hash(rawOtp, 10);
     const expiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-    const resendAfter = new Date(Date.now() + 10 * 1000); // 10 seconds cooldown for easy testing
+    const resendAfter = new Date(Date.now() + 10 * 1000); // 10 seconds cooldown
 
     if (!user) {
       // Create pending unverified user record
@@ -133,23 +144,24 @@ export const sendRegistrationOTP = async (req, res) => {
       await user.save();
     }
 
-    console.log(`\n🔑 [MOCK OTP] Registration OTP for ${formattedPhone}: ${rawOtp}\n`);
+    console.log(`\n🔑 [WHATSAPP OTP] Registration OTP for ${formattedPhone}: ${rawOtp}\n`);
 
-    // Try sending via WhatsApp API (safe to ignore errors in dev)
+    // Send via Chatico WhatsApp API
     try {
       await sendWhatsappOTP({
         phone: formattedPhone,
         otp: rawOtp,
       });
     } catch (e) {
-      console.warn("sendWhatsappOTP failed (using mock OTP):", e.message);
+      console.error("sendWhatsappOTP failed:", e?.response?.data || e.message);
+      return res.status(500).json({
+        message: `Failed to send WhatsApp message: ${e?.response?.data?.message || e.message || "WhatsApp service error"}`,
+      });
     }
 
     return res.status(200).json({
-      message: `Registration OTP sent! Use mock OTP: ${MOCK_OTP}`,
+      message: "Registration OTP sent to your WhatsApp! Please enter the 6-digit code.",
       phone: formattedPhone,
-      otp: MOCK_OTP,
-      mockOtp: MOCK_OTP,
     });
   } catch (error) {
     console.error("sendRegistrationOTP error:", error);
@@ -178,8 +190,14 @@ export const verifyRegistrationOTP = async (req, res) => {
     }
 
     const formattedPhone = formatPhoneNumber(phone);
+    const digitsOnly = formattedPhone.replace(/\D/g, "");
     const user = await User.findOne({
-      $or: [{ phone: formattedPhone }, { phone: phone.toString().trim() }],
+      $or: [
+        { phone: formattedPhone },
+        { phone: digitsOnly },
+        { phone: `+${digitsOnly}` },
+        { phone: phone.toString().trim() }
+      ],
     }).select("+otp");
 
     if (!user) {
@@ -194,11 +212,7 @@ export const verifyRegistrationOTP = async (req, res) => {
       return res.status(400).json({ message: "OTP has expired. Please request a new one." });
     }
 
-    const isMock = otp.toString() === MOCK_OTP || otp.toString() === "123456";
-    let isMatch = isMock;
-    if (!isMatch && user.otp) {
-      isMatch = await bcrypt.compare(otp.toString(), user.otp);
-    }
+    const isMatch = user.otp ? await bcrypt.compare(otp.toString().trim(), user.otp) : false;
     if (!isMatch) {
       return res.status(400).json({ message: "Invalid OTP code" });
     }
@@ -246,33 +260,49 @@ export const verifyRegistrationOTP = async (req, res) => {
     await user.save();
 
     if (referrer && referrer._id.toString() !== user._id.toString()) {
-      const rewardPoints = 100;
-      referrer.referralCount = (referrer.referralCount || 0) + 1;
-      referrer.referralPoints = (referrer.referralPoints || 0) + rewardPoints;
-      referrer.walletBalance = (referrer.walletBalance || 0) + rewardPoints;
-      await referrer.save();
+      const settings = await getStoredReferralSettings();
+      if (settings.generalEnabled !== false) {
+        const rewardPoints = Number(settings.referrerRewardValue) || 100;
+        referrer.referralCount = (referrer.referralCount || 0) + 1;
+        referrer.referralPoints = (referrer.referralPoints || 0) + rewardPoints;
+        referrer.generalReferralPoints = (referrer.generalReferralPoints || 0) + rewardPoints;
+        referrer.walletBalance = (referrer.walletBalance || 0) + rewardPoints;
+        referrer.totalReferralRewards = (referrer.totalReferralRewards || 0) + rewardPoints;
+        await referrer.save();
 
-      try {
-        await Referral.findOneAndUpdate(
-          { referredUser: user._id },
-          {
-            referrer: referrer._id,
-            referredUser: user._id,
-            rewardGranted: true,
-            rewardAmount: rewardPoints,
-          },
-          { upsert: true, new: true }
+        try {
+          await Referral.findOneAndUpdate(
+            { referredUser: user._id },
+            {
+              referrer: referrer._id,
+              referredUser: user._id,
+              type: "general",
+              rewardGranted: true,
+              rewardAmount: rewardPoints,
+            },
+            { upsert: true, new: true }
+          );
+        } catch (refErr) {
+          console.error("Error creating referral record:", refErr);
+        }
+
+        await logTransaction(
+          referrer._id,
+          rewardPoints,
+          "deposit",
+          "wallet",
+          "completed",
+          `Referral points for inviting ${user.name || "a friend"}`,
+          user._id
         );
-      } catch (refErr) {
-        console.error("Error creating referral record:", refErr);
-      }
 
-      await sendNotification(
-        referrer._id,
-        "Referral Reward!",
-        `Congratulations! ${user.name} registered using your referral code. You earned ${rewardPoints} referral points!`,
-        "referral"
-      );
+        await sendNotification(
+          referrer._id,
+          "Referral Reward!",
+          `Congratulations! ${user.name} registered using your referral code. You earned ${rewardPoints} referral points!`,
+          "referral"
+        );
+      }
     }
 
     const token = generateToken(user._id);
@@ -313,8 +343,14 @@ export const forgotPasswordWhatsapp = async (req, res) => {
     }
 
     const formattedPhone = formatPhoneNumber(phone);
+    const digitsOnly = formattedPhone.replace(/\D/g, "");
     const user = await User.findOne({
-      $or: [{ phone: formattedPhone }, { phone: phone.toString().trim() }],
+      $or: [
+        { phone: formattedPhone },
+        { phone: digitsOnly },
+        { phone: `+${digitsOnly}` },
+        { phone: phone.toString().trim() }
+      ],
     });
 
     if (!user) {
@@ -329,14 +365,14 @@ export const forgotPasswordWhatsapp = async (req, res) => {
       });
     }
 
-    const rawOtp = MOCK_OTP;
+    const rawOtp = generateOTP();
     const hashedOTP = await bcrypt.hash(rawOtp, 10);
     user.otp = hashedOTP;
     user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
-    user.otpResendAfter = new Date(Date.now() + 10 * 1000); // 10s cooldown for easy testing
+    user.otpResendAfter = new Date(Date.now() + 10 * 1000); // 10s cooldown
     await user.save();
 
-    console.log(`\n🔑 [MOCK OTP] Reset Password OTP for ${formattedPhone}: ${rawOtp}\n`);
+    console.log(`\n🔑 [WHATSAPP OTP] Reset Password OTP for ${formattedPhone}: ${rawOtp}\n`);
 
     try {
       await sendWhatsappOTP({
@@ -344,14 +380,15 @@ export const forgotPasswordWhatsapp = async (req, res) => {
         otp: rawOtp,
       });
     } catch (e) {
-      console.warn("sendWhatsappOTP failed (using mock OTP):", e.message);
+      console.error("sendWhatsappOTP failed:", e?.response?.data || e.message);
+      return res.status(500).json({
+        message: `Failed to send WhatsApp message: ${e?.response?.data?.message || e.message || "WhatsApp service error"}`,
+      });
     }
 
     return res.status(200).json({
-      message: `Password reset OTP sent! Use mock OTP: ${MOCK_OTP}`,
+      message: "Password reset OTP sent to your WhatsApp! Please enter the 6-digit code.",
       phone: formattedPhone,
-      otp: MOCK_OTP,
-      mockOtp: MOCK_OTP,
     });
   } catch (error) {
     console.error("forgotPasswordWhatsapp error:", error);
@@ -376,19 +413,21 @@ export const resetPasswordWhatsapp = async (req, res) => {
     }
 
     const formattedPhone = formatPhoneNumber(phone);
+    const digitsOnly = formattedPhone.replace(/\D/g, "");
     const user = await User.findOne({
-      $or: [{ phone: formattedPhone }, { phone: phone.toString().trim() }],
+      $or: [
+        { phone: formattedPhone },
+        { phone: digitsOnly },
+        { phone: `+${digitsOnly}` },
+        { phone: phone.toString().trim() }
+      ],
     }).select("+otp");
 
     if (!user || !user.otp || user.otpExpiry < Date.now()) {
       return res.status(400).json({ message: "Invalid or expired OTP" });
     }
 
-    const isMock = otp.toString() === MOCK_OTP || otp.toString() === "123456";
-    let isMatch = isMock;
-    if (!isMatch && user.otp) {
-      isMatch = await bcrypt.compare(otp.toString(), user.otp);
-    }
+    const isMatch = user.otp ? await bcrypt.compare(otp.toString().trim(), user.otp) : false;
     if (!isMatch) {
       return res.status(400).json({ message: "Invalid OTP code" });
     }

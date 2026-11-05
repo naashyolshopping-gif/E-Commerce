@@ -1,4 +1,4 @@
-// Localhost default: http://localhost:5000
+// const BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const BASE = process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com";
 
 function getToken(): string | null {
@@ -122,10 +122,10 @@ export const productsApi = {
 export const cartApi = {
   get: () =>
     request<{ items: Array<{ product: any; sku: string; quantity: number; productId: string; variant: any; price: number }>; subtotal: number; count: number }>("/api/cart"),
-  add: (productId: string, sku: string, quantity?: number, attributes?: any) =>
+  add: (productId: string, sku: string, quantity?: number, attributes?: any, productReferralCode?: string) =>
     request<{ message: string }>("/api/cart", {
       method: "POST",
-      body: JSON.stringify({ productId, sku, quantity: quantity ?? 1, attributes }),
+      body: JSON.stringify({ productId, sku, quantity: quantity ?? 1, attributes, productReferralCode }),
     }),
   update: (productId: string, sku: string, quantity: number) =>
     request<{ message: string }>("/api/cart", {
@@ -148,10 +148,37 @@ export const vendorStockApi = {
 
 // Referrals
 export const referralsApi = {
+  getSettings: () =>
+    request<{
+      generalEnabled: boolean;
+      customerDiscountType: string;
+      customerDiscountValue: number;
+      referrerRewardType: string;
+      referrerRewardValue: number;
+      productEnabled: boolean;
+      productCustomerDiscountType: string;
+      productCustomerDiscountValue: number;
+      productReferrerRewardType: string;
+      productReferrerRewardValue: number;
+    }>("/api/referrals/settings"),
   apply: (referralCode: string) =>
     request<{ message: string; referrer: string }>("/api/referrals/apply", { method: "POST", body: JSON.stringify({ referralCode }) }),
   stats: () =>
-    request<{ referralCode: string; referralCount: number; walletBalance: number; referrals: any[] }>("/api/referrals/stats"),
+    request<{
+      generalEnabled: boolean;
+      productEnabled: boolean;
+      referrerRewardValue: number;
+      productReferrerRewardValue: number;
+      referralCode: string;
+      referralCount: number;
+      walletBalance: number;
+      referralPoints: number;
+      points: number;
+      totalEarnedRewards: number;
+      generalReferralPoints: number;
+      productReferralPoints: number;
+      referrals: any[];
+    }>("/api/referrals/stats"),
 };
 
 // Reviews

@@ -79,8 +79,8 @@ export const uploadToR2 = async (buffer, filename, mimeType) => {
     return `${publicUrl}/${filename}`;
   }
 
-  // If no custom public domain URL is set, return proxy endpoint on our backend server
-  const backendUrl = process.env.BACKEND_URL || "http://localhost:5000";
+  // const backendUrl = process.env.BACKEND_URL || "http://localhost:5000";
+  const backendUrl = process.env.BACKEND_URL || "https://naashyol-backend.onrender.com";
   return `${backendUrl}/api/upload/file/${filename}`;
 };
 
