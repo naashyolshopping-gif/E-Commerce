@@ -142,7 +142,7 @@ export function getCountryFromPhoneNumber(phone, fallback = "United Arab Emirate
 
 import { useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
-import { MoreVertical, Edit, Trash2, Ban, Eye } from "lucide-react";
+import { MoreVertical, Edit, Trash2, Ban, Eye, CheckCircle } from "lucide-react";
 import { customersAPI, ordersAPI } from "../services/api";
 
 
@@ -378,8 +378,16 @@ function ActionMenu({ customer, onView, onEdit, onBan, onDelete }) {
     setOpen((prev) => !prev);
   };
 
+  const isBanned = customer.status === "banned" || customer.status === "disabled";
+
   const actions = [
     { icon: <Eye className="w-3.5 h-3.5" />, label: "View Details", fn: onView, cls: "text-gray-700 hover:text-gray-900" },
+    {
+      icon: isBanned ? <CheckCircle className="w-3.5 h-3.5 text-green-600" /> : <Ban className="w-3.5 h-3.5 text-red-500" />,
+      label: isBanned ? "Unban Customer" : "Ban Customer",
+      fn: onBan,
+      cls: isBanned ? "text-green-600 hover:text-green-700 font-semibold" : "text-red-500 hover:text-red-600 font-medium",
+    },
     { icon: <Trash2 className="w-3.5 h-3.5" />, label: "Delete Customer", fn: onDelete, cls: "text-red-500 hover:text-red-600" },
   ];
 
@@ -541,22 +549,25 @@ export default function CustomersPage() {
   const handleSave = (u) => setCustomers(customers.map((c) => (c.id === u.id ? u : c)));
   const handleToggle = async (id) => {
     try {
-      await customersAPI.toggleBlock(id);
-      setCustomers(customers.map((c) => c.id === id ? { ...c, status: c.status === "enabled" ? "disabled" : "enabled" } : c));
-      toast.success("Customer status updated");
+      const res = await customersAPI.toggleBlock(id);
+      const isBlocked = res?.isBlocked;
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c.id === id) {
+            const nextStatus = isBlocked !== undefined
+              ? (isBlocked ? "banned" : "enabled")
+              : (c.status === "enabled" ? "banned" : "enabled");
+            return { ...c, status: nextStatus };
+          }
+          return c;
+        })
+      );
+      toast.success(isBlocked ? "Customer banned" : "Customer unbanned & enabled");
     } catch (err) {
-      toast.error("Failed to toggle block status: " + err.message);
+      toast.error("Failed to update customer status: " + err.message);
     }
   };
-  const handleBan = async (id) => {
-    try {
-      await customersAPI.toggleBlock(id);
-      setCustomers(customers.map((c) => c.id === id ? { ...c, status: c.status === "banned" ? "enabled" : "banned" } : c));
-      toast.success("Customer status updated");
-    } catch (err) {
-      toast.error("Failed to update status: " + err.message);
-    }
-  };
+  const handleBan = (id) => handleToggle(id);
   const handleDelete = async (id) => {
     if (!window.confirm("Are you sure you want to delete this customer?")) return;
     try {
@@ -654,7 +665,7 @@ export default function CustomersPage() {
                       <td className="px-5 py-4"><p className="text-sm text-gray-700">{c.email}</p><p className="text-xs text-gray-400">{c.phone}</p></td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2">
-                          <Toggle checked={c.status === "enabled"} onChange={() => c.status !== "banned" && handleToggle(c.id)} />
+                          <Toggle checked={c.status === "enabled"} onChange={() => handleToggle(c.id)} />
                           <StatusBadge status={c.status} />
                         </div>
                       </td>
