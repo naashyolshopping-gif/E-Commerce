@@ -19,7 +19,13 @@ interface CartContextType {
   items: CartItem[];
   isDrawerOpen: boolean;
   subtotal: number;
-  addItem: (productId: string, sku: string, quantity?: number, fallbackItem?: Omit<CartItem, "quantity">) => Promise<void>;
+  addItem: (
+    productId: string,
+    sku: string,
+    quantity?: number,
+    fallbackItem?: Omit<CartItem, "quantity">,
+    openDrawer?: boolean
+  ) => Promise<void>;
   updateQuantity: (productId: string, sku: string, quantity: number) => Promise<void>;
   removeItem: (productId: string, sku: string) => Promise<void>;
   openDrawer: () => void;
@@ -103,17 +109,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [items, token, isLoaded]);
 
   const addItem = useCallback(
-    async (productId: string, sku: string, quantity: number = 1, fallbackItem?: Omit<CartItem, "quantity">) => {
+    async (
+      productId: string,
+      sku: string,
+      quantity: number = 1,
+      fallbackItem?: Omit<CartItem, "quantity">,
+      openDrawer: boolean = true
+    ) => {
       const attributes = fallbackItem?.variant?.attributes;
       const prefCode = typeof window !== "undefined" ? localStorage.getItem("nashyol_pref_" + productId) : null;
-      if (token) {
-        try {
-          await cartApi.add(productId, sku, quantity, attributes, prefCode || undefined);
-          await refreshCart();
-        } catch (e: any) {
-          throw new Error(e instanceof Error ? e.message : "Failed to add item to cart");
-        }
-      } else {
+
+      // Optimistic instant local update
+      if (fallbackItem) {
         setItems((prev) => {
           const existing = prev.find((i) => i.id === productId && i.sku === sku);
           if (existing) {
@@ -123,13 +130,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
                 : i
             );
           }
-          if (fallbackItem) {
-            return [...prev, { ...fallbackItem, quantity }];
-          }
-          return prev;
+          return [...prev, { ...fallbackItem, quantity }];
         });
       }
-      setIsDrawerOpen(true);
+
+      if (token) {
+        try {
+          const varId = fallbackItem?.variant?._id || fallbackItem?.variant?.id;
+          await cartApi.add(productId, sku, quantity, attributes, prefCode || undefined, varId);
+          refreshCart().catch(() => {});
+        } catch (e: any) {
+          throw new Error(e instanceof Error ? e.message : "Failed to add item to cart");
+        }
+      }
+
+      if (openDrawer) {
+        setIsDrawerOpen(true);
+      }
     },
     [token, refreshCart]
   );

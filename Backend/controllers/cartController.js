@@ -13,15 +13,18 @@ export const getCart = asyncHandler(async (req, res) => {
   const items = cart.items
     .filter((i) => i.product)
     .map((i) => {
-      const variant = i.product.variants.find((v) => v.sku === i.sku);
+      const variant = (i.variantId && i.product.variants.id(i.variantId)) ||
+        i.product.variants.find((v) => v.sku === i.sku) ||
+        i.product.variants[0];
       const price = variant ? variant.sellingPrice : 0;
       return {
         product: i.product,
         sku: i.sku,
+        variantId: variant?._id || i.variantId,
         quantity: i.quantity,
         productId: i.product._id,
         variant,
-        attributes: i.attributes,
+        attributes: (i.attributes && i.attributes.length > 0) ? i.attributes : (variant?.attributes || []),
         price,
       };
     });
@@ -30,22 +33,28 @@ export const getCart = asyncHandler(async (req, res) => {
 });
 
 export const addToCart = asyncHandler(async (req, res) => {
-  const { productId, sku, quantity = 1, attributes, productReferralCode } = req.body;
+  const { productId, sku, variantId, quantity = 1, attributes, productReferralCode } = req.body;
   const product = await Product.findById(productId);
   if (!product || !product.isActive) {
     res.status(404);
     throw new Error("Product not found");
   }
 
-  const requestedVariant = sku && sku !== productId
-    ? product.variants.find((v) => v.sku === sku)
-    : null;
-  const variant = (requestedVariant?.isActive !== false && requestedVariant) ||
-    product.variants.find((v) => v.isActive !== false && v.currentStock > 0) ||
-    product.variants.find((v) => v.isActive !== false);
+  let variant = null;
+  if (variantId) {
+    variant = product.variants.id(variantId);
+  }
+  if (!variant && sku && sku !== productId) {
+    variant = product.variants.find((v) => v.sku === sku);
+  }
   if (!variant) {
+    variant = product.variants.find((v) => v.isActive !== false && v.currentStock > 0) ||
+      product.variants.find((v) => v.isActive !== false);
+  }
+
+  if (!variant || variant.isActive === false) {
     res.status(404);
-    throw new Error("Product variant not found");
+    throw new Error("Product variant not found or inactive");
   }
 
   if (variant.currentStock < quantity) {
@@ -57,6 +66,7 @@ export const addToCart = asyncHandler(async (req, res) => {
   if (!cart) cart = await Cart.create({ user: req.user._id, items: [] });
 
   const cartSku = variant.sku;
+  const variantAttrs = attributes || variant.attributes || [];
   const existing = cart.items.find((i) => i.product.toString() === productId && i.sku === cartSku);
   if (existing) {
     const newQty = existing.quantity + quantity;
@@ -65,10 +75,18 @@ export const addToCart = asyncHandler(async (req, res) => {
       throw new Error("Insufficient stock");
     }
     existing.quantity = newQty;
-    if (attributes) existing.attributes = attributes;
+    existing.variantId = variant._id;
+    if (variantAttrs && variantAttrs.length > 0) existing.attributes = variantAttrs;
     if (productReferralCode) existing.productReferralCode = productReferralCode.toUpperCase().trim();
   } else {
-    cart.items.push({ product: productId, sku: cartSku, quantity, attributes, productReferralCode: productReferralCode ? productReferralCode.toUpperCase().trim() : null });
+    cart.items.push({
+      product: productId,
+      variantId: variant._id,
+      sku: cartSku,
+      quantity,
+      attributes: variantAttrs,
+      productReferralCode: productReferralCode ? productReferralCode.toUpperCase().trim() : null,
+    });
   }
   await cart.save();
   

@@ -1,5 +1,7 @@
 async function testReturns() {
-  const loginRes = await fetch("http://localhost:5000/api/auth/login", {
+  // const BASE_URL = "http://localhost:5000";
+  const BASE_URL = "https://naashyol-backend.onrender.com";
+  const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: "admin@naashyol.com", password: "password123" }),
@@ -8,10 +10,11 @@ async function testReturns() {
   const token = loginData?.token;
   console.log("Got token:", !!token);
 
-  const res = await fetch("http://localhost:5000/api/returns/admin", {
+  const res = await fetch(`${BASE_URL}/api/returns/admin`, {
     headers: {
       "Authorization": `Bearer ${token}`,
-      "Origin": "http://localhost:5173",
+      // "Origin": "http://localhost:5173",
+      "Origin": "https://naashyol-frontend-client1.vercel.app",
     },
   });
   console.log("Admin Returns status:", res.status);
@@ -22,7 +25,7 @@ async function testReturns() {
   // Test track route
   if (data[0]) {
     const idToTrack = data[0]._id;
-    const trackRes = await fetch(`http://localhost:5000/api/returns/track/${idToTrack}`);
+    const trackRes = await fetch(`${BASE_URL}/api/returns/track/${idToTrack}`);
     console.log("Track status:", trackRes.status);
     const trackData = await trackRes.json();
     console.log("Track data status:", trackData.status, "tracking:", trackData.tracking);

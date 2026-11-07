@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { 
   Bell, 
   Check, 
@@ -14,7 +15,8 @@ import {
   AlertTriangle,
   ExternalLink,
   RefreshCw,
-  XCircle
+  XCircle,
+  ShoppingCart
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -25,6 +27,7 @@ import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { ScrollArea } from "./ui/scroll-area";
 import { notificationsAPI } from "../services/api";
+import { getSocket, playNotificationSound } from "../services/socket";
 
 function formatTimeAgo(dateString) {
   if (!dateString) return "Recently";
@@ -62,12 +65,26 @@ export function NotificationDropdown() {
     }
   });
 
+  const prevNotificationIdsRef = useRef(null);
+
   const fetchLiveNotifications = async () => {
     setLoading(true);
     try {
       const res = await notificationsAPI.getAdminNotifications();
       if (res && Array.isArray(res.notifications)) {
         setNotifications(res.notifications);
+
+        const currentIds = res.notifications.map((n) => n.id);
+        if (prevNotificationIdsRef.current !== null) {
+          // Check if there are newly arrived notifications
+          const hasNew = currentIds.some(
+            (id) => !prevNotificationIdsRef.current.has(id) && !readIds.includes(id) && !deletedIds.includes(id)
+          );
+          if (hasNew) {
+            playNotificationSound();
+          }
+        }
+        prevNotificationIdsRef.current = new Set(currentIds);
       }
     } catch (err) {
       console.error("Live notifications fetch error:", err);
@@ -78,9 +95,63 @@ export function NotificationDropdown() {
 
   useEffect(() => {
     fetchLiveNotifications();
-    const interval = setInterval(fetchLiveNotifications, 30000); // 30s auto-refresh
-    return () => clearInterval(interval);
-  }, []);
+    const interval = setInterval(fetchLiveNotifications, 15000); // 15s live refresh
+
+    // Socket.io real-time notifications with audio chime
+    const socket = getSocket();
+
+    const handleNewOrder = (data) => {
+      playNotificationSound();
+      toast.success(`New Order #${data.orderNumber || ""} Placed!`, {
+        description: `Amount: AED ${data.totalAmount || "0"} | Customer: ${data.customerName || "Customer"}`,
+        duration: 8000,
+      });
+      fetchLiveNotifications();
+      window.dispatchEvent(new CustomEvent("admin_order_updated", { detail: data }));
+    };
+
+    const handleReturnDispute = (data) => {
+      playNotificationSound();
+      toast.error(`Return Dispute Submitted`, {
+        description: data.reason || "Customer submitted a dispute for review",
+        duration: 8000,
+      });
+      fetchLiveNotifications();
+      window.dispatchEvent(new CustomEvent("admin_return_updated", { detail: data }));
+    };
+
+    const handleGenericNotification = (data) => {
+      playNotificationSound();
+      if (data?.title) {
+        toast.info(data.title, {
+          description: data.message || "",
+          duration: 6000,
+        });
+      }
+      fetchLiveNotifications();
+    };
+
+    const handleOrderUpdated = (data) => {
+      window.dispatchEvent(new CustomEvent("admin_order_updated", { detail: data }));
+    };
+
+    socket.on("new_order", handleNewOrder);
+    socket.on("return_disputed", handleReturnDispute);
+    socket.on("order_updated", handleOrderUpdated);
+    socket.on("new_notification", handleGenericNotification);
+    socket.on("admin_notification", handleGenericNotification);
+    socket.on("notification", handleGenericNotification);
+
+    return () => {
+      clearInterval(interval);
+      socket.off("new_order", handleNewOrder);
+      socket.off("return_disputed", handleReturnDispute);
+      socket.off("order_updated", handleOrderUpdated);
+      socket.off("new_notification", handleGenericNotification);
+      socket.off("admin_notification", handleGenericNotification);
+      socket.off("notification", handleGenericNotification);
+    };
+  }, [readIds, deletedIds]);
 
   const visibleNotifications = notifications.filter((n) => !deletedIds.includes(n.id));
   const unreadCount = visibleNotifications.filter((n) => !readIds.includes(n.id)).length;
@@ -131,6 +202,8 @@ export function NotificationDropdown() {
 
   const getNotificationIcon = (type) => {
     switch (type) {
+      case "new_order":
+        return <ShoppingCart size={17} className="text-emerald-600" />;
       case "out_of_stock":
         return <TrendingDown size={17} className="text-red-600" />;
       case "low_stock":
@@ -152,6 +225,8 @@ export function NotificationDropdown() {
 
   const getIconBackground = (type) => {
     switch (type) {
+      case "new_order":
+        return "bg-emerald-50 border border-emerald-200";
       case "out_of_stock":
         return "bg-red-50 border border-red-200";
       case "low_stock":
@@ -173,6 +248,8 @@ export function NotificationDropdown() {
 
   const getBadgeStyle = (type) => {
     switch (type) {
+      case "new_order":
+        return "bg-emerald-100 text-emerald-700 border-emerald-200";
       case "out_of_stock":
         return "bg-red-100 text-red-700 border-red-200";
       case "low_stock":

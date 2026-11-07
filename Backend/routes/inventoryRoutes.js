@@ -9,6 +9,7 @@ import {
   deleteInventoryItem,
   resetInventoryProductStatus,
 } from "../controllers/inventoryController.js";
+import { protect, authorize } from "../middlewares/authMiddleware.js";
 
 const router = express.Router();
 
@@ -23,7 +24,7 @@ router.post("/:id/reset-status", resetInventoryProductStatus);
 router.route("/:id")
   .get(getInventoryItem)
   .put(updateInventoryItem)
-  .delete(deleteInventoryItem);
+  .delete(protect, authorize("superadmin"), deleteInventoryItem);
 
 router.route("/:id/adjust")
   .put(adjustStock)

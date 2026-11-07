@@ -1,4 +1,4 @@
-// const BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+// const BASE = "http://localhost:5000";
 const BASE = process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com";
 
 function getToken(): string | null {
@@ -122,10 +122,10 @@ export const productsApi = {
 export const cartApi = {
   get: () =>
     request<{ items: Array<{ product: any; sku: string; quantity: number; productId: string; variant: any; price: number }>; subtotal: number; count: number }>("/api/cart"),
-  add: (productId: string, sku: string, quantity?: number, attributes?: any, productReferralCode?: string) =>
+  add: (productId: string, sku: string, quantity?: number, attributes?: any, productReferralCode?: string, variantId?: string) =>
     request<{ message: string }>("/api/cart", {
       method: "POST",
-      body: JSON.stringify({ productId, sku, quantity: quantity ?? 1, attributes, productReferralCode }),
+      body: JSON.stringify({ productId, sku, variantId, quantity: quantity ?? 1, attributes, productReferralCode }),
     }),
   update: (productId: string, sku: string, quantity: number) =>
     request<{ message: string }>("/api/cart", {
@@ -197,10 +197,16 @@ export const reviewsApi = {
 
 // Support Tickets
 export const supportTicketsApi = {
-  create: (body: { subject: string; message: string; priority?: string }) =>
+  create: (body: { subject: string; message: string; priority?: string; image?: string }) =>
     request<any>("/api/support-tickets", { method: "POST", body: JSON.stringify(body) }),
   myTickets: () => request<any[]>("/api/support-tickets/my-tickets"),
   allTickets: () => request<any[]>("/api/support-tickets"),
+  sendMessage: (id: string, message: string, image?: string) =>
+    request<any>(`/api/support-tickets/${id}/messages`, { method: "POST", body: JSON.stringify({ message, image }) }),
+  markRead: (id: string) =>
+    request<any>(`/api/support-tickets/${id}/read`, { method: "PUT" }),
+  getUnreadCount: () =>
+    request<{ unreadCount: number; unreadTickets: number }>("/api/support-tickets/unread-count"),
   reply: (id: string, message: string, status?: string) =>
     request<any>(`/api/support-tickets/${id}/reply`, { method: "PUT", body: JSON.stringify({ message, status }) }),
 };
@@ -280,9 +286,11 @@ export const wishlistApi = {
 
 // Returns
 export const returnsApi = {
-  create: (body: { orderId: string; items: Array<{ productId: string; quantity: number; reason?: string }> }) =>
+  create: (body: { orderId: string; items: Array<{ productId: string; quantity: number; reason?: string }>; images?: string[]; productImage?: string }) =>
     request<any>("/api/returns", { method: "POST", body: JSON.stringify(body) }),
-  myReturns: () => request<Array<{ _id: string; status: string; refundAmount: number; reason?: string; createdAt: string; orderId?: { _id?: string }; items?: Array<{ quantity: number; productId?: { title?: string; images?: string[] } }>; deliveryStatus?: string; tracking?: string }>>("/api/returns/my"),
+  submitDispute: (id: string, body: { reason: string; details?: string; images: string[] }) =>
+    request<any>(`/api/returns/${id}/dispute`, { method: "POST", body: JSON.stringify(body) }),
+  myReturns: () => request<Array<{ _id: string; status: string; refundAmount: number; reason?: string; adminNotes?: string; images?: string[]; dispute?: any; createdAt: string; orderId?: { _id?: string }; items?: Array<{ quantity: number; productId?: { title?: string; images?: string[] } }>; deliveryStatus?: string; tracking?: string }>>("/api/returns/my"),
   track: (query: string) => request<any>(`/api/returns/track/${encodeURIComponent(query)}`),
 };
 

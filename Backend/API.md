@@ -1,6 +1,6 @@
 # User-side API (Frontend + Backend)
 
-Base URL: `http://localhost:5000` (set `NEXT_PUBLIC_API_URL` in client).
+Base URL: `https://naashyol-backend.onrender.com` (or set `NEXT_PUBLIC_API_URL` in client).
 
 ## Auth
 - `POST /api/auth/register` — body: `{ name, email, password }` → `{ _id, name, email, role, token }`

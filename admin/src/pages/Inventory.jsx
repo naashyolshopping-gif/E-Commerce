@@ -12,7 +12,7 @@ import {
 const initialData = [];
 
 const statusOptions = ["All Status", "In Stock", "Low Stock", "Out of Stock", "Overstocked"];
-const warehouseOptions = ["All Warehouses", "Main Warehouse - NY", "West Warehouse - LA", "East Warehouse - Miami"];
+const warehouseOptions = ["All Warehouses"];
 const adjustReasonsIn = ["Supplier shipment", "Return from customer", "Transfer from another warehouse", "Manual correction"];
 const adjustReasonsOut = ["Customer orders", "Damaged goods", "Transfer to another warehouse", "Manual correction"];
 
@@ -94,6 +94,213 @@ function CustomDropdown({ options, value, onChange }) {
   );
 }
 
+/* ─── TYPABLE & SELECTABLE DROPDOWN (Brand / Vendor Combobox) ─── */
+function TypableSelectDropdown({
+  value,
+  onChange,
+  options = [],
+  placeholder = "-- Select Brand / Vendor --",
+  loading = false,
+  style = {},
+}) {
+  const [open, setOpen] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+        setIsTyping(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const valTrimmed = (value || "").trim().toLowerCase();
+
+  // If user is actively typing, filter options; if just clicked the dropdown arrow, show all options
+  const displayOptions = isTyping && valTrimmed
+    ? options.filter((opt) => (opt.name || opt).toLowerCase().includes(valTrimmed))
+    : options;
+
+  const exactMatch = options.some(
+    (opt) => (opt.name || opt).trim().toLowerCase() === valTrimmed
+  );
+
+  return (
+    <div ref={containerRef} style={{ position: "relative", width: "100%" }}>
+      <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+        <input
+          type="text"
+          value={value || ""}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setIsTyping(true);
+            setOpen(true);
+          }}
+          onFocus={() => {
+            setOpen(true);
+          }}
+          placeholder={loading ? "Loading vendors..." : placeholder}
+          style={{
+            ...style,
+            paddingRight: 32,
+            boxSizing: "border-box",
+          }}
+        />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            setIsTyping(false);
+            setOpen((prev) => !prev);
+          }}
+          style={{
+            position: "absolute",
+            right: 8,
+            top: "50%",
+            transform: "translateY(-50%)",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            padding: 4,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "#6b7280",
+          }}
+          tabIndex={-1}
+        >
+          <ChevronDown
+            size={14}
+            color="#6b7280"
+            style={{
+              transition: "transform 0.2s",
+              transform: open ? "rotate(180deg)" : "rotate(0deg)",
+            }}
+          />
+        </button>
+      </div>
+
+      {open && (
+        <div
+          style={{
+            position: "absolute",
+            top: "calc(100% + 4px)",
+            left: 0,
+            right: 0,
+            maxHeight: 220,
+            overflowY: "auto",
+            background: "#fff",
+            borderRadius: 8,
+            border: "1px solid #e5e7eb",
+            boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
+            zIndex: 3000,
+            padding: "4px 0",
+          }}
+        >
+          {/* Default placeholder option to unselect/clear */}
+          <div
+            onClick={() => {
+              onChange("");
+              setIsTyping(false);
+              setOpen(false);
+            }}
+            style={{
+              padding: "8px 12px",
+              fontSize: 13,
+              color: "#9ca3af",
+              cursor: "pointer",
+              borderBottom: "1px solid #f3f4f6",
+              backgroundColor: !value ? "#f9fafb" : "transparent",
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f3f4f6")}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = !value ? "#f9fafb" : "transparent")}
+          >
+            -- Select Brand / Vendor --
+          </div>
+
+          {displayOptions.length > 0 ? (
+            displayOptions.map((opt) => {
+              const optName = opt.name || opt;
+              const isSelected = valTrimmed === optName.trim().toLowerCase();
+              return (
+                <div
+                  key={opt.id || optName}
+                  onClick={() => {
+                    onChange(optName);
+                    setIsTyping(false);
+                    setOpen(false);
+                  }}
+                  style={{
+                    padding: "8px 12px",
+                    fontSize: 13,
+                    color: isSelected ? "#d97706" : "#374151",
+                    fontWeight: isSelected ? 600 : 400,
+                    cursor: "pointer",
+                    backgroundColor: isSelected ? "#fffbeb" : "transparent",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                  onMouseEnter={(e) =>
+                    (e.currentTarget.style.backgroundColor = isSelected ? "#fef3c7" : "#f9fafb")
+                  }
+                  onMouseLeave={(e) =>
+                    (e.currentTarget.style.backgroundColor = isSelected ? "#fffbeb" : "transparent")
+                  }
+                >
+                  <span>{optName}</span>
+                  {isSelected && <Check size={14} color="#d97706" />}
+                </div>
+              );
+            })
+          ) : (
+            <div
+              style={{
+                padding: "8px 12px",
+                fontSize: 13,
+                color: "#6b7280",
+                fontStyle: "italic",
+              }}
+            >
+              No matching vendors found.
+            </div>
+          )}
+
+          {/* If the user typed a custom value that doesn't match any option */}
+          {value && !exactMatch && (
+            <div
+              onClick={() => {
+                setIsTyping(false);
+                setOpen(false);
+              }}
+              style={{
+                padding: "8px 12px",
+                fontSize: 12,
+                color: "#d97706",
+                cursor: "pointer",
+                borderTop: "1px solid #f3f4f6",
+                background: "#fffbeb",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#fef3c7")}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#fffbeb")}
+            >
+              <span>+ Use custom brand: "{value}"</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ─── ADD PRODUCT MODAL ─── */
 function AddProductModal({ onClose, onAdd }) {
   const [form, setForm] = useState({
@@ -114,6 +321,8 @@ function AddProductModal({ onClose, onAdd }) {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [specifications, setSpecifications] = useState([{ key: "", value: "" }]);
 
+  const [faqs, setFaqs] = useState([{ question: "", answer: "" }]);
+
   const [categoriesData, setCategoriesData] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [vendorOptions, setVendorOptions] = useState([]);
@@ -123,12 +332,13 @@ function AddProductModal({ onClose, onAdd }) {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    // 1. Fetch Categories
+    // 1. Fetch Categories (Item 46: exclude disabled/inactive categories)
     setCategoriesLoading(true);
     categoriesAPI.getAll()
       .then((res) => {
         const cats = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-        setCategoriesData(cats);
+        const activeCats = cats.filter(c => c.status !== "disabled" && c.status !== "inactive" && c.isActive !== false);
+        setCategoriesData(activeCats);
       })
       .catch((err) => console.error("Categories fetch error:", err))
       .finally(() => setCategoriesLoading(false));
@@ -149,14 +359,18 @@ function AddProductModal({ onClose, onAdd }) {
       .catch((err) => console.error("Vendors fetch error:", err))
       .finally(() => setVendorLoading(false));
 
-    // 3. Fetch Warehouses
+    // 3. Fetch Warehouses (Item 17: filter out inactive, suspended, maintenance warehouses)
     setWarehouseLoading(true);
     warehousesAPI.getAll()
       .then((res) => {
         const whs = Array.isArray(res) ? res : (Array.isArray(res?.warehouses) ? res.warehouses : []);
-        setWarehouseOptionsList(whs);
-        if (whs.length > 0) {
-          setForm(p => ({ ...p, warehouse: p.warehouse || whs[0].name }));
+        const activeWhs = whs.filter(w => {
+          const st = String(w.status || "active").toLowerCase();
+          return st === "active" && st !== "inactive" && st !== "suspended" && st !== "maintenance";
+        });
+        setWarehouseOptionsList(activeWhs);
+        if (activeWhs.length > 0) {
+          setForm(p => ({ ...p, warehouse: p.warehouse || activeWhs[0].name }));
         }
       })
       .catch((err) => console.error("Warehouses fetch error:", err))
@@ -167,7 +381,9 @@ function AddProductModal({ onClose, onAdd }) {
   const selectedCatObj = categoriesData.find(
     c => c.name?.toLowerCase() === form.category?.toLowerCase() || c._id === form.category
   );
-  const availableSubcategories = selectedCatObj?.subCategories || [];
+  const availableSubcategories = (selectedCatObj?.subCategories || []).filter(
+    sc => sc.isActive !== false && sc.status !== "disabled" && sc.status !== "inactive"
+  );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -219,6 +435,25 @@ function AddProductModal({ onClose, onAdd }) {
     });
   };
 
+  const handleFaqChange = (index, field, val) => {
+    setFaqs(prev => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: val };
+      return updated;
+    });
+  };
+
+  const addFaq = () => {
+    setFaqs(prev => [...prev, { question: "", answer: "" }]);
+  };
+
+  const removeFaq = (index) => {
+    setFaqs(prev => {
+      const updated = prev.filter((_, i) => i !== index);
+      return updated.length > 0 ? updated : [{ question: "", answer: "" }];
+    });
+  };
+
   const handleFiles = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -242,6 +477,19 @@ function AddProductModal({ onClose, onAdd }) {
     setImages(prev => prev.filter((_, i) => i !== index));
   };
 
+  const [imageLinkInput, setImageLinkInput] = useState("");
+  const handleAddImageLink = () => {
+    const trimmed = (imageLinkInput || "").trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://") && !trimmed.startsWith("data:")) {
+      toast.error("Please enter a valid image URL (http:// or https://)");
+      return;
+    }
+    setImages(prev => [...prev, trimmed]);
+    setImageLinkInput("");
+    toast.success("Image link added!");
+  };
+
   const handleSubmit = async () => {
     if (!form.title.trim()) {
       toast.error("Product name is required");
@@ -256,6 +504,10 @@ function AddProductModal({ onClose, onAdd }) {
       .map(s => ({ key: (s.key || "").trim(), value: (s.value || "").trim() }))
       .filter(s => s.key || s.value);
 
+    const cleanFaqs = faqs
+      .map(f => ({ question: (f.question || "").trim(), answer: (f.answer || "").trim() }))
+      .filter(f => f.question || f.answer);
+
     const payload = {
       title: form.title,
       name: form.title,
@@ -264,7 +516,7 @@ function AddProductModal({ onClose, onAdd }) {
       category: selectedCatObj?._id || form.category,
       categoryName: selectedCatObj?.name || form.category,
       subCategory: form.subCategory || "",
-      warehouse: form.warehouse || (warehouseOptionsList[0]?.name || "Central Hub - Mumbai"),
+      warehouse: form.warehouse || (warehouseOptionsList[0]?.name || ""),
       price: Number(form.price) || 0,
       stock: Number(form.stock) || 0,
       currentStock: Number(form.stock) || 0,
@@ -275,6 +527,7 @@ function AddProductModal({ onClose, onAdd }) {
       isActive: form.status !== "Out of Stock",
       images: images.length > 0 ? images : ["https://placehold.co/300x300?text=No+Image"],
       specifications: cleanSpecs,
+      faqs: cleanFaqs,
     };
 
     setSubmitting(true);
@@ -311,7 +564,7 @@ function AddProductModal({ onClose, onAdd }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div style={{ background: "#fff", borderRadius: 16, width: 680, maxWidth: "100%", boxShadow: "0 20px 60px rgba(0,0,0,0.2)", maxHeight: "92vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        
+
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 28px", borderBottom: "1px solid #e5e7eb" }}>
           <div>
@@ -324,7 +577,7 @@ function AddProductModal({ onClose, onAdd }) {
 
         {/* Scrollable Form Body */}
         <div style={{ padding: "24px 28px", overflowY: "auto", flex: 1 }}>
-          
+
           {/* Row 1: Product Name & Brand/Vendor */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
@@ -339,19 +592,14 @@ function AddProductModal({ onClose, onAdd }) {
             </div>
             <div>
               <label style={lS}>Brand / Vendor <span style={{ color: "#ef4444" }}>*</span></label>
-              <input
-                list="inventory-vendor-list"
-                name="brand"
+              <TypableSelectDropdown
                 value={form.brand}
-                onChange={handleChange}
-                placeholder={vendorLoading ? "Loading vendors..." : "Type vendor name"}
+                onChange={(val) => handleChange({ target: { name: "brand", value: val } })}
+                options={vendorOptions}
+                placeholder="-- Select Brand / Vendor --"
+                loading={vendorLoading}
                 style={iS}
               />
-              <datalist id="inventory-vendor-list">
-                {vendorOptions.map((v) => (
-                  <option key={v.id || v.name} value={v.name} />
-                ))}
-              </datalist>
             </div>
           </div>
 
@@ -469,7 +717,7 @@ function AddProductModal({ onClose, onAdd }) {
           {/* Row 5: Paid Amount & Cash on Delivery Charge */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
-              <label style={lS}>Paid Amount (AED)</label>
+              <label style={lS}>Paid Amount to Vendor (AED)</label>
               <input
                 name="paidAmount"
                 value={form.paidAmount}
@@ -574,18 +822,109 @@ function AddProductModal({ onClose, onAdd }) {
             </div>
           </div>
 
+          {/* Row 7b: Product FAQs (Item 19) */}
+          <div style={{ marginBottom: 18 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <label style={{ ...lS, margin: 0, fontWeight: 600 }}>Product FAQs (Questions & Answers)</label>
+              <button
+                type="button"
+                onClick={addFaq}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#f97316",
+                  background: "#fff7ed",
+                  border: "1px solid #fed7aa",
+                  borderRadius: 6,
+                  padding: "4px 10px",
+                  cursor: "pointer",
+                }}
+              >
+                <Plus size={13} /> Add FAQ
+              </button>
+            </div>
+            <p style={{ margin: "0 0 10px", fontSize: 11, color: "#6b7280" }}>
+              Provide frequently asked questions and answers for this product.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {faqs.map((faq, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="text"
+                    placeholder="Question (e.g. Is it waterproof?)"
+                    value={faq.question}
+                    onChange={(e) => handleFaqChange(idx, "question", e.target.value)}
+                    style={iS}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Answer (e.g. Yes, IP68 rated)"
+                    value={faq.answer}
+                    onChange={(e) => handleFaqChange(idx, "answer", e.target.value)}
+                    style={iS}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeFaq(idx)}
+                    title="Remove FAQ"
+                    style={{
+                      padding: 8,
+                      borderRadius: 6,
+                      border: "1px solid #fecaca",
+                      background: "#fef2f2",
+                      color: "#ef4444",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Row 8: Product Images */}
           <div style={{ marginBottom: 12 }}>
             <p style={{ ...lS, fontWeight: 600, marginBottom: 8 }}>Product Images</p>
-            <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: uploadingImage ? "not-allowed" : "pointer", marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#374151" }}>
-                <Upload size={14} /> {uploadingImage ? "Uploading..." : "Upload Images"}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 12 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#374151", cursor: uploadingImage ? "not-allowed" : "pointer", background: "#fff" }}>
+                <Upload size={14} /> {uploadingImage ? "Uploading..." : "Upload from Device"}
+                <input type="file" multiple accept="image/*" style={{ display: "none" }} onChange={handleFiles} disabled={uploadingImage} />
+              </label>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input
+                  type="url"
+                  placeholder="Or paste image URL link..."
+                  value={imageLinkInput}
+                  onChange={(e) => setImageLinkInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddImageLink();
+                    }
+                  }}
+                  style={{ ...iS, width: 230, padding: "7px 10px", fontSize: 13 }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddImageLink}
+                  style={{ padding: "7px 12px", background: "#f3f4f6", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#374151", cursor: "pointer" }}
+                >
+                  + Add Link
+                </button>
               </div>
+
               <span style={{ fontSize: 13, color: "#9ca3af" }}>
-                {images.length > 0 ? `${images.length} image(s) uploaded` : "No images uploaded"}
+                {images.length > 0 ? `${images.length} image(s) added` : "No images uploaded"}
               </span>
-              <input type="file" multiple accept="image/*" style={{ display: "none" }} onChange={handleFiles} disabled={uploadingImage} />
-            </label>
+            </div>
             {images.length > 0 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
                 {images.map((url, idx) => (
@@ -662,6 +1001,11 @@ function EditProductModal({ item, onClose, onUpdate }) {
       ? item.specifications
       : [{ key: "", value: "" }]
   );
+  const [faqs, setFaqs] = useState(
+    Array.isArray(item.faqs) && item.faqs.length > 0
+      ? item.faqs
+      : [{ question: "", answer: "" }]
+  );
 
   const [categoriesData, setCategoriesData] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -676,7 +1020,8 @@ function EditProductModal({ item, onClose, onUpdate }) {
     categoriesAPI.getAll()
       .then((res) => {
         const cats = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-        setCategoriesData(cats);
+        const activeCats = cats.filter(c => c.status !== "disabled" && c.status !== "inactive" && c.isActive !== false);
+        setCategoriesData(activeCats);
       })
       .catch((err) => console.error("Categories fetch error:", err))
       .finally(() => setCategoriesLoading(false));
@@ -700,7 +1045,11 @@ function EditProductModal({ item, onClose, onUpdate }) {
     warehousesAPI.getAll()
       .then((res) => {
         const whs = Array.isArray(res) ? res : (Array.isArray(res?.warehouses) ? res.warehouses : []);
-        setWarehouseOptionsList(whs);
+        const activeWhs = whs.filter(w => {
+          const st = String(w.status || "active").toLowerCase();
+          return st === "active" && st !== "inactive" && st !== "suspended" && st !== "maintenance";
+        });
+        setWarehouseOptionsList(activeWhs);
       })
       .catch((err) => console.error("Warehouses fetch error:", err))
       .finally(() => setWarehouseLoading(false));
@@ -709,7 +1058,9 @@ function EditProductModal({ item, onClose, onUpdate }) {
   const selectedCatObj = categoriesData.find(
     c => c.name?.toLowerCase() === form.category?.toLowerCase() || c._id === form.category
   );
-  const availableSubcategories = selectedCatObj?.subCategories || [];
+  const availableSubcategories = (selectedCatObj?.subCategories || []).filter(
+    sc => sc.isActive !== false && sc.status !== "disabled" && sc.status !== "inactive"
+  );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -761,6 +1112,25 @@ function EditProductModal({ item, onClose, onUpdate }) {
     });
   };
 
+  const handleFaqChange = (index, field, val) => {
+    setFaqs(prev => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: val };
+      return updated;
+    });
+  };
+
+  const addFaq = () => {
+    setFaqs(prev => [...prev, { question: "", answer: "" }]);
+  };
+
+  const removeFaq = (index) => {
+    setFaqs(prev => {
+      const updated = prev.filter((_, i) => i !== index);
+      return updated.length > 0 ? updated : [{ question: "", answer: "" }];
+    });
+  };
+
   const handleFiles = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -784,6 +1154,19 @@ function EditProductModal({ item, onClose, onUpdate }) {
     setImages(prev => prev.filter((_, i) => i !== index));
   };
 
+  const [imageLinkInput, setImageLinkInput] = useState("");
+  const handleAddImageLink = () => {
+    const trimmed = (imageLinkInput || "").trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://") && !trimmed.startsWith("data:")) {
+      toast.error("Please enter a valid image URL (http:// or https://)");
+      return;
+    }
+    setImages(prev => [...prev, trimmed]);
+    setImageLinkInput("");
+    toast.success("Image link added!");
+  };
+
   const handleSubmit = async () => {
     if (!form.title.trim()) {
       toast.error("Product name is required");
@@ -794,6 +1177,10 @@ function EditProductModal({ item, onClose, onUpdate }) {
       .map(s => ({ key: (s.key || "").trim(), value: (s.value || "").trim() }))
       .filter(s => s.key || s.value);
 
+    const cleanFaqs = faqs
+      .map(f => ({ question: (f.question || "").trim(), answer: (f.answer || "").trim() }))
+      .filter(f => f.question || f.answer);
+
     const payload = {
       title: form.title,
       name: form.title,
@@ -802,7 +1189,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
       category: selectedCatObj?._id || form.category,
       categoryName: selectedCatObj?.name || form.category,
       subCategory: form.subCategory || "",
-      warehouse: form.warehouse || (warehouseOptionsList[0]?.name || "Central Hub - Mumbai"),
+      warehouse: form.warehouse || (warehouseOptionsList[0]?.name || ""),
       price: Number(form.price) || 0,
       stock: Number(form.stock) || 0,
       currentStock: Number(form.stock) || 0,
@@ -813,6 +1200,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
       description: form.description,
       status: form.status,
       specifications: cleanSpecs,
+      faqs: cleanFaqs,
       images,
     };
 
@@ -850,7 +1238,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div style={{ background: "#fff", borderRadius: 16, width: 680, maxWidth: "100%", boxShadow: "0 20px 60px rgba(0,0,0,0.2)", maxHeight: "92vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        
+
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 28px", borderBottom: "1px solid #e5e7eb" }}>
           <div>
@@ -864,7 +1252,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
 
         {/* Scrollable Form Body */}
         <div style={{ padding: "24px 28px", overflowY: "auto", flex: 1 }}>
-          
+
           {/* Row 1: Product Name & Brand/Vendor */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
@@ -879,19 +1267,14 @@ function EditProductModal({ item, onClose, onUpdate }) {
             </div>
             <div>
               <label style={lS}>Brand / Vendor <span style={{ color: "#ef4444" }}>*</span></label>
-              <input
-                list="edit-inventory-vendor-list"
-                name="brand"
+              <TypableSelectDropdown
                 value={form.brand}
-                onChange={handleChange}
-                placeholder={vendorLoading ? "Loading vendors..." : "Type vendor name"}
+                onChange={(val) => handleChange({ target: { name: "brand", value: val } })}
+                options={vendorOptions}
+                placeholder="-- Select Brand / Vendor --"
+                loading={vendorLoading}
                 style={iS}
               />
-              <datalist id="edit-inventory-vendor-list">
-                {vendorOptions.map((v) => (
-                  <option key={v.id || v.name} value={v.name} />
-                ))}
-              </datalist>
             </div>
           </div>
 
@@ -1009,7 +1392,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
           {/* Row 5: Paid Amount & Cash on Delivery Charge */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
-              <label style={lS}>Paid Amount (AED)</label>
+              <label style={lS}>Paid Amount to Vendor (AED)</label>
               <input
                 name="paidAmount"
                 value={form.paidAmount}
@@ -1108,18 +1491,109 @@ function EditProductModal({ item, onClose, onUpdate }) {
             </div>
           </div>
 
+          {/* Row 7b: Product FAQs (Item 19) */}
+          <div style={{ marginBottom: 18 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <label style={{ ...lS, margin: 0, fontWeight: 600 }}>Product FAQs (Questions & Answers)</label>
+              <button
+                type="button"
+                onClick={addFaq}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#f97316",
+                  background: "#fff7ed",
+                  border: "1px solid #fed7aa",
+                  borderRadius: 6,
+                  padding: "4px 10px",
+                  cursor: "pointer",
+                }}
+              >
+                <Plus size={13} /> Add FAQ
+              </button>
+            </div>
+            <p style={{ margin: "0 0 10px", fontSize: 11, color: "#6b7280" }}>
+              Provide frequently asked questions and answers for this product.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {faqs.map((faq, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="text"
+                    placeholder="Question (e.g. Is it waterproof?)"
+                    value={faq.question}
+                    onChange={(e) => handleFaqChange(idx, "question", e.target.value)}
+                    style={iS}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Answer (e.g. Yes, IP68 rated)"
+                    value={faq.answer}
+                    onChange={(e) => handleFaqChange(idx, "answer", e.target.value)}
+                    style={iS}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeFaq(idx)}
+                    title="Remove FAQ"
+                    style={{
+                      padding: 8,
+                      borderRadius: 6,
+                      border: "1px solid #fecaca",
+                      background: "#fef2f2",
+                      color: "#ef4444",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Row 8: Product Images */}
           <div style={{ marginBottom: 12 }}>
             <p style={{ ...lS, fontWeight: 600, marginBottom: 8 }}>Product Images</p>
-            <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: uploadingImage ? "not-allowed" : "pointer", marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#374151" }}>
-                <Upload size={14} /> {uploadingImage ? "Uploading..." : "Upload Images"}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 12 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#374151", cursor: uploadingImage ? "not-allowed" : "pointer", background: "#fff" }}>
+                <Upload size={14} /> {uploadingImage ? "Uploading..." : "Upload from Device"}
+                <input type="file" multiple accept="image/*" style={{ display: "none" }} onChange={handleFiles} disabled={uploadingImage} />
+              </label>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input
+                  type="url"
+                  placeholder="Or paste image URL link..."
+                  value={imageLinkInput}
+                  onChange={(e) => setImageLinkInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddImageLink();
+                    }
+                  }}
+                  style={{ ...iS, width: 230, padding: "7px 10px", fontSize: 13 }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddImageLink}
+                  style={{ padding: "7px 12px", background: "#f3f4f6", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#374151", cursor: "pointer" }}
+                >
+                  + Add Link
+                </button>
               </div>
+
               <span style={{ fontSize: 13, color: "#9ca3af" }}>
-                {images.length > 0 ? `${images.length} image(s) uploaded` : "No images uploaded"}
+                {images.length > 0 ? `${images.length} image(s) added` : "No images uploaded"}
               </span>
-              <input type="file" multiple accept="image/*" style={{ display: "none" }} onChange={handleFiles} disabled={uploadingImage} />
-            </label>
+            </div>
             {images.length > 0 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
                 {images.map((url, idx) => (
@@ -1256,7 +1730,8 @@ function DetailsModal({ item, onClose, onAdjust }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px 28px", marginBottom: 20 }}>
             {[
               { label: "SKU:", value: item.sku },
-              { label: "Category:", value: item.category },
+              { label: "Category:", value: `${item.category}${item.categoryCode ? ` (${item.categoryCode})` : ""}` },
+              { label: "Subcategory:", value: `${item.subCategory || "—"}${item.subCategoryCode ? ` (${item.subCategoryCode})` : ""}` },
               { label: "Vendor:", value: item.vendor },
               { label: "Warehouse:", value: item.warehouse },
               { label: "Unit Price:", value: `AED ${item.price.toFixed(2)}` },
@@ -1283,6 +1758,21 @@ function DetailsModal({ item, onClose, onAdjust }) {
             ))}
           </div>
         </div>
+
+        {/* Product FAQs */}
+        {Array.isArray(item.faqs) && item.faqs.length > 0 && (
+          <div style={{ margin: "16px 16px 0", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, padding: "16px 18px" }}>
+            <p style={{ fontSize: 16, fontWeight: 700, color: "#111827", margin: "0 0 10px" }}>Product FAQs</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {item.faqs.map((f, fi) => (
+                <div key={fi} style={{ background: "#f9fafb", borderRadius: 8, padding: "10px 14px", border: "1px solid #f3f4f6" }}>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: "#111827", margin: "0 0 4px" }}>Q: {f.question}</p>
+                  <p style={{ fontSize: 13, color: "#4b5563", margin: 0 }}>A: {f.answer}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Stock Movement History */}
         <div style={{ margin: "16px 16px 0" }}>
@@ -1472,6 +1962,9 @@ export default function InventoryManagement() {
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [warehouseFilter, setWarehouseFilter] = useState("All Warehouses");
   const [warehouseListOptions, setWarehouseListOptions] = useState(warehouseOptions);
+  const [categoriesList, setCategoriesList] = useState([]);
+  const [categoryFilter, setCategoryFilter] = useState("All Categories");
+  const [subCategoryFilter, setSubCategoryFilter] = useState("All Subcategories");
   const importInputRef = useRef(null);
 
   const fetchInventory = () => {
@@ -1489,6 +1982,9 @@ export default function InventoryManagement() {
               status,
               sku: item.sku || `SKU-${i}`,
               category: typeof item.category === "object" ? (item.category?.name || "General") : (item.categoryName || item.category || "General"),
+              categoryCode: item.categoryCode || (typeof item.category === "object" ? item.category?.code : "") || "",
+              subCategory: item.subCategory || "",
+              subCategoryCode: item.subCategoryCode || "",
               vendor: item.brand || item.vendor || "",
               location: item.warehouse ? item.warehouse.slice(0, 15) : "Hub 1",
               warehouse: item.warehouse || "Central Hub - Mumbai",
@@ -1504,17 +2000,14 @@ export default function InventoryManagement() {
                 date: m.date ? new Date(m.date).toISOString().split("T")[0] : "",
                 by: m.by || "Admin User",
               })),
+              faqs: item.faqs || [],
+              specifications: item.specifications || [],
+              images: item.images || [],
               isAddedToProducts: !!item.isAddedToProducts,
               product: item.product,
             };
           });
           setData(mapped);
-
-          // Dynamically ensure warehouse filter options contain all warehouses present in inventory items
-          const itemWHs = mapped.map(it => it.warehouse).filter(Boolean);
-          if (itemWHs.length > 0) {
-            setWarehouseListOptions(prev => Array.from(new Set(["All Warehouses", ...prev.filter(w => w !== "All Warehouses"), ...itemWHs])));
-          }
         }
       })
       .catch((err) => console.error("Inventory fetch error:", err));
@@ -1534,12 +2027,23 @@ export default function InventoryManagement() {
     fetchInventory();
     warehousesAPI.getAll()
       .then((res) => {
-        const whs = Array.isArray(res) ? res : res.warehouses || [];
-        if (Array.isArray(whs) && whs.length > 0) {
-          setWarehouseListOptions(prev => Array.from(new Set(["All Warehouses", ...whs.map(w => w.name), ...prev.filter(w => w !== "All Warehouses")])));
-        }
+        const whs = Array.isArray(res) ? res : (Array.isArray(res?.warehouses) ? res.warehouses : []);
+        const activeWarehouses = whs.filter((w) => {
+          const st = String(w.status || "").toLowerCase().trim();
+          return st === "active";
+        });
+        const activeNames = Array.from(new Set(activeWarehouses.map((w) => (w.name || "").trim()).filter(Boolean)));
+        setWarehouseListOptions(["All Warehouses", ...activeNames]);
       })
-      .catch(() => {});
+      .catch((err) => console.error("Warehouses fetch error:", err));
+
+    categoriesAPI.getAll()
+      .then((res) => {
+        const cats = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        const activeCats = cats.filter(c => c.status !== "disabled" && c.status !== "inactive" && c.isActive !== false);
+        setCategoriesList(activeCats);
+      })
+      .catch(() => { });
   }, []);
 
   const [showAdd, setShowAdd] = useState(false);
@@ -1559,7 +2063,21 @@ export default function InventoryManagement() {
     }
   };
 
+  const currentUser = (() => {
+    try {
+      const cached = localStorage.getItem("adminUser") || localStorage.getItem("user");
+      return cached ? JSON.parse(cached) : null;
+    } catch (_) {
+      return null;
+    }
+  })();
+  const isSuperAdmin = currentUser?.role === "superadmin";
+
   const handleDeleteInventory = async (id) => {
+    if (!isSuperAdmin) {
+      toast.error("Access denied: Only Super Admin can delete inventory items.");
+      return;
+    }
     try {
       await inventoryAPI.delete(id);
       toast.success("Inventory product deleted successfully");
@@ -1570,6 +2088,28 @@ export default function InventoryManagement() {
     }
   };
 
+  const activeCategories = categoriesList.filter(c => c.status !== "disabled" && c.status !== "inactive" && c.isActive !== false);
+
+  const categoryOptions = [
+    "All Categories",
+    ...activeCategories.map(c => c.code ? `${c.name} (${c.code})` : c.name)
+  ];
+
+  const selectedCatObject = activeCategories.find(c => {
+    if (categoryFilter === "All Categories") return false;
+    const label = c.code ? `${c.name} (${c.code})` : c.name;
+    return label === categoryFilter || c.name === categoryFilter || c.code === categoryFilter;
+  });
+
+  const availableSubCats = selectedCatObject
+    ? (selectedCatObject.subCategories || []).filter(sc => sc.isActive !== false && sc.status !== "disabled" && sc.status !== "inactive")
+    : activeCategories.flatMap(c => (c.subCategories || []).filter(sc => sc.isActive !== false && sc.status !== "disabled" && sc.status !== "inactive"));
+
+  const subCategoryOptions = [
+    "All Subcategories",
+    ...Array.from(new Set(availableSubCats.map(sc => sc.code ? `${sc.name} (${sc.code})` : sc.name)))
+  ];
+
   const filtered = data.filter(item => {
     const q = search.trim().toLowerCase();
     const matchSearch =
@@ -1578,6 +2118,9 @@ export default function InventoryManagement() {
       item.sku.toLowerCase().includes(q) ||
       item.vendor.toLowerCase().includes(q) ||
       item.category.toLowerCase().includes(q) ||
+      (item.categoryCode && item.categoryCode.toLowerCase().includes(q)) ||
+      (item.subCategory && item.subCategory.toLowerCase().includes(q)) ||
+      (item.subCategoryCode && item.subCategoryCode.toLowerCase().includes(q)) ||
       item.warehouse.toLowerCase().includes(q);
 
     const matchStatus =
@@ -1588,14 +2131,43 @@ export default function InventoryManagement() {
       (statusFilter === "Overstocked" && item.currentStock > item.maxCapacity * 0.9);
 
     const matchWH = warehouseFilter === "All Warehouses" || item.warehouse === warehouseFilter;
-    return matchSearch && matchStatus && matchWH;
+
+    const matchCat = categoryFilter === "All Categories" || (
+      selectedCatObject
+        ? (item.category?.toLowerCase() === selectedCatObject.name.toLowerCase() || (selectedCatObject.code && item.categoryCode?.toLowerCase() === selectedCatObject.code.toLowerCase()))
+        : (item.category?.toLowerCase() === categoryFilter.toLowerCase() || (item.categoryCode && item.categoryCode.toLowerCase() === categoryFilter.toLowerCase()))
+    );
+
+    const matchSub = subCategoryFilter === "All Subcategories" || (
+      availableSubCats.some(sc => {
+        const scLabel = sc.code ? `${sc.name} (${sc.code})` : sc.name;
+        if (scLabel === subCategoryFilter || sc.name === subCategoryFilter || sc.code === subCategoryFilter) {
+          return (item.subCategory && item.subCategory.toLowerCase() === sc.name.toLowerCase()) ||
+                 (sc.code && item.subCategoryCode && item.subCategoryCode.toLowerCase() === sc.code.toLowerCase());
+        }
+        return false;
+      }) || (item.subCategory && item.subCategory.toLowerCase() === subCategoryFilter.toLowerCase())
+    );
+
+    return matchSearch && matchStatus && matchWH && matchCat && matchSub;
   });
 
   const exportInventory = () => {
     downloadCSV(
       `inventory-${new Date().toISOString().slice(0, 10)}.csv`,
-      ["Product ID", "Product", "SKU", "Category", "Vendor", "Warehouse", "Price", "Current Stock", "Reorder Point", "Status"],
-      filtered.map((item) => [item.id, item.name, item.sku, item.category, item.vendor, item.warehouse, item.price, item.currentStock, item.reorderPoint, item.status])
+      ["Product ID", "Product", "SKU", "Category", "SubCategory", "Vendor", "Warehouse", "Price", "Current Stock", "Reorder Point", "Status"],
+      filtered.map((item) => [item.id, item.name, item.sku, item.category, item.subCategory || "", item.vendor, item.warehouse, item.price, item.currentStock, item.reorderPoint, item.status])
+    );
+  };
+
+  const downloadTemplate = () => {
+    downloadCSV(
+      "inventory-import-template.csv",
+      ["Product", "SKU", "Category", "SubCategory", "Brand", "Warehouse", "Price", "Stock", "ReorderPoint"],
+      [
+        ["Sample Wireless Earbuds", "SKU-SAMPLE-001", "Electronics", "Audio", "Sony", "Central Warehouse", "199.00", "50", "10"],
+        ["Sample Gaming Mouse", "SKU-SAMPLE-002", "Electronics", "Accessories", "Logitech", "Central Warehouse", "89.00", "30", "5"]
+      ]
     );
   };
 
@@ -1611,13 +2183,57 @@ export default function InventoryManagement() {
       const headers = parseRow(lines[0]).map((header) => header.toLowerCase().replace(/\s+/g, ""));
       const skuIndex = headers.indexOf("sku");
       const stockIndex = headers.findIndex((header) => ["stock", "currentstock", "quantity"].includes(header));
-      if (skuIndex < 0 || stockIndex < 0) throw new Error("CSV must include SKU and Stock columns");
+      const nameIndex = headers.findIndex((header) => ["product", "title", "name"].includes(header));
+      const priceIndex = headers.indexOf("price");
+      const catIndex = headers.indexOf("category");
+      const subCatIndex = headers.findIndex((header) => ["subcategory", "subcat"].includes(header));
+      const brandIndex = headers.findIndex((header) => ["brand", "vendor"].includes(header));
+      const whIndex = headers.indexOf("warehouse");
+      const reorderIndex = headers.findIndex((header) => ["reorderpoint", "reorder"].includes(header));
 
-      const updates = lines.slice(1).map(parseRow).map((row) => ({ sku: row[skuIndex], stock: Number(row[stockIndex]) })).filter((row) => row.sku && Number.isFinite(row.stock) && row.stock >= 0);
-      const matched = updates.map((update) => ({ update, item: data.find((item) => item.sku === update.sku) })).filter(({ item }) => item);
-      await Promise.all(matched.map(({ update, item }) => inventoryAPI.update(item.id, { currentStock: update.stock })));
+      if (skuIndex < 0 || stockIndex < 0) throw new Error("CSV must include at least SKU and Stock columns");
+
+      const rows = lines.slice(1).map(parseRow).map((row) => ({
+        sku: row[skuIndex],
+        stock: Number(row[stockIndex]),
+        name: nameIndex >= 0 ? row[nameIndex] : "",
+        price: priceIndex >= 0 ? Number(row[priceIndex]) : 0,
+        category: catIndex >= 0 ? row[catIndex] : "General",
+        subCategory: subCatIndex >= 0 ? row[subCatIndex] : "",
+        brand: brandIndex >= 0 ? row[brandIndex] : "Generic",
+        warehouse: whIndex >= 0 ? row[whIndex] : (warehouseListOptions[1] || "Central Warehouse"),
+        reorderPoint: reorderIndex >= 0 ? Number(row[reorderIndex]) : 10,
+      })).filter((row) => row.sku && Number.isFinite(row.stock) && row.stock >= 0);
+
+      let updatedCount = 0;
+      let createdCount = 0;
+
+      for (const row of rows) {
+        const existing = data.find((item) => item.sku === row.sku);
+        if (existing) {
+          await inventoryAPI.update(existing.id, {
+            currentStock: row.stock,
+            ...(row.price ? { price: row.price } : {})
+          });
+          updatedCount++;
+        } else if (row.name) {
+          await inventoryAPI.create({
+            title: row.name,
+            sku: row.sku,
+            brand: row.brand,
+            categoryName: row.category,
+            subCategory: row.subCategory,
+            warehouse: row.warehouse,
+            price: row.price,
+            currentStock: row.stock,
+            reorderPoint: row.reorderPoint,
+          });
+          createdCount++;
+        }
+      }
+
       fetchInventory();
-      toast.success(`Imported ${matched.length} inventory row${matched.length === 1 ? "" : "s"}`);
+      toast.success(`Import completed: ${updatedCount} updated, ${createdCount} created.`);
     } catch (err) {
       toast.error(err.message || "Failed to import inventory");
     }
@@ -1739,7 +2355,7 @@ export default function InventoryManagement() {
         </div>
 
         {/* STOCK MANAGEMENT */}
-        <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 14, overflow: "visible" }}>
+        <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 14, overflow: "visible", minHeight: "420px" }}>
           <div style={{ padding: "22px 26px", borderBottom: "1px solid #f3f4f6" }}>
             <p style={{ fontSize: 20, fontWeight: 700, color: "#111827", margin: "0 0 14px" }}>Stock Management</p>
             <div className="inv-toolbar" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -1749,7 +2365,10 @@ export default function InventoryManagement() {
               </div>
               <CustomDropdown options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
               <CustomDropdown options={warehouseListOptions} value={warehouseFilter} onChange={setWarehouseFilter} />
-              <button style={btnOutline} onClick={exportInventory}><Download size={15} />Export</button>
+              <CustomDropdown options={categoryOptions} value={categoryFilter} onChange={setCategoryFilter} />
+              <CustomDropdown options={subCategoryOptions} value={subCategoryFilter} onChange={setSubCategoryFilter} />
+              <button style={btnOutline} onClick={exportInventory} title="Export current inventory list"><Download size={15} />Export</button>
+              <button style={btnOutline} onClick={downloadTemplate} title="Download CSV template for bulk importing inventory"><Download size={15} />Template</button>
               <input ref={importInputRef} type="file" accept=".csv,text/csv" onChange={handleImportFile} style={{ display: "none" }} />
               <button style={btnOrange} onClick={() => importInputRef.current?.click()}><Upload size={15} />Import</button>
               <button style={btnOrange} onClick={() => setShowAdd(true)}><Plus size={15} />Add Product</button>
@@ -1797,20 +2416,40 @@ export default function InventoryManagement() {
                       <button style={btnRowAdjust} onClick={() => setAdjustItem(item)}>
                         <SlidersHorizontal size={14} />Adjust
                       </button>
-                      <button style={btnRowDelete} onClick={() => setDeleteItem(item)}>
-                        <Trash2 size={14} color="#ef4444" />Delete
-                      </button>
+                      {isSuperAdmin && (
+                        <button style={btnRowDelete} onClick={() => setDeleteItem(item)} title="Delete Product (Super Admin only)">
+                          <Trash2 size={14} color="#ef4444" />Delete
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="inv-row-meta" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr 1fr", gap: "8px 20px", marginBottom: 12 }}>
+                  <div className="inv-row-meta" style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr 1.2fr 1fr 1fr", gap: "8px 20px", marginBottom: 12 }}>
                     <div>
                       <p style={{ fontSize: 12, color: "#9ca3af", margin: "0 0 2px" }}>SKU:</p>
-                      <p style={{ fontSize: 12, color: "#6b7280", margin: 0 }}>{item.sku}</p>
+                      <p style={{ fontSize: 12, color: "#6b7280", margin: 0, fontWeight: 500 }}>{item.sku}</p>
                     </div>
                     <div>
                       <p style={{ fontSize: 12, color: "#9ca3af", margin: "0 0 2px" }}>Category:</p>
-                      <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: 0 }}>{item.category}</p>
+                      <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: 0 }}>
+                        {item.category}
+                        {item.categoryCode && (
+                          <span style={{ display: "block", fontSize: 11, color: "#ea580c", fontWeight: 600 }}>
+                            Code: {item.categoryCode}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div>
+                      <p style={{ fontSize: 12, color: "#9ca3af", margin: "0 0 2px" }}>Subcategory:</p>
+                      <p style={{ fontSize: 15, fontWeight: 600, color: item.subCategory ? "#111827" : "#9ca3af", margin: 0 }}>
+                        {item.subCategory || "—"}
+                        {item.subCategoryCode && (
+                          <span style={{ display: "block", fontSize: 11, color: "#4b5563", fontWeight: 500 }}>
+                            Code: {item.subCategoryCode}
+                          </span>
+                        )}
+                      </p>
                     </div>
                     <div>
                       <p style={{ fontSize: 12, color: "#9ca3af", margin: "0 0 2px" }}>Vendor:</p>
@@ -1819,10 +2458,6 @@ export default function InventoryManagement() {
                     <div>
                       <p style={{ fontSize: 12, color: "#9ca3af", margin: "0 0 2px" }}>Location:</p>
                       <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: 0 }}>📍 {item.location}</p>
-                    </div>
-                    <div>
-                      <p style={{ fontSize: 12, color: "#9ca3af", margin: "0 0 2px" }}>Price:</p>
-                      <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: 0 }}>AED {item.price.toFixed(2)}</p>
                     </div>
                   </div>
 

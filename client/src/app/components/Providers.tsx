@@ -15,7 +15,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <WishlistProvider>
             <CartProvider>
               {children}
-              <Toaster />
+              <Toaster position="top-right" richColors />
             </CartProvider>
           </WishlistProvider>
         </AuthProvider>

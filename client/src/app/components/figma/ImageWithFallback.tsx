@@ -12,7 +12,11 @@ export function ImageWithFallback(props: React.ImgHTMLAttributes<HTMLImageElemen
   }
 
   const { src, alt, style, className, ...rest } = props
-  const effectiveSrc = typeof src === "string" ? src.trim() : src;
+  let effectiveSrc = typeof src === "string" ? src.trim() : src;
+  const BACKEND_BASE = "https://naashyol-backend.onrender.com";
+  if (typeof effectiveSrc === "string" && (effectiveSrc.startsWith("/uploads/") || effectiveSrc.startsWith("uploads/"))) {
+    effectiveSrc = `${BACKEND_BASE}/${effectiveSrc.replace(/^\/+/, '')}`;
+  }
   const isInvalidSrc = !effectiveSrc || effectiveSrc === "";
 
   return (didError || isInvalidSrc) ? (

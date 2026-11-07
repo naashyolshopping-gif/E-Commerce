@@ -18,16 +18,15 @@ const enrichVendorsWithSalesAndProducts = async (vendors) => {
     }
   }
 
-  // Create lookup maps for vendor ID, storeName, ownerName
+  // Create lookup maps for vendor ID and storeName (never generic ownerName)
   const vendorNameMap = {};
   for (const v of vendors) {
     const vObj = v.toObject ? v.toObject() : { ...v };
     const idStr = vObj._id ? vObj._id.toString() : "";
     if (idStr) {
-      if (vObj.storeName) vendorNameMap[vObj.storeName.toLowerCase()] = idStr;
-      if (vObj.name) vendorNameMap[vObj.name.toLowerCase()] = idStr;
-      if (vObj.owner?.name) vendorNameMap[vObj.owner.name.toLowerCase()] = idStr;
-      if (vObj.ownerName) vendorNameMap[vObj.ownerName.toLowerCase()] = idStr;
+      if (vObj.storeName && vObj.storeName.trim()) {
+        vendorNameMap[vObj.storeName.trim().toLowerCase()] = idStr;
+      }
     }
   }
 
@@ -36,13 +35,12 @@ const enrichVendorsWithSalesAndProducts = async (vendors) => {
   for (const p of products) {
     const vIds = new Set();
     if (p.vendor) {
-      const pVendStr = p.vendor.toString().toLowerCase();
-      if (vendorNameMap[pVendStr]) vIds.add(vendorNameMap[pVendStr]);
-      else vIds.add(p.vendor.toString());
-    }
-    if (p.brand) {
-      const pBrandStr = p.brand.toString().toLowerCase();
-      if (vendorNameMap[pBrandStr]) vIds.add(vendorNameMap[pBrandStr]);
+      const pVendStr = p.vendor.toString().trim().toLowerCase();
+      if (vendorNameMap[pVendStr]) {
+        vIds.add(vendorNameMap[pVendStr]);
+      } else if (p.vendor.toString().match(/^[0-9a-fA-F]{24}$/)) {
+        vIds.add(p.vendor.toString());
+      }
     }
     for (const v of (p.variants || [])) {
       if (v.currentVendor) vIds.add(v.currentVendor.toString());
@@ -85,12 +83,28 @@ export const registerVendor = async (req, res) => {
 
     const { storeName, description, phone, email, address } = req.body;
 
+    if (!storeName || !storeName.trim() || storeName.trim().length < 2) {
+      return res.status(400).json({ message: "Store Name is required (minimum 2 characters)." });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (email && !emailRegex.test(email.trim())) {
+      return res.status(400).json({ message: "Please enter a valid email address." });
+    }
+
+    if (phone && phone.trim()) {
+      const cleanPhone = phone.trim().replace(/[\s\-()]/g, "");
+      if (cleanPhone.length < 7 || !/^[+]?\d+$/.test(cleanPhone)) {
+        return res.status(400).json({ message: "Please enter a valid phone number (min 7 digits)." });
+      }
+    }
+
     const vendor = await Vendor.create({
       owner: req.user._id,
-      storeName,
+      storeName: storeName.trim(),
       description,
-      phone,
-      email,
+      phone: phone ? phone.trim() : "",
+      email: email ? email.trim().toLowerCase() : "",
       address,
     });
 
@@ -202,7 +216,31 @@ export const getVendorDropdown = async (req, res) => {
  */
 export const adminCreateVendor = async (req, res) => {
   try {
-    const { storeName, description, phone, email, address, ownerName } = req.body;
+    const { storeName, description, phone, email, address, ownerName, license, taxId, paymentMethod, bankAccount } = req.body;
+
+    if (!storeName || !storeName.trim() || storeName.trim().length < 2) {
+      return res.status(400).json({ message: "Store Name is required (minimum 2 characters)." });
+    }
+
+    if (!ownerName || !ownerName.trim() || ownerName.trim().length < 2) {
+      return res.status(400).json({ message: "Owner Name is required (minimum 2 characters)." });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!email || !email.trim() || !emailRegex.test(email.trim())) {
+      return res.status(400).json({ message: "A valid email address is required." });
+    }
+
+    if (phone && phone.trim()) {
+      const cleanPhone = phone.trim().replace(/[\s\-()]/g, "");
+      if (cleanPhone.length < 7 || !/^[+]?\d+$/.test(cleanPhone)) {
+        return res.status(400).json({ message: "Please enter a valid phone number (min 7 digits)." });
+      }
+    }
+
+    if (taxId && taxId.trim() && taxId.trim().length < 3) {
+      return res.status(400).json({ message: "Tax ID must be at least 3 characters." });
+    }
 
     let owner = null;
     const normalizedEmail = (email || "").trim().toLowerCase();
@@ -212,7 +250,7 @@ export const adminCreateVendor = async (req, res) => {
 
       if (!existingUser) {
         existingUser = await User.create({
-          name: ownerName || storeName || "Vendor Manager",
+          name: ownerName.trim(),
           email: normalizedEmail,
           role: "vendor",
           password: "Vendor@123",
@@ -225,17 +263,100 @@ export const adminCreateVendor = async (req, res) => {
 
     const vendor = await Vendor.create({
       owner,
-      storeName: storeName || "New Vendor",
-      description: description || "",
-      phone: phone || "",
+      storeName: storeName.trim(),
+      ownerName: ownerName.trim(),
+      description: description ? description.trim() : "",
+      phone: phone ? phone.trim() : "",
       email: normalizedEmail,
-      address: address || "",
+      address: address ? address.trim() : "",
+      license: license ? license.trim() : "",
+      taxId: taxId ? taxId.trim() : "",
+      paymentMethod: paymentMethod || "Bank Transfer",
+      bankAccount: bankAccount ? bankAccount.trim() : "",
       approvalStatus: "approved",
     });
 
     res.status(201).json({ message: "Vendor created successfully.", vendor });
   } catch (error) {
     console.error("Admin create vendor error:", error);
+    res.status(500).json({ message: "Server error.", error: error.message });
+  }
+};
+
+/**
+ * PUT /api/vendor/:id
+ * Admin update vendor details.
+ */
+export const adminUpdateVendor = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      storeName,
+      ownerName,
+      email,
+      phone,
+      license,
+      address,
+      taxId,
+      description,
+      approvalStatus,
+      paymentMethod,
+      bankAccount,
+    } = req.body;
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (storeName !== undefined && (!storeName.trim() || storeName.trim().length < 2)) {
+      return res.status(400).json({ message: "Store Name cannot be empty (minimum 2 characters)." });
+    }
+
+    if (ownerName !== undefined && (!ownerName.trim() || ownerName.trim().length < 2)) {
+      return res.status(400).json({ message: "Owner Name cannot be empty (minimum 2 characters)." });
+    }
+
+    if (email !== undefined && (!email.trim() || !emailRegex.test(email.trim()))) {
+      return res.status(400).json({ message: "A valid email address is required." });
+    }
+
+    if (phone !== undefined && phone && phone.trim()) {
+      const cleanPhone = phone.trim().replace(/[\s\-()]/g, "");
+      if (cleanPhone.length < 7 || !/^[+]?\d+$/.test(cleanPhone)) {
+        return res.status(400).json({ message: "Please enter a valid phone number (min 7 digits)." });
+      }
+    }
+
+    if (taxId !== undefined && taxId && taxId.trim() && taxId.trim().length < 3) {
+      return res.status(400).json({ message: "Tax ID must be at least 3 characters." });
+    }
+
+    const updates = {};
+    if (storeName !== undefined) updates.storeName = storeName.trim();
+    if (ownerName !== undefined) updates.ownerName = ownerName.trim();
+    if (email !== undefined) updates.email = (email || "").trim().toLowerCase();
+    if (phone !== undefined) updates.phone = (phone || "").trim();
+    if (license !== undefined) updates.license = (license || "").trim();
+    if (address !== undefined) updates.address = (address || "").trim();
+    if (taxId !== undefined) updates.taxId = (taxId || "").trim();
+    if (description !== undefined) updates.description = (description || "").trim();
+    if (approvalStatus !== undefined) updates.approvalStatus = approvalStatus;
+    if (paymentMethod !== undefined) updates.paymentMethod = paymentMethod;
+    if (bankAccount !== undefined) updates.bankAccount = (bankAccount || "").trim();
+
+    const vendor = await Vendor.findByIdAndUpdate(id, { $set: updates }, { new: true });
+    if (!vendor) {
+      return res.status(404).json({ message: "Vendor not found." });
+    }
+
+    if ((updates.email || updates.ownerName) && vendor.owner) {
+      await User.findByIdAndUpdate(vendor.owner, {
+        ...(updates.ownerName ? { name: updates.ownerName } : {}),
+        ...(updates.email ? { email: updates.email } : {}),
+      });
+    }
+
+    res.status(200).json({ message: "Vendor updated successfully.", vendor });
+  } catch (error) {
+    console.error("Admin update vendor error:", error);
     res.status(500).json({ message: "Server error.", error: error.message });
   }
 };

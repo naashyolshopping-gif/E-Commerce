@@ -53,7 +53,17 @@ const inventorySchema = new mongoose.Schema(
       default: "General",
       trim: true,
     },
+    categoryCode: {
+      type: String,
+      default: "",
+      trim: true,
+    },
     subCategory: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    subCategoryCode: {
       type: String,
       default: "",
       trim: true,
@@ -97,6 +107,12 @@ const inventorySchema = new mongoose.Schema(
       {
         key: String,
         value: String,
+      },
+    ],
+    faqs: [
+      {
+        question: String,
+        answer: String,
       },
     ],
     images: {

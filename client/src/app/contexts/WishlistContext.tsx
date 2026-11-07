@@ -85,14 +85,21 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     const item = mapWishlistItem(product);
     if (!item.id) return;
 
+    let alreadyExists = false;
     setWishlist((prev) => {
-      const exists = prev.some((i) => i.id === item.id);
-      if (!exists) {
-        toast.success("Added to wishlist", { description: item.name });
-        return [...prev, item];
+      if (prev.some((i) => i.id === item.id)) {
+        alreadyExists = true;
+        return prev;
       }
-      return prev;
+      return [...prev, item];
     });
+
+    if (!alreadyExists) {
+      toast.success("Added to wishlist", {
+        id: `wishlist-${item.id}`,
+        description: item.name,
+      });
+    }
 
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (token && item.id.match(/^[0-9a-fA-F]{24}$/)) {
@@ -104,13 +111,15 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     if (!productId) return;
     const cleanId = String(productId);
 
-    setWishlist((prev) => {
-      const item = prev.find((i) => i.id === cleanId);
-      if (item) {
-        toast.success("Removed from wishlist", { description: item.name });
-      }
-      return prev.filter((i) => i.id !== cleanId);
-    });
+    const existingItem = wishlist.find((i) => i.id === cleanId);
+    setWishlist((prev) => prev.filter((i) => i.id !== cleanId));
+
+    if (existingItem) {
+      toast.success("Removed from wishlist", {
+        id: `wishlist-${cleanId}`,
+        description: existingItem.name,
+      });
+    }
 
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (token && cleanId.match(/^[0-9a-fA-F]{24}$/)) {

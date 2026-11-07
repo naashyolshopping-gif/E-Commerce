@@ -1,10 +1,10 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { cmsAPI, uploadAPI, blogCategoriesAPI } from "../services/api";
+import { cmsAPI, uploadAPI, blogCategoriesAPI, settingsAPI } from "../services/api";
 import HomePageSectionManager from "../components/HomePageSectionManager";
 import TopOffers from "./TopOffers";
 
-const TABS = ["Home Page", "Banners", "Top Offers", "Blog", "FAQ"];
+const TABS = ["Home Page", "Banners", "Top Offers", "Blog", "FAQ", "Footer"];
 
 export default function ContentManagement() {
   const [activeTab, setActiveTab] = useState("Home Page");
@@ -795,6 +795,7 @@ export default function ContentManagement() {
                   <option>Shipping</option>
                   <option>Support</option>
                   <option>Payments</option>
+                  <option>Products</option>
                 </select>
                 <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -843,6 +844,7 @@ export default function ContentManagement() {
                   <option value="Shipping">Shipping</option>
                   <option value="Support">Support</option>
                   <option value="Payments">Payments</option>
+                  <option value="Products">Products</option>
                 </select>
                 <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -921,6 +923,9 @@ export default function ContentManagement() {
 
       {/* Top Offers Tab */}
       {activeTab === "Top Offers" && <TopOffers />}
+
+      {/* Footer Management Tab */}
+      {activeTab === "Footer" && <FooterManager />}
 
     </div>
   );
@@ -1226,6 +1231,314 @@ function BannerCard({ banner, onEdit, onToggle, onDelete }) {
 }
 
 
+
+function FooterManager() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  const [form, setForm] = useState({
+    footerLogo: "",
+    footerAbout: "Your trusted marketplace for premium products. Quality guaranteed, delivered with care.",
+    footerFacebook: "https://facebook.com",
+    footerTwitter: "https://twitter.com",
+    footerInstagram: "https://instagram.com",
+    footerYoutube: "https://youtube.com",
+    footerAddress: "123 Market Street, San Francisco, CA 94103",
+    footerPhone: "+1 (555) 123-4567",
+    footerEmail: "support@NAASHYOL.com",
+    footerCredit: "Designed and Developed by SciPy Technologies",
+    footerCopyright: "NAASHYOL. All rights reserved.",
+  });
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await settingsAPI.get();
+        if (res) {
+          setForm((prev) => ({
+            ...prev,
+            footerLogo: res.footerLogo || prev.footerLogo,
+            footerAbout: res.footerAbout || prev.footerAbout,
+            footerFacebook: res.footerFacebook || prev.footerFacebook,
+            footerTwitter: res.footerTwitter || prev.footerTwitter,
+            footerInstagram: res.footerInstagram || prev.footerInstagram,
+            footerYoutube: res.footerYoutube || prev.footerYoutube,
+            footerAddress: res.footerAddress || prev.footerAddress,
+            footerPhone: res.footerPhone || prev.footerPhone,
+            footerEmail: res.footerEmail || prev.footerEmail,
+            footerCredit: res.footerCredit || "Designed and Developed by SciPy Technologies",
+            footerCopyright: res.footerCopyright || prev.footerCopyright,
+          }));
+        }
+      } catch (err) {
+        console.error("Failed to load footer settings:", err);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const handleLogoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLogo(true);
+    try {
+      const data = new FormData();
+      data.append("image", file);
+      const res = await uploadAPI.uploadImage(data);
+      const url = res.imageUrl || res.url || res;
+      setForm((prev) => ({ ...prev, footerLogo: typeof url === "string" ? url : prev.footerLogo }));
+      toast.success("Footer logo uploaded successfully!");
+    } catch (err) {
+      toast.error("Failed to upload logo: " + err.message);
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await settingsAPI.update(form);
+      toast.success("Footer settings saved successfully!");
+    } catch (err) {
+      toast.error("Failed to save footer settings: " + err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-500">
+        Loading footer settings...
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 lg:p-8">
+      <div className="border-b border-gray-100 pb-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-gray-900">Footer Management (CMS)</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            Customize the storefront footer: logo, about text, social links, customer service, contact info, and developer credits.
+          </p>
+        </div>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+        >
+          {saving ? "Saving..." : "Save Footer Settings"}
+        </button>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-8">
+        {/* Section 1: Logo & About Text */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
+            <span>🏷️</span> Store Logo & Brand About (Item 57)
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Footer Brand Logo</label>
+              <div className="flex items-center gap-4">
+                {form.footerLogo ? (
+                  <div className="h-14 w-28 bg-white border border-gray-200 rounded-lg p-1.5 flex items-center justify-center overflow-hidden">
+                    <img src={form.footerLogo} alt="Footer Logo Preview" className="max-h-full max-w-full object-contain" />
+                  </div>
+                ) : (
+                  <div className="h-14 w-28 bg-gray-100 border border-dashed border-gray-300 rounded-lg flex items-center justify-center text-xs text-gray-400">
+                    No Logo
+                  </div>
+                )}
+                <div className="flex-1">
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 rounded-lg cursor-pointer">
+                    <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                    {uploadingLogo ? "Uploading..." : "Upload Logo"}
+                  </label>
+                  <p className="text-[11px] text-gray-400 mt-1">Recommended: PNG/SVG transparent</p>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">About Store Text</label>
+              <textarea
+                rows={3}
+                value={form.footerAbout}
+                onChange={(e) => setForm({ ...form, footerAbout: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Brief summary of your marketplace..."
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 2: Social Media Links & Icons */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
+            <span>🌐</span> Social Media Links & Icons (Item 57)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Facebook URL</label>
+              <input
+                type="url"
+                value={form.footerFacebook}
+                onChange={(e) => setForm({ ...form, footerFacebook: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="https://facebook.com/..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Twitter / X URL</label>
+              <input
+                type="url"
+                value={form.footerTwitter}
+                onChange={(e) => setForm({ ...form, footerTwitter: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="https://x.com/..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Instagram URL</label>
+              <input
+                type="url"
+                value={form.footerInstagram}
+                onChange={(e) => setForm({ ...form, footerInstagram: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="https://instagram.com/..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">YouTube URL</label>
+              <input
+                type="url"
+                value={form.footerYoutube}
+                onChange={(e) => setForm({ ...form, footerYoutube: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="https://youtube.com/..."
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: Customer Service Links */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <h3 className="text-base font-bold text-gray-900 mb-2 flex items-center gap-2">
+            <span>🤝</span> Customer Service Links (Item 58)
+          </h3>
+          <p className="text-xs text-gray-500 mb-3">
+            The customer service column automatically links to core platform pages:
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-medium text-gray-700">
+            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
+              <span className="text-orange-600 font-bold">✓</span> Help Center (<code className="text-[11px] text-gray-500">/help-center</code>)
+            </div>
+            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
+              <span className="text-orange-600 font-bold">✓</span> Blog & Guides (<code className="text-[11px] text-gray-500">/blog</code>)
+            </div>
+            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
+              <span className="text-orange-600 font-bold">✓</span> Shipping Info (<code className="text-[11px] text-gray-500">/shipping-info</code>)
+            </div>
+            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
+              <span className="text-orange-600 font-bold">✓</span> Returns & Refunds (<code className="text-[11px] text-gray-500">/returns-refunds</code>)
+            </div>
+            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
+              <span className="text-orange-600 font-bold">✓</span> Privacy Policy (<code className="text-[11px] text-gray-500">/privacy-policy</code>)
+            </div>
+            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
+              <span className="text-orange-600 font-bold">✓</span> Terms & Conditions (<code className="text-[11px] text-gray-500">/terms-conditions</code>)
+            </div>
+          </div>
+        </div>
+
+        {/* Section 4: Contact Us */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
+            <span>📍</span> Contact Us Details (Item 59)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Store Address</label>
+              <input
+                type="text"
+                value={form.footerAddress}
+                onChange={(e) => setForm({ ...form, footerAddress: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Address line..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Support Phone</label>
+              <input
+                type="text"
+                value={form.footerPhone}
+                onChange={(e) => setForm({ ...form, footerPhone: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="+971 ... / +1 ..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Support Email</label>
+              <input
+                type="email"
+                value={form.footerEmail}
+                onChange={(e) => setForm({ ...form, footerEmail: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="support@naashyol.com"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 5: Developer Credit & Copyright */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
+            <span>🛡️</span> Developer Credit & Copyright (Item 60)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Developer Attribution Credit</label>
+              <input
+                type="text"
+                value={form.footerCredit}
+                onChange={(e) => setForm({ ...form, footerCredit: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 font-semibold text-orange-600"
+                placeholder="Designed and Developed by SciPy Technologies"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Copyright Note</label>
+              <input
+                type="text"
+                value={form.footerCopyright}
+                onChange={(e) => setForm({ ...form, footerCopyright: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="NAASHYOL. All rights reserved."
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Submit */}
+        <div className="flex justify-end pt-2">
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-8 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold rounded-xl shadow-md transition-all cursor-pointer text-sm"
+          >
+            {saving ? "Saving Changes..." : "Save Footer Settings"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 function EditIcon() {
   return (

@@ -1,11 +1,14 @@
 import asyncHandler from "express-async-handler";
+import mongoose from "mongoose";
 import Category from "../models/Category.js";
 import Product from "../models/Product.js";
+
+const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
 
 /* ================= CREATE CATEGORY / SUBCATEGORY ================= */
 
 export const createCategory = asyncHandler(async (req, res) => {
-  const { name, slug, description, icon, image, parentCategory, isActive } = req.body;
+  const { name, slug, code, description, icon, image, parentCategory, isActive } = req.body;
 
   if (!name || !name.trim()) {
     return res.status(400).json({
@@ -42,9 +45,14 @@ export const createCategory = asyncHandler(async (req, res) => {
       });
     }
 
+    const subCode =
+      code?.trim() ||
+      `SUB-${name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SUB"}-${Math.floor(1000 + Math.random() * 9000)}`;
+
     const newSubCategory = {
       name: name.trim(),
       slug: categorySlug,
+      code: subCode,
       description: description || "",
       icon: icon || "📁",
       image: image || "",
@@ -80,9 +88,14 @@ export const createCategory = asyncHandler(async (req, res) => {
   const highestOrderCat = await Category.findOne().sort({ order: -1 }).select("order");
   const nextOrder = (highestOrderCat?.order || 0) + 1;
 
+  const catCode =
+    code?.trim() ||
+    `CAT-${name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "GEN"}-${Math.floor(1000 + Math.random() * 9000)}`;
+
   const category = await Category.create({
     name: name.trim(),
     slug: categorySlug,
+    code: catCode,
     order: req.body.order !== undefined ? Number(req.body.order) : nextOrder,
     description: description || "",
     icon: icon || "📦",
@@ -90,6 +103,7 @@ export const createCategory = asyncHandler(async (req, res) => {
     parentCategory: null,
     isActive: isActive !== undefined ? Boolean(isActive) : true,
     subCategories: [],
+    attributes: Array.isArray(req.body.attributes) ? req.body.attributes : [],
   });
 
   res.status(201).json({
@@ -103,8 +117,9 @@ export const createCategory = asyncHandler(async (req, res) => {
 
 export const getCategories = asyncHandler(async (req, res) => {
   const query = {};
-  if (req.query.activeOnly === "true") {
-    query.isActive = true;
+  const includeDisabled = req.query.all === "true" || req.query.includeDisabled === "true";
+  if (!includeDisabled) {
+    query.isActive = { $ne: false };
   }
 
   const categories = await Category.find(query).sort({ order: 1, name: 1 }).lean();
@@ -156,20 +171,30 @@ export const getCategories = asyncHandler(async (req, res) => {
       const slugKey = `${catIdStr}_${(sc.slug || "").trim().toLowerCase()}`;
       const scCount = subCountMap[nameKey] || subCountMap[slugKey] || 0;
 
+      const scCode =
+        sc.code ||
+        `SUB-${(sc.slug ? sc.slug.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4) : (sc.name || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4)).toUpperCase() || "SUB"}-${(sc._id ? sc._id.toString().slice(-4).toUpperCase() : Math.floor(1000 + Math.random() * 9000))}`;
+
       return {
         ...sc,
+        code: scCode,
         isActive: sc.isActive !== false,
         icon: sc.icon || "📁",
         productCount: scCount,
       };
     });
 
-    if (req.query.activeOnly === "true") {
+    if (!includeDisabled) {
       subCategories = subCategories.filter((sc) => sc.isActive !== false);
     }
 
+    const catCode =
+      cat.code ||
+      `CAT-${(cat.slug ? cat.slug.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4) : (cat.name || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4)).toUpperCase() || "GEN"}-${cat._id ? cat._id.toString().slice(-4).toUpperCase() : "0000"}`;
+
     return {
       ...cat,
+      code: catCode,
       isActive: cat.isActive !== false,
       icon: cat.icon || "📦",
       productCount: pCount,
@@ -235,6 +260,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
     if (icon) category.icon = icon;
     if (image !== undefined) category.image = image;
     if (isActive !== undefined) category.isActive = Boolean(isActive);
+    if (Array.isArray(req.body.attributes)) category.attributes = req.body.attributes;
 
     const updatedCategory = await category.save();
 
@@ -403,18 +429,125 @@ export const toggleCategoryStatus = asyncHandler(async (req, res) => {
 
 export const searchCategories = asyncHandler(async (req, res) => {
   const { keyword } = req.query;
+  const includeDisabled = req.query.all === "true" || req.query.includeDisabled === "true";
 
-  const categories = await Category.find({
+  const query = {
     $or: [
       { name: { $regex: keyword, $options: "i" } },
       { slug: { $regex: keyword, $options: "i" } },
       { "subCategories.name": { $regex: keyword, $options: "i" } },
     ],
-  });
+  };
+
+  if (!includeDisabled) {
+    query.isActive = { $ne: false };
+  }
+
+  const categories = await Category.find(query);
 
   res.json({
     success: true,
     count: categories.length,
     data: categories,
+  });
+});
+
+/* ================= GET CATEGORY ATTRIBUTES ================= */
+
+export const getCategoryAttributes = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  let category = null;
+
+  if (mongoose.Types.ObjectId.isValid(id)) {
+    category = await Category.findById(id);
+    if (!category) {
+      category = await Category.findOne({ "subCategories._id": id });
+    }
+  }
+
+  if (!category) {
+    category = await Category.findOne({
+      $or: [
+        { name: new RegExp(`^${escapeRegex(id)}$`, "i") },
+        { slug: new RegExp(`^${escapeRegex(id)}$`, "i") },
+      ],
+    });
+  }
+
+  // Predefined smart templates by category keywords
+  const getTemplateAttributes = (catName = "") => {
+    const n = catName.toLowerCase();
+    if (n.includes("elect") || n.includes("tech") || n.includes("gadget") || n.includes("gaming") || n.includes("laptop") || n.includes("phone")) {
+      return [
+        { name: "Color", slug: "color", inputType: "select", values: ["Space Black", "Silver", "Midnight Blue", "Gold"], isVariant: true, required: false },
+        { name: "RAM", slug: "ram", inputType: "select", values: ["8GB", "12GB", "16GB", "32GB"], isVariant: true, required: false },
+        { name: "Storage", slug: "storage", inputType: "select", values: ["128GB", "256GB", "512GB", "1TB"], isVariant: true, required: false },
+      ];
+    }
+    if (n.includes("cloth") || n.includes("fashion") || n.includes("apparel") || n.includes("wear") || n.includes("shirt") || n.includes("pant")) {
+      return [
+        { name: "Color", slug: "color", inputType: "select", values: ["Black", "White", "Navy Blue", "Red", "Olive Green"], isVariant: true, required: false },
+        { name: "Size", slug: "size", inputType: "select", values: ["XS", "S", "M", "L", "XL", "XXL"], isVariant: true, required: false },
+        { name: "Material", slug: "material", inputType: "select", values: ["100% Cotton", "Polyester", "Linen", "Denim"], isVariant: true, required: false },
+      ];
+    }
+    if (n.includes("shoe") || n.includes("footwear") || n.includes("sneaker")) {
+      return [
+        { name: "Color", slug: "color", inputType: "select", values: ["Black", "White", "Grey", "Brown", "Navy"], isVariant: true, required: false },
+        { name: "Size", slug: "size", inputType: "select", values: ["UK 6", "UK 7", "UK 8", "UK 9", "UK 10", "UK 11"], isVariant: true, required: false },
+      ];
+    }
+    if (n.includes("furn") || n.includes("home") || n.includes("decor")) {
+      return [
+        { name: "Color", slug: "color", inputType: "select", values: ["Walnut", "Oak", "Black", "Grey", "Beige", "Emerald Green"], isVariant: true, required: false },
+        { name: "Material", slug: "material", inputType: "select", values: ["Solid Wood", "Velvet", "Genuine Leather", "Metal"], isVariant: true, required: false },
+      ];
+    }
+    if (n.includes("grocer") || n.includes("food") || n.includes("beauty") || n.includes("care") || n.includes("skin")) {
+      return [
+        { name: "Volume / Weight", slug: "volume", inputType: "select", values: ["50ml", "100ml", "200ml", "500ml", "1kg"], isVariant: true, required: false },
+      ];
+    }
+    return [
+      { name: "Color", slug: "color", inputType: "select", values: ["Black", "White", "Grey"], isVariant: true, required: false },
+      { name: "Size", slug: "size", inputType: "select", values: ["S", "M", "L", "XL"], isVariant: true, required: false },
+    ];
+  };
+
+  const attrs = (category?.attributes && category.attributes.length > 0)
+    ? category.attributes
+    : getTemplateAttributes(category?.name || id);
+
+  res.json({
+    success: true,
+    category: category ? { _id: category._id, name: category.name } : null,
+    data: attrs,
+  });
+});
+
+/* ================= UPDATE CATEGORY ATTRIBUTES ================= */
+
+export const updateCategoryAttributes = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { attributes } = req.body;
+
+  if (!Array.isArray(attributes)) {
+    res.status(400);
+    throw new Error("Attributes must be an array");
+  }
+
+  const category = await Category.findById(id);
+  if (!category) {
+    res.status(404);
+    throw new Error("Category not found");
+  }
+
+  category.attributes = attributes;
+  await category.save();
+
+  res.json({
+    success: true,
+    message: "Category attributes updated successfully",
+    data: category.attributes,
   });
 });

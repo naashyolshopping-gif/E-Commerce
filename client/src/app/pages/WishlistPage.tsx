@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, ShoppingCart, Trash2, ArrowRight, Star } from "lucide-react";
+import { Heart, ShoppingCart, Trash2, ArrowRight, Star, Share2 } from "lucide-react";
 import Link from "next/link";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
+import { shareProduct } from "@/services/share";
 
 export function WishlistPage() {
   const { addItem } = useCart();
@@ -93,11 +94,21 @@ export function WishlistPage() {
                   <Button
                     size="icon"
                     variant="secondary"
+                    className="absolute top-3 left-3 z-10 glass-sm hover:bg-[var(--primary-color)] hover:text-white size-9 rounded-xl border-0"
+                    onClick={(e) => shareProduct(e, product)}
+                    title="Share product"
+                  >
+                    <Share2 className="size-4 text-foreground hover:text-white" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="secondary"
                     className="absolute top-3 right-3 z-10 glass-sm hover:bg-red-50 dark:hover:bg-red-900/20 size-9 rounded-xl"
                     onClick={(e) => {
                       e.preventDefault();
                       handleRemove(productId);
                     }}
+                    title="Remove from wishlist"
                   >
                     <Trash2 className="size-4 text-red-600" />
                   </Button>

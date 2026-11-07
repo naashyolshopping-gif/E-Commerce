@@ -2,10 +2,10 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  Eye, Pencil, Navigation, RotateCcw, Download, Search, X, Check, ChevronDown
+  Eye, Pencil, Navigation, RotateCcw, Download, Search, X, Check, ChevronDown, Calendar, Filter
 } from "lucide-react";
 import OrderDetail from "./OrderDetail";
-import { ordersAPI } from "../services/api";
+import { ordersAPI, returnsAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
 
 
@@ -60,6 +60,9 @@ const STYLES = `
   .bdg-processing { background: #f97316; color: #fff; }
   .bdg-cancelled { background: #6b7280; color: #fff; }
   .bdg-active { background: #f97316; color: #fff; }
+  .bdg-returned { background: #8b5cf6; color: #fff; }
+  .bdg-replaced { background: #0ea5e9; color: #fff; }
+  .bdg-refund { background: #ec4899; color: #fff; }
   .op-mob { display: none; }
   .op-mob-card { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 12px; border: 1px solid #e5e7eb; cursor: pointer; }
   .op-mob-card:hover { background: #fafafa; }
@@ -119,71 +122,43 @@ const STYLES = `
 
 /* helpers */
 function Badge({ status }) {
+  const s = (status || "").toLowerCase();
   const cls = {
-    paid: "bdg bdg-paid", pending: "bdg bdg-pending", failed: "bdg bdg-failed",
-    delivered: "bdg bdg-delivered", shipped: "bdg bdg-shipped",
-    processing: "bdg bdg-processing", cancelled: "bdg bdg-cancelled", active: "bdg bdg-active",
+    paid: "bdg bdg-paid",
+    pending: "bdg bdg-pending",
+    failed: "bdg bdg-failed",
+    delivered: "bdg bdg-delivered",
+    shipped: "bdg bdg-shipped",
+    processing: "bdg bdg-processing",
+    confirmed: "bdg bdg-processing",
+    cancelled: "bdg bdg-cancelled",
+    active: "bdg bdg-active",
+    returned: "bdg bdg-returned",
+    return_requested: "bdg bdg-returned",
+    replaced: "bdg bdg-replaced",
+    exchange: "bdg bdg-replaced",
+    refund: "bdg bdg-refund",
+    refunded: "bdg bdg-refund",
   };
-  return <span className={cls[status] || "bdg"}>{status}</span>;
+  return <span className={cls[s] || "bdg"}>{status}</span>;
 }
 function F({ label, children }) {
   return <div><label className="op-lbl">{label}</label>{children}</div>;
 }
 
-/* ─── MODAL 1 — Update Delivery ─── */
-function UpdateDeliveryModal({ order, onClose, onSave }) {
-  const [form, setForm] = useState({
-    status: order.tracking.status || "Pending",
-    trackingNo: order.tracking.trackingNo || "",
-    carrier: order.tracking.carrier || "",
-    estimatedDelivery: order.tracking.estimatedDelivery || "",
-  });
-  const s = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  return (
-    <div className="op-ov" onClick={onClose}>
-      <div className="op-modal" onClick={e => e.stopPropagation()}>
-        <div className="op-mhdr">
-          <div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: "#111" }}>Update Delivery Information</div>
-            <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 5 }}>Update the delivery status and tracking details for the order.</div>
-          </div>
-          <button className="op-cls" onClick={onClose}><X size={20} /></button>
-        </div>
-        <hr className="op-mdiv" />
-        <div className="op-mbody">
-          <F label="Delivery Status">
-            <select value={form.status} onChange={e => s("status", e.target.value)} className="op-sel">
-              {["Pending", "Processing", "Shipped", "Delivered", "Cancelled"].map(v => <option key={v}>{v}</option>)}
-            </select>
-          </F>
-          <F label="Tracking Number">
-            <input value={form.trackingNo} onChange={e => s("trackingNo", e.target.value)} placeholder="FDX1234567890" className="op-inp" />
-          </F>
-          <F label="Delivery Partner">
-            <input value={form.carrier} onChange={e => s("carrier", e.target.value)} placeholder="FedEx" className="op-inp" />
-          </F>
-          <F label="Estimated Delivery">
-            <input value={form.estimatedDelivery} onChange={e => s("estimatedDelivery", e.target.value)} placeholder="2026-02-20" className="op-inp" />
-          </F>
-        </div>
-        <div className="op-mfoot">
-          <button className="op-btn-cancel" onClick={onClose}>Cancel</button>
-          <button className="op-btn-ok" onClick={() => { onSave(form); onClose(); }}>Update</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ─── MODAL 2 — Assign to Delivery ─── */
+/* ─── MODAL 1 — Assign to Delivery ─── */
 function AssignDeliveryModal({ order, onClose, onSave }) {
+  const matchedStatus = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned", "Replaced", "Refunded"].find(
+    v => v.toLowerCase() === String(order.tracking?.status || order.delivery || "").toLowerCase()
+  ) || "Pending";
+
   const [form, setForm] = useState({
-    status: order.tracking.status || "Pending",
-    trackingNo: order.tracking.trackingNo || "",
-    carrier: order.tracking.carrier || "",
-    estimatedDelivery: order.tracking.estimatedDelivery || "",
-    location: order.tracking.location || "",
-    notes: order.tracking.notes || "",
+    status: matchedStatus,
+    trackingNo: order.tracking?.trackingNo || "",
+    carrier: order.tracking?.carrier || "",
+    estimatedDelivery: order.tracking?.estimatedDelivery || "",
+    location: order.tracking?.location || "",
+    notes: order.tracking?.notes || "",
   });
   const s = (k, v) => setForm(f => ({ ...f, [k]: v }));
   return (
@@ -192,7 +167,7 @@ function AssignDeliveryModal({ order, onClose, onSave }) {
         <div className="op-mhdr">
           <div>
             <div style={{ fontSize: 19, fontWeight: 800, color: "#111" }}>Assign Order to Delivery</div>
-            <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 5 }}>Assign the order to the delivery section with updated details.</div>
+            <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 5 }}>Assign the order to the delivery section with tracking details.</div>
           </div>
           <button className="op-cls" onClick={onClose}><X size={20} /></button>
         </div>
@@ -200,91 +175,244 @@ function AssignDeliveryModal({ order, onClose, onSave }) {
         <div className="op-mbody">
           <F label="Delivery Status">
             <select value={form.status} onChange={e => s("status", e.target.value)} className="op-sel">
-              {["Pending", "Processing", "Shipped", "Delivered", "Cancelled"].map(v => <option key={v}>{v}</option>)}
+              {["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned", "Replaced", "Refunded"].map(v => <option key={v} value={v}>{v}</option>)}
             </select>
           </F>
           <F label="Tracking Number">
             <input value={form.trackingNo} onChange={e => s("trackingNo", e.target.value)} placeholder="FDX1234567890" className="op-inp" />
           </F>
-          <F label="Delivery Partner">
-            <input value={form.carrier} onChange={e => s("carrier", e.target.value)} placeholder="FedEx" className="op-inp" />
+          <F label="Delivery Partner / Carrier">
+            <input value={form.carrier} onChange={e => s("carrier", e.target.value)} placeholder="FedEx / DHL / Aramex" className="op-inp" />
           </F>
-          <F label="Estimated Delivery">
-            <input value={form.estimatedDelivery} onChange={e => s("estimatedDelivery", e.target.value)} placeholder="2026-02-20" className="op-inp" />
+          <F label="Estimated Delivery Date (Calendar)">
+            <input type="date" value={form.estimatedDelivery} onChange={e => s("estimatedDelivery", e.target.value)} className="op-inp" />
           </F>
           <F label="Current Location">
-            <input value={form.location} onChange={e => s("location", e.target.value)} className="op-inp" />
+            <input value={form.location} onChange={e => s("location", e.target.value)} placeholder="Dubai Hub Warehouse" className="op-inp" />
           </F>
           <F label="Delivery Notes">
-            <textarea value={form.notes} onChange={e => s("notes", e.target.value)} rows={3} className="op-inp op-ta" />
+            <textarea value={form.notes} onChange={e => s("notes", e.target.value)} rows={3} className="op-inp op-ta" placeholder="Delivery instructions or notes..." />
           </F>
         </div>
         <div className="op-mfoot">
           <button className="op-btn-cancel" onClick={onClose}>Cancel</button>
-          <button className="op-btn-ok" onClick={() => { onSave(form); onClose(); }}>Assign</button>
+          <button className="op-btn-ok" onClick={() => { onSave(form); onClose(); }}>Assign Delivery</button>
         </div>
       </div>
     </div>
   );
 }
 
-/* ─── MODAL 3 — Return/Refund ─── */
-function RefundModal({ order, onClose }) {
-  const today = new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" });
+/* ─── MODAL 2 — Force Return / Refund & Exchange ─── */
+function ForceReturnRefundModal({ order, onClose, onSuccess }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const productsList = order.products || [];
+  const [selectedProductIndex, setSelectedProductIndex] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
-    reason: "", type: "Return",
-    amount: order.amount.toFixed(2), notes: "", requestDate: today, product: "",
+    reason: "",
+    type: "Return",
+    amount: (order.amount || 0).toFixed(2),
+    notes: "",
+    requestDate: today,
   });
+
   const s = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const productNames = order.products.map(p => typeof p === "string" ? p : p.name);
+
+  const handleSubmit = async () => {
+    if (!form.reason.trim()) {
+      toast.error("Please provide a reason for force return / refund");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const chosenProd = productsList[selectedProductIndex] || productsList[0];
+      const prodName = typeof chosenProd === "string" ? chosenProd : chosenProd?.name || "Product";
+      const prodImage = typeof chosenProd === "string" ? "" : chosenProd?.img || "";
+      const prodId = chosenProd?.productId || order._id;
+
+      await returnsAPI.create({
+        orderId: order._id,
+        items: [
+          {
+            productId: prodId,
+            quantity: chosenProd?.qty || 1,
+            reason: form.reason,
+            condition: "used",
+          },
+        ],
+        reason: form.reason,
+        type: form.type === "Exchange" ? "Force Exchange" : "Force Return / Refund",
+        isForce: true,
+        tag: "Force Return / Refund",
+        requestDate: form.requestDate,
+        amount: Number(form.amount) || order.amount,
+        adminNotes: form.notes || `Force action [${form.type}] initiated by administrator for ${prodName}`,
+        productName: prodName,
+        productImage: prodImage,
+      });
+
+      toast.success(`Order transferred to Returns & Refunds tagged as 'Force Return / Refund'`);
+      onSuccess?.();
+      onClose();
+    } catch (err) {
+      console.error("Force return error:", err);
+      toast.error(err.message || "Failed to process force return");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="op-ov" onClick={onClose}>
-      <div className="op-modal" onClick={e => e.stopPropagation()}>
+      <div className="op-modal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
         <div className="op-mhdr">
           <div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: "#111" }}>Initiate Return/Refund</div>
-            <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 5 }}>Create a return or refund request for the order.</div>
+            <div style={{ fontSize: 19, fontWeight: 800, color: "#111" }}>Force Return, Refund & Exchange</div>
+            <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 5 }}>
+              Transfers order to Return & Refund tagged as <b>"Force Return / Refund"</b>. Exchange is enabled via force return.
+            </div>
           </div>
           <button className="op-cls" onClick={onClose}><X size={20} /></button>
         </div>
         <hr className="op-mdiv" />
         <div className="op-mbody">
-          <F label="Reason for Return/Refund">
-            <input value={form.reason} onChange={e => s("reason", e.target.value)}
-              className={`op-inp ${form.reason ? "op-inp-hi" : ""}`} autoFocus />
-          </F>
-          <F label="Type">
+          {/* Product Visibility Section */}
+          <div style={{ marginBottom: 16 }}>
+            <label className="op-lbl">Select Product to Return</label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 180, overflowY: "auto", border: "1px solid #e5e7eb", borderRadius: 12, padding: 8, background: "#f9fafb" }}>
+              {productsList.length === 0 ? (
+                <div style={{ fontSize: 13, color: "#6b7280", padding: 8 }}>Order #{order.id} - Standard Product</div>
+              ) : (
+                productsList.map((p, idx) => {
+                  const pName = typeof p === "string" ? p : p.name;
+                  const pPrice = typeof p === "string" ? 0 : p.price;
+                  const pQty = typeof p === "string" ? 1 : p.qty;
+                  const isSelected = selectedProductIndex === idx;
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => setSelectedProductIndex(idx)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                        padding: "8px 12px",
+                        borderRadius: 8,
+                        cursor: "pointer",
+                        background: isSelected ? "#fff7ed" : "#fff",
+                        border: isSelected ? "1.5px solid #f97316" : "1px solid #e5e7eb",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        checked={isSelected}
+                        onChange={() => setSelectedProductIndex(idx)}
+                        style={{ accentColor: "#f97316" }}
+                      />
+                      <div style={{ width: 36, height: 36, borderRadius: 6, background: "#f3f4f6", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, overflow: "hidden", flexShrink: 0 }}>
+                        {p.img && p.img.startsWith("http") ? (
+                          <img src={p.img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          <span>📦</span>
+                        )}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: "#111", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pName}</div>
+                        <div style={{ fontSize: 11, color: "#6b7280" }}>Qty: {pQty} {pPrice > 0 ? `• AED ${pPrice.toFixed(2)} each` : ""}</div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <F label="Action Type *">
             <select value={form.type} onChange={e => s("type", e.target.value)} className="op-sel">
-              <option>Return</option><option>Refund</option><option>Exchange</option>
+              <option value="Return">Force Return</option>
+              <option value="Refund">Force Refund</option>
+              <option value="Exchange">Force Exchange (Exchange via Force Return)</option>
             </select>
           </F>
-          <F label="Refund Amount">
-            <input value={form.amount} onChange={e => s("amount", e.target.value)} type="number" className="op-inp" />
+
+          <F label="Reason for Force Action *">
+            <input
+              value={form.reason}
+              onChange={e => s("reason", e.target.value)}
+              placeholder="e.g. Defective item, customer request, exchange authorization"
+              className={`op-inp ${form.reason ? "op-inp-hi" : ""}`}
+              autoFocus
+            />
           </F>
-          <F label="Notes">
-            <textarea value={form.notes} onChange={e => s("notes", e.target.value)} rows={3} className="op-inp op-ta" />
+
+          <F label="Force Return / Refund Date (Calendar) *">
+            <input
+              type="date"
+              value={form.requestDate}
+              onChange={e => s("requestDate", e.target.value)}
+              className="op-inp"
+            />
           </F>
-          <F label="Request Date">
-            <input value={form.requestDate} onChange={e => s("requestDate", e.target.value)} className="op-inp" />
+
+          <F label="Refund Amount (AED)">
+            <input
+              value={form.amount}
+              onChange={e => s("amount", e.target.value)}
+              type="number"
+              step="0.01"
+              className="op-inp"
+            />
           </F>
-          <F label="Products to Return/Refund">
-            <select value={form.product} onChange={e => s("product", e.target.value)} className="op-sel">
-              <option value=""></option>
-              {productNames.map(p => <option key={p} value={p}>{p}</option>)}
-            </select>
+
+          <F label="Admin Notes & Exchange Instructions">
+            <textarea
+              value={form.notes}
+              onChange={e => s("notes", e.target.value)}
+              rows={2}
+              className="op-inp op-ta"
+              placeholder="Additional internal audit notes or exchange tracking details..."
+            />
           </F>
         </div>
         <div className="op-mfoot">
-          <button className="op-btn-cancel" onClick={onClose}>Cancel</button>
-          <button className="op-btn-ok" onClick={onClose}>Submit</button>
+          <button className="op-btn-cancel" onClick={onClose} disabled={submitting}>Cancel</button>
+          <button className="op-btn-ok" onClick={handleSubmit} disabled={submitting}>
+            {submitting ? "Processing..." : "Transfer to Return & Refund"}
+          </button>
         </div>
       </div>
     </div>
   );
 }
 
-/* ─── Custom Filter Dropdown ─── */
-const FILTER_OPTIONS = ["All Status", "Pending", "Processing", "Shipped", "Delivered"];
+/* ─── Filter Constants ─── */
+const FILTER_OPTIONS = [
+  "All Status",
+  "Pending",
+  "Processing",
+  "Shipped",
+  "Delivered",
+  "Cancelled",
+  "Returned",
+  "Replaced",
+  "Refund",
+];
+
+const DATE_OPTIONS = [
+  "All Dates",
+  "Today",
+  "Yesterday",
+  "Last 7 Days",
+  "Last 30 Days",
+  "This Month",
+  "Last Month",
+  "This Year",
+  "Custom Range",
+];
+
+/* ─── Status Filter Dropdown ─── */
 function FilterDropdown({ value, onChange }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -295,7 +423,15 @@ function FilterDropdown({ value, onChange }) {
   }, []);
   return (
     <div className="op-dd" ref={ref}>
-      <button className="op-dd-btn" onClick={() => setOpen(o => !o)}>
+      <button
+        className="op-dd-btn"
+        onClick={() => setOpen(o => !o)}
+        style={{
+          borderColor: value !== "All Status" ? "#f97316" : "#e5e7eb",
+          color: value !== "All Status" ? "#c2410c" : "#374151",
+          background: value !== "All Status" ? "#fff7ed" : "#fff",
+        }}
+      >
         <span>{value}</span><ChevronDown size={14} />
       </button>
       {open && (
@@ -313,6 +449,107 @@ function FilterDropdown({ value, onChange }) {
   );
 }
 
+/* ─── Date Filter Dropdown ─── */
+function DateFilterDropdown({ value, onChange, customStart, setCustomStart, customEnd, setCustomEnd }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
+
+  const displayLabel = value === "Custom Range" && (customStart || customEnd)
+    ? `${customStart || "Start"} - ${customEnd || "End"}`
+    : value;
+
+  return (
+    <div className="op-dd" ref={ref}>
+      <button
+        className="op-dd-btn"
+        onClick={() => setOpen(o => !o)}
+        style={{
+          borderColor: value !== "All Dates" ? "#f97316" : "#e5e7eb",
+          color: value !== "All Dates" ? "#c2410c" : "#374151",
+          background: value !== "All Dates" ? "#fff7ed" : "#fff",
+        }}
+      >
+        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Calendar size={14} color={value !== "All Dates" ? "#f97316" : "#9ca3af"} />
+          <span>{displayLabel}</span>
+        </span>
+        <ChevronDown size={14} />
+      </button>
+
+      {open && (
+        <div className="op-dd-menu" style={{ minWidth: 200, right: 0 }}>
+          {DATE_OPTIONS.map(opt => (
+            <div
+              key={opt}
+              className={`op-dd-item ${value === opt ? "selected" : ""}`}
+              onClick={() => {
+                onChange(opt);
+                if (opt !== "Custom Range") setOpen(false);
+              }}
+            >
+              <span>{opt}</span>
+              {value === opt && <span className="op-dd-check"><Check size={14} /></span>}
+            </div>
+          ))}
+
+          {value === "Custom Range" && (
+            <div
+              style={{
+                borderTop: "1px solid #f3f4f6",
+                marginTop: 6,
+                paddingTop: 8,
+                paddingLeft: 8,
+                paddingRight: 8,
+              }}
+              onClick={e => e.stopPropagation()}
+            >
+              <div style={{ marginBottom: 6 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#6b7280", marginBottom: 2 }}>From Date</label>
+                <input
+                  type="date"
+                  value={customStart}
+                  onChange={e => setCustomStart(e.target.value)}
+                  style={{ width: "100%", padding: "5px 8px", border: "1px solid #e5e7eb", borderRadius: 6, fontSize: 12, outline: "none" }}
+                />
+              </div>
+              <div style={{ marginBottom: 8 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#6b7280", marginBottom: 2 }}>To Date</label>
+                <input
+                  type="date"
+                  value={customEnd}
+                  onChange={e => setCustomEnd(e.target.value)}
+                  style={{ width: "100%", padding: "5px 8px", border: "1px solid #e5e7eb", borderRadius: 6, fontSize: 12, outline: "none" }}
+                />
+              </div>
+              <button
+                onClick={() => setOpen(false)}
+                style={{
+                  width: "100%",
+                  padding: "6px 12px",
+                  background: "#f97316",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Apply Range
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ═══════════════════════════════════════════
    MAIN
 ═══════════════════════════════════════════ */
@@ -320,6 +557,9 @@ export default function Orders() {
   const [orders, setOrders] = useState([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All Status");
+  const [dateFilter, setDateFilter] = useState("All Dates");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
   const [modal, setModal] = useState(null);
   const [detailOrder, setDetailOrder] = useState(null);
 
@@ -332,7 +572,7 @@ export default function Orders() {
     toast.success(`Exported ${filtered.length} order${filtered.length === 1 ? "" : "s"}`);
   };
 
-  useEffect(() => {
+  const fetchOrders = () => {
     ordersAPI.getAll()
       .then((res) => {
         const data = res.orders || res || [];
@@ -386,15 +626,21 @@ export default function Orders() {
               paymentMethod: o.paymentMethod || "card",
               paymentId: o.paymentId || "",
               delivery: o.orderStatus || "pending",
+              orderStatus: o.orderStatus || "pending",
+              returnStatus: o.returnStatus || o.returnId?.status || "none",
+              returnType: (o.returnId?.type || o.returnType || o.returnTag || "").toLowerCase(),
+              createdAt: o.createdAt,
+              rawDate: o.createdAt ? new Date(o.createdAt) : new Date(),
               date: new Date(o.createdAt || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
               email: o.user?.email || "",
               tax: o.taxAmount || 0,
               tracking: { status: o.orderStatus, trackingNo: o.trackingNumber || "", carrier: o.carrier || "", estimatedDelivery: o.estimatedDelivery || "" },
               products: (o.items || []).map((it) => ({
-                name: it.title || "Product Item",
+                name: it.title || it.productId?.title || "Product Item",
                 qty: it.quantity || 1,
                 price: it.price || 0,
-                img: "📦",
+                img: it.productId?.images?.[0] || it.image || "📦",
+                productId: it.productId?._id || it.productId,
                 attributes: it.attributes || [],
               })),
             };
@@ -403,6 +649,22 @@ export default function Orders() {
         }
       })
       .catch((err) => console.error("Orders fetch error:", err));
+  };
+
+  useEffect(() => {
+    fetchOrders();
+
+    const handleLiveOrderUpdate = () => {
+      fetchOrders();
+    };
+
+    window.addEventListener("admin_order_updated", handleLiveOrderUpdate);
+    const interval = setInterval(fetchOrders, 15000); // Live fallback polling
+
+    return () => {
+      window.removeEventListener("admin_order_updated", handleLiveOrderUpdate);
+      clearInterval(interval);
+    };
   }, []);
 
   const processingCount = orders.filter(o => o.delivery.toLowerCase() === "processing" || o.delivery.toLowerCase() === "shipped").length;
@@ -410,26 +672,123 @@ export default function Orders() {
   const pendingPaymentCount = orders.filter(o => o.payment.toLowerCase() === "pending").length;
 
   const filtered = orders.filter(o => {
-    const q = search.toLowerCase();
-    const mq = o.id.toLowerCase().includes(q) || o.customer.toLowerCase().includes(q) || o.vendor.toLowerCase().includes(q);
-    const ms = filter === "All Status" || o.payment === filter.toLowerCase() || o.delivery === filter.toLowerCase();
-    return mq && ms;
+    // 1. Search Query
+    const q = search.trim().toLowerCase();
+    const mq = !q || (
+      (o.id || "").toLowerCase().includes(q) ||
+      (o.customer || "").toLowerCase().includes(q) ||
+      (o.vendor || "").toLowerCase().includes(q) ||
+      (o.email || "").toLowerCase().includes(q)
+    );
+
+    // 2. Status Filter
+    let ms = true;
+    if (filter !== "All Status") {
+      const f = filter.toLowerCase();
+      const del = (o.delivery || "").toLowerCase();
+      const ord = (o.orderStatus || "").toLowerCase();
+      const pay = (o.payment || "").toLowerCase();
+      const ret = (o.returnStatus || "").toLowerCase();
+      const retType = (o.returnType || "").toLowerCase();
+
+      if (f === "cancelled") {
+        ms = del === "cancelled" || ord === "cancelled";
+      } else if (f === "delivered") {
+        ms = del === "delivered" || ord === "delivered";
+      } else if (f === "returned") {
+        ms = del === "returned" || ord === "returned" || del === "return_requested" || ord === "return_requested" || ret === "approved" || ret === "returned" || retType.includes("return");
+      } else if (f === "replaced") {
+        ms = del === "replaced" || ord === "replaced" || del === "exchange" || ord === "exchange" || retType.includes("exchange") || retType.includes("replace");
+      } else if (f === "refund" || f === "refunded") {
+        ms = del === "refund" || del === "refunded" || ord === "refund" || ord === "refunded" || pay === "refunded" || ret === "refunded" || retType.includes("refund");
+      } else if (f === "pending") {
+        ms = del === "pending" || ord === "pending" || pay === "pending";
+      } else if (f === "processing") {
+        ms = del === "processing" || ord === "processing" || del === "confirmed" || ord === "confirmed";
+      } else if (f === "shipped") {
+        ms = del === "shipped" || ord === "shipped";
+      } else {
+        ms = del === f || ord === f || pay === f;
+      }
+    }
+
+    // 3. Date Filter
+    let md = true;
+    if (dateFilter !== "All Dates") {
+      const orderDate = o.rawDate instanceof Date && !isNaN(o.rawDate) ? o.rawDate : new Date(o.createdAt || o.date);
+      if (!isNaN(orderDate.getTime())) {
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+        const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+        let start = null;
+        let end = null;
+
+        if (dateFilter === "Today") {
+          start = startOfToday;
+          end = endOfToday;
+        } else if (dateFilter === "Yesterday") {
+          start = new Date(startOfToday);
+          start.setDate(start.getDate() - 1);
+          end = new Date(endOfToday);
+          end.setDate(end.getDate() - 1);
+        } else if (dateFilter === "Last 7 Days") {
+          start = new Date(startOfToday);
+          start.setDate(start.getDate() - 6);
+          end = endOfToday;
+        } else if (dateFilter === "Last 30 Days") {
+          start = new Date(startOfToday);
+          start.setDate(start.getDate() - 29);
+          end = endOfToday;
+        } else if (dateFilter === "This Month") {
+          start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+          end = endOfToday;
+        } else if (dateFilter === "Last Month") {
+          start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+          end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+        } else if (dateFilter === "This Year") {
+          start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+          end = endOfToday;
+        } else if (dateFilter === "Custom Range") {
+          if (customStart) {
+            start = new Date(customStart + "T00:00:00");
+          }
+          if (customEnd) {
+            end = new Date(customEnd + "T23:59:59.999");
+          }
+        }
+
+        if (start && orderDate < start) md = false;
+        if (end && orderDate > end) md = false;
+      }
+    }
+
+    return mq && ms && md;
   });
 
   const updateTracking = async (orderId, data) => {
-    const targetOrder = orders.find(o => o.id === orderId);
+    const targetOrder = orders.find(o => o.id === orderId || o._id === orderId);
     if (!targetOrder) return;
     try {
-      if (targetOrder._id && data.status) {
-        await ordersAPI.updateStatus(targetOrder._id, data.status.toLowerCase());
+      const rawId = targetOrder._id || orderId;
+      if (rawId && data.status) {
+        await ordersAPI.updateStatus(rawId, {
+          orderStatus: data.status.toLowerCase(),
+          status: data.status.toLowerCase(),
+          carrier: data.carrier,
+          trackingNo: data.trackingNo,
+          trackingNumber: data.trackingNo,
+          estimatedDelivery: data.estimatedDelivery,
+        });
       }
       setOrders(prev => prev.map(o =>
-        o.id !== orderId ? o : { ...o, delivery: data.status.toLowerCase(), tracking: { ...o.tracking, ...data } }
+        (o.id !== orderId && o._id !== orderId) ? o : { ...o, delivery: data.status.toLowerCase(), tracking: { ...o.tracking, ...data } }
       ));
-      if (detailOrder?.id === orderId) {
+      if (detailOrder?.id === orderId || detailOrder?._id === orderId) {
         setDetailOrder(prev => ({ ...prev, delivery: data.status.toLowerCase(), tracking: { ...prev.tracking, ...data } }));
       }
       toast.success("Order status updated successfully");
+      fetchOrders();
     } catch (err) {
       toast.error("Failed to update status: " + err.message);
     }
@@ -448,9 +807,8 @@ export default function Orders() {
       <button className="op-act v" title="View Order" onClick={e => goToDetail(o, e)}>
         <Eye size={15} />
       </button>
-      <button className="op-act e" title="Update Delivery" onClick={e => openModal("edit", o, e)}><Pencil size={15} /></button>
       <button className="op-act a" title="Assign to Delivery" onClick={e => openModal("assign", o, e)}><Navigation size={15} /></button>
-      <button className="op-act r" title="Return/Refund" onClick={e => openModal("refund", o, e)}><RotateCcw size={15} /></button>
+      <button className="op-act r" title="Force Return / Refund & Exchange" onClick={e => openModal("refund", o, e)}><RotateCcw size={15} /></button>
     </>
   );
 
@@ -459,7 +817,8 @@ export default function Orders() {
     return (
       <OrderDetail
         order={detailOrder}
-        onBack={() => setDetailOrder(null)}
+        onBack={() => { setDetailOrder(null); fetchOrders(); }}
+        onUpdateOrder={updateTracking}
       />
     );
   }
@@ -503,14 +862,54 @@ export default function Orders() {
       {/* TABLE CARD */}
       <div className="op-card">
         <div className="op-card-top">
-          <h2 style={{ fontSize: 17, fontWeight: 700, color: "#111" }}>All Orders</h2>
-          <div className="op-filters">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h2 style={{ fontSize: 17, fontWeight: 700, color: "#111", margin: 0 }}>All Orders</h2>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "#6b7280", background: "#f3f4f6", padding: "2px 8px", borderRadius: 12 }}>
+              {filtered.length} {filtered.length === 1 ? "order" : "orders"}
+            </span>
+          </div>
+          <div className="op-filters" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <div className="op-srch-wrap">
               <span className="op-srch-icon"><Search size={15} /></span>
               <input value={search} onChange={e => setSearch(e.target.value)}
                 placeholder="Search orders..." className="op-srch" />
             </div>
+            <DateFilterDropdown
+              value={dateFilter}
+              onChange={setDateFilter}
+              customStart={customStart}
+              setCustomStart={setCustomStart}
+              customEnd={customEnd}
+              setCustomEnd={setCustomEnd}
+            />
             <FilterDropdown value={filter} onChange={setFilter} />
+            {(filter !== "All Status" || dateFilter !== "All Dates" || search || customStart || customEnd) && (
+              <button
+                onClick={() => {
+                  setFilter("All Status");
+                  setDateFilter("All Dates");
+                  setSearch("");
+                  setCustomStart("");
+                  setCustomEnd("");
+                }}
+                style={{
+                  background: "#f3f4f6",
+                  border: "none",
+                  borderRadius: 10,
+                  padding: "9px 12px",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: "#6b7280",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4
+                }}
+                title="Reset all filters"
+              >
+                <X size={14} /> Clear
+              </button>
+            )}
           </div>
         </div>
 
@@ -610,16 +1009,19 @@ export default function Orders() {
       </div>
 
       {/* MODALS */}
-      {modal?.type === "edit" && (
-        <UpdateDeliveryModal order={modal.order} onClose={() => setModal(null)}
-          onSave={data => updateTracking(modal.order.id, data)} />
-      )}
       {modal?.type === "assign" && (
-        <AssignDeliveryModal order={modal.order} onClose={() => setModal(null)}
-          onSave={data => updateTracking(modal.order.id, data)} />
+        <AssignDeliveryModal
+          order={modal.order}
+          onClose={() => setModal(null)}
+          onSave={data => updateTracking(modal.order.id, data)}
+        />
       )}
       {modal?.type === "refund" && (
-        <RefundModal order={modal.order} onClose={() => setModal(null)} />
+        <ForceReturnRefundModal
+          order={modal.order}
+          onClose={() => setModal(null)}
+          onSuccess={fetchOrders}
+        />
       )}
     </div>
   );

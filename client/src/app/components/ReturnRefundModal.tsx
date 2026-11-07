@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { returnsApi } from "../../services/api";
+import { returnsApi, uploadApi } from "../../services/api";
 
 interface ReturnRefundModalProps {
   isOpen: boolean;
@@ -53,6 +53,7 @@ export function ReturnRefundModal({
   const [additionalInfo, setAdditionalInfo] = useState("");
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const returnReasons = [
     "Product damaged or defective",
@@ -73,15 +74,42 @@ export function ReturnRefundModal({
     );
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files) {
-      const newImages = Array.from(files).map((file) =>
-        URL.createObjectURL(file)
-      );
-      setUploadedImages((prev) => [...prev, ...newImages]);
-      toast.success(`${files.length} image(s) uploaded`);
+    if (!files || files.length === 0) return;
+
+    setUploadingImage(true);
+    const newImgs: string[] = [];
+
+    for (const file of Array.from(files)) {
+      try {
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+
+        try {
+          const res = await uploadApi.uploadBase64({ image: base64, folder: "returns" });
+          if (res?.url) {
+            newImgs.push(res.url);
+          } else {
+            newImgs.push(base64);
+          }
+        } catch (_) {
+          newImgs.push(base64);
+        }
+      } catch (fErr) {
+        console.error("File reading error:", fErr);
+      }
     }
+
+    if (newImgs.length > 0) {
+      setUploadedImages((prev) => [...prev, ...newImgs]);
+      toast.success(`${newImgs.length} proof image(s) attached`);
+    }
+    setUploadingImage(false);
   };
 
   const handleRemoveImage = (index: number) => {
@@ -99,6 +127,10 @@ export function ReturnRefundModal({
     }
     if (!additionalInfo.trim()) {
       toast.error("Please provide additional details about the return");
+      return;
+    }
+    if (uploadedImages.length === 0) {
+      toast.error("Proof photo is required. Please upload at least one image showing the product/defect.");
       return;
     }
 
@@ -119,6 +151,8 @@ export function ReturnRefundModal({
       await returnsApi.create({
         orderId: orderIdentifier,
         items: itemsPayload,
+        images: uploadedImages,
+        productImage: uploadedImages[0],
       });
 
       toast.success("Return request submitted successfully!", {
@@ -296,8 +330,9 @@ export function ReturnRefundModal({
 
           {/* Image Upload */}
           <div>
-            <Label className="text-base font-semibold mb-3 block">
-              Upload Images (Optional)
+            <Label className="text-base font-semibold mb-3 flex items-center justify-between">
+              <span>Upload Proof Images (Mandatory) <span className="text-red-500">*</span></span>
+              {uploadingImage && <span className="text-xs text-orange-500 font-normal animate-pulse">Uploading image...</span>}
             </Label>
             <div className="space-y-3">
               <div className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-6 text-center hover:border-[var(--primary-color)] transition-colors cursor-pointer">
@@ -305,6 +340,7 @@ export function ReturnRefundModal({
                   type="file"
                   accept="image/*"
                   multiple
+                  disabled={uploadingImage}
                   onChange={handleImageUpload}
                   className="hidden"
                   id="imageUpload"
@@ -312,10 +348,10 @@ export function ReturnRefundModal({
                 <label htmlFor="imageUpload" className="cursor-pointer">
                   <Upload className="size-8 text-muted-foreground mx-auto mb-2" />
                   <p className="text-sm font-medium text-foreground">
-                    Click to upload images
+                    {uploadingImage ? "Processing image..." : "Click to upload product / defect images *"}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    PNG, JPG up to 10MB each (Max 5 images)
+                    PNG, JPG, WebP up to 10MB each (At least 1 photo required)
                   </p>
                 </label>
               </div>

@@ -17,10 +17,10 @@ router.use(authorize("admin", "superadmin"));
 
 router.get("/customers", getCustomers);
 router.get("/", getUsers);
-router.post("/", createUser);
+router.post("/", authorize("superadmin"), createUser);
 router.get("/:id", getUserById);
 router.put("/:id/block", toggleBlockUser);
-router.put("/:id/role", updateUserRole);
-router.delete("/:id", deleteUser);
+router.put("/:id/role", authorize("superadmin"), updateUserRole);
+router.delete("/:id", authorize("superadmin"), deleteUser);
 
 export default router;

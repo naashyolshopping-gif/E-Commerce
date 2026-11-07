@@ -4,7 +4,11 @@ import Warehouse from "../models/Warehouse.js";
 // @route   GET /api/warehouses
 export const getWarehouses = async (req, res) => {
   try {
-    let warehouses = await Warehouse.find().sort({ createdAt: -1 });
+    const filter = {};
+    if (req.query.status) {
+      filter.status = req.query.status.toLowerCase().trim();
+    }
+    let warehouses = await Warehouse.find(filter).sort({ createdAt: -1 });
 
     if (warehouses.length === 0) {
       const defaultWarehouses = [
@@ -87,26 +91,60 @@ export const createWarehouse = async (req, res) => {
   try {
     const { name, code, contactPerson, phone, email, address, city, state, pincode, capacity, status } = req.body;
 
-    if (!name || !code) {
-      return res.status(400).json({ success: false, message: "Name and warehouse code are required" });
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: "Warehouse name is required" });
     }
 
-    const existingCode = await Warehouse.findOne({ code: code.trim().toUpperCase() });
+    if (!code || !code.trim()) {
+      return res.status(400).json({ success: false, message: "Warehouse code is required" });
+    }
+
+    const cleanCode = code.trim().toUpperCase();
+    if (!/^[A-Z0-9\-_]{2,20}$/.test(cleanCode)) {
+      return res.status(400).json({ success: false, message: "Warehouse code must contain only letters, numbers, hyphens or underscores" });
+    }
+
+    const existingCode = await Warehouse.findOne({ code: cleanCode });
     if (existingCode) {
-      return res.status(400).json({ success: false, message: `Warehouse code ${code} is already in use` });
+      return res.status(400).json({ success: false, message: `Warehouse code ${cleanCode} is already in use` });
+    }
+
+    // Phone validation: numbers only (optional leading +), 7 to 15 digits
+    let cleanPhone = "";
+    if (phone && phone.trim()) {
+      cleanPhone = phone.trim().replace(/[\s\-\(\)]/g, "");
+      if (!/^\+?[0-9]{7,15}$/.test(cleanPhone)) {
+        return res.status(400).json({ success: false, message: "Contact phone must be digits only (7 to 15 digits, e.g. +971501234567)" });
+      }
+    }
+
+    // Email validation: must have valid email format with @ and domain
+    let cleanEmail = "";
+    if (email && email.trim()) {
+      cleanEmail = email.trim().toLowerCase();
+      const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+      if (!emailRegex.test(cleanEmail)) {
+        return res.status(400).json({ success: false, message: "Please provide a valid email address containing '@' and a domain (e.g. warehouse@nashyol.com)" });
+      }
+    }
+
+    // Capacity validation: positive number
+    const capNum = Number(capacity);
+    if (capacity !== undefined && (isNaN(capNum) || capNum <= 0)) {
+      return res.status(400).json({ success: false, message: "Storage capacity must be a positive number greater than 0" });
     }
 
     const warehouse = await Warehouse.create({
       name: name.trim(),
-      code: code.trim().toUpperCase(),
-      contactPerson: contactPerson || "",
-      phone: phone || "",
-      email: email || "",
-      address: address || "",
-      city: city || "",
-      state: state || "",
-      pincode: pincode || "",
-      capacity: Number(capacity) || 10000,
+      code: cleanCode,
+      contactPerson: contactPerson ? contactPerson.trim() : "",
+      phone: cleanPhone || (phone ? phone.trim() : ""),
+      email: cleanEmail,
+      address: address ? address.trim() : "",
+      city: city ? city.trim() : "",
+      state: state ? state.trim() : "",
+      pincode: pincode ? pincode.trim() : "",
+      capacity: capNum || 10000,
       status: status || "active",
     });
 
@@ -127,22 +165,63 @@ export const updateWarehouse = async (req, res) => {
     }
 
     if (req.body.code && req.body.code.trim().toUpperCase() !== warehouse.code) {
-      const existing = await Warehouse.findOne({ code: req.body.code.trim().toUpperCase(), _id: { $ne: warehouse._id } });
-      if (existing) {
-        return res.status(400).json({ success: false, message: `Warehouse code ${req.body.code} is already in use` });
+      const cleanCode = req.body.code.trim().toUpperCase();
+      if (!/^[A-Z0-9\-_]{2,20}$/.test(cleanCode)) {
+        return res.status(400).json({ success: false, message: "Warehouse code must contain only letters, numbers, hyphens or underscores" });
       }
-      warehouse.code = req.body.code.trim().toUpperCase();
+      const existing = await Warehouse.findOne({ code: cleanCode, _id: { $ne: warehouse._id } });
+      if (existing) {
+        return res.status(400).json({ success: false, message: `Warehouse code ${cleanCode} is already in use` });
+      }
+      warehouse.code = cleanCode;
     }
 
-    if (req.body.name !== undefined) warehouse.name = req.body.name;
-    if (req.body.contactPerson !== undefined) warehouse.contactPerson = req.body.contactPerson;
-    if (req.body.phone !== undefined) warehouse.phone = req.body.phone;
-    if (req.body.email !== undefined) warehouse.email = req.body.email;
-    if (req.body.address !== undefined) warehouse.address = req.body.address;
-    if (req.body.city !== undefined) warehouse.city = req.body.city;
-    if (req.body.state !== undefined) warehouse.state = req.body.state;
-    if (req.body.pincode !== undefined) warehouse.pincode = req.body.pincode;
-    if (req.body.capacity !== undefined) warehouse.capacity = Number(req.body.capacity);
+    if (req.body.name !== undefined) {
+      if (!req.body.name.trim()) {
+        return res.status(400).json({ success: false, message: "Warehouse name cannot be empty" });
+      }
+      warehouse.name = req.body.name.trim();
+    }
+
+    if (req.body.phone !== undefined) {
+      const p = req.body.phone.trim();
+      if (p) {
+        const cleanPhone = p.replace(/[\s\-\(\)]/g, "");
+        if (!/^\+?[0-9]{7,15}$/.test(cleanPhone)) {
+          return res.status(400).json({ success: false, message: "Contact phone must be digits only (7 to 15 digits)" });
+        }
+        warehouse.phone = cleanPhone;
+      } else {
+        warehouse.phone = "";
+      }
+    }
+
+    if (req.body.email !== undefined) {
+      const em = req.body.email.trim();
+      if (em) {
+        const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+        if (!emailRegex.test(em)) {
+          return res.status(400).json({ success: false, message: "Please provide a valid email address with '@' and a domain" });
+        }
+        warehouse.email = em.toLowerCase();
+      } else {
+        warehouse.email = "";
+      }
+    }
+
+    if (req.body.capacity !== undefined) {
+      const capNum = Number(req.body.capacity);
+      if (isNaN(capNum) || capNum <= 0) {
+        return res.status(400).json({ success: false, message: "Storage capacity must be a positive number greater than 0" });
+      }
+      warehouse.capacity = capNum;
+    }
+
+    if (req.body.contactPerson !== undefined) warehouse.contactPerson = req.body.contactPerson.trim();
+    if (req.body.address !== undefined) warehouse.address = req.body.address.trim();
+    if (req.body.city !== undefined) warehouse.city = req.body.city.trim();
+    if (req.body.state !== undefined) warehouse.state = req.body.state.trim();
+    if (req.body.pincode !== undefined) warehouse.pincode = req.body.pincode.trim();
     if (req.body.currentOccupancy !== undefined) warehouse.currentOccupancy = Number(req.body.currentOccupancy);
     if (req.body.status !== undefined) warehouse.status = req.body.status;
 

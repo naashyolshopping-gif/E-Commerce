@@ -50,6 +50,46 @@ const returnSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    type: {
+      type: String,
+      default: "Return",
+    },
+    isForce: {
+      type: Boolean,
+      default: false,
+    },
+    tag: {
+      type: String,
+      default: "",
+    },
+    requestDate: {
+      type: Date,
+      default: Date.now,
+    },
+    productName: {
+      type: String,
+      default: "",
+    },
+    productImage: {
+      type: String,
+      default: "",
+    },
+    images: {
+      type: [String],
+      default: [],
+    },
+    dispute: {
+      isDisputed: { type: Boolean, default: false },
+      reason: { type: String, default: "" },
+      details: { type: String, default: "" },
+      images: { type: [String], default: [] },
+      status: {
+        type: String,
+        enum: ["none", "pending", "resolved", "rejected"],
+        default: "none",
+      },
+      createdAt: { type: Date },
+    },
     adminNotes: {
       type: String,
       default: "",

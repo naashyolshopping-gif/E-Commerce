@@ -85,7 +85,10 @@ export default function ReturnsRefunds() {
           const capStatus = r.status ? r.status.charAt(0).toUpperCase() + r.status.slice(1) : "Pending";
           const firstItem = r.items?.[0];
           const productTitle = firstItem?.productId?.title || firstItem?.title || r.product || "Returned Item";
-          const productImage = firstItem?.productId?.images?.[0] || firstItem?.image || "/placeholder.jpg";
+          const proofImages = Array.isArray(r.images) && r.images.length > 0
+            ? r.images
+            : (r.productImage ? [r.productImage] : (firstItem?.productId?.images || []));
+          const productImage = proofImages[0] || r.productImage || firstItem?.productId?.images?.[0] || firstItem?.image || "/placeholder.jpg";
 
           return {
             id: `RET-${(r._id || "").slice(-5).toUpperCase()}`,
@@ -97,6 +100,8 @@ export default function ReturnsRefunds() {
             phone: r.userId?.phone || "",
             product: productTitle,
             image: productImage,
+            images: proofImages,
+            dispute: r.dispute || null,
             quantity: firstItem?.quantity || 1,
             date: new Date(r.createdAt || Date.now()).toLocaleDateString(),
             reason: r.reason || firstItem?.reason || "Item return / refund request",
@@ -104,6 +109,9 @@ export default function ReturnsRefunds() {
             refundAmount: r.refundAmount || 0,
             refundMethod: r.refundMethod || "Original Payment Method",
             status: capStatus,
+            tag: r.tag || (r.isForce ? "Force Return / Refund" : (r.type === "Exchange" ? "Exchange" : "")),
+            isForce: Boolean(r.isForce || r.tag?.includes("Force")),
+            type: r.type || (r.isForce ? "Force Return / Refund" : "Return"),
             deliveryStatus: r.deliveryStatus || "Pickup Pending",
             tracking: r.tracking || "",
             adminNotes: r.adminNotes || "",
@@ -121,6 +129,18 @@ export default function ReturnsRefunds() {
 
   useEffect(() => {
     fetchReturnRequests();
+
+    const handleLiveReturnUpdate = () => {
+      fetchReturnRequests();
+    };
+
+    window.addEventListener("admin_return_updated", handleLiveReturnUpdate);
+    const interval = setInterval(fetchReturnRequests, 20000);
+
+    return () => {
+      window.removeEventListener("admin_return_updated", handleLiveReturnUpdate);
+      clearInterval(interval);
+    };
   }, []);
 
   const stats = {
@@ -410,11 +430,67 @@ export default function ReturnsRefunds() {
             <div><div style={styles.detailLabel}>Delivery Status</div><DeliveryBadge status={ret.deliveryStatus} /></div>
             <div><div style={styles.detailLabel}>Tracking Number</div><div style={styles.detailValue}>{ret.tracking || "Not assigned"}</div></div>
           </div>
+
+          {/* Customer Uploaded Proof Images */}
+          {Array.isArray(ret.images) && ret.images.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 6 }}>
+                Customer Proof Images ({ret.images.length})
+              </div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {ret.images.map((imgUrl, idx) => (
+                  <a key={idx} href={imgUrl} target="_blank" rel="noreferrer" title="Click to enlarge">
+                    <img
+                      src={imgUrl}
+                      alt={`Proof ${idx + 1}`}
+                      style={{ width: 85, height: 85, borderRadius: 10, objectFit: "cover", border: "1.5px solid #E5E7EB", background: "#f9fafb", cursor: "zoom-in" }}
+                      onError={e => { e.target.style.display = "none"; }}
+                    />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Customer Dispute / Appeal details */}
+          {ret.dispute?.isDisputed && (
+            <div style={{ background: "#FEF3C7", border: "1px solid #FDE68A", borderRadius: 12, padding: "14px 16px", marginBottom: 16 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: "#92400E", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+                <span>⚠️ Customer Return Dispute / Appeal</span>
+                <span style={{ fontSize: 11, background: "#D97706", color: "#fff", padding: "2px 8px", borderRadius: 999, textTransform: "capitalize" }}>
+                  {ret.dispute.status || "Pending Review"}
+                </span>
+              </div>
+              <div style={{ fontSize: 13, color: "#78350F", marginBottom: 4 }}>
+                <b>Dispute Reason:</b> {ret.dispute.reason}
+              </div>
+              {ret.dispute.details && (
+                <div style={{ fontSize: 13, color: "#78350F", marginBottom: 8 }}>
+                  <b>Details:</b> {ret.dispute.details}
+                </div>
+              )}
+              {Array.isArray(ret.dispute.images) && ret.dispute.images.length > 0 && (
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "#92400E", marginBottom: 6 }}>Dispute Proof Photos:</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {ret.dispute.images.map((dimg, di) => (
+                      <a key={di} href={dimg} target="_blank" rel="noreferrer">
+                        <img src={dimg} alt="" style={{ width: 75, height: 75, borderRadius: 8, objectFit: "cover", border: "1.5px solid #F59E0B" }} />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {ret.adminNotes && (
             <>
               <div style={styles.divider} />
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 6 }}>Admin Notes</div>
-              <div style={{ fontSize: 13, color: "#4B5563" }}>{ret.adminNotes}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 6 }}>Admin Rejection / Note Reason</div>
+              <div style={{ fontSize: 13, color: "#DC2626", background: "#FEF2F2", padding: "8px 12px", borderRadius: 8, border: "1px solid #FECACA" }}>
+                {ret.adminNotes}
+              </div>
             </>
           )}
         </div>
@@ -450,6 +526,15 @@ export default function ReturnsRefunds() {
     </div>
   );
 
+  const DEFAULT_REJECTION_REASONS = [
+    "Return policy period expired (beyond 14 days)",
+    "Product used, tags removed, or missing original box",
+    "Physical damage not covered by return policy",
+    "Missing accessories or promotional items",
+    "Serial number / SKU mismatch with purchase record",
+    "Insufficient or invalid proof photos",
+  ];
+
   const renderRejectModal = (ret) => (
     <div style={styles.overlay} onClick={closeModal}>
       <div style={styles.modalBox} onClick={(e) => e.stopPropagation()}>
@@ -462,8 +547,39 @@ export default function ReturnsRefunds() {
         </div>
         <div style={styles.modalBody}>
           <div style={styles.idBox}><div style={styles.idLabel}>Return ID</div><div style={styles.idValue}>{ret.id}</div></div>
-          <label style={styles.label}>Rejection Reason *</label>
-          <textarea style={{ ...styles.textarea, border: "1.5px solid #FECACA" }} placeholder="Explain why this return is being rejected..." value={rejectReason} onChange={e => setRejectReason(e.target.value)} />
+
+          <label style={styles.label}>Select Default Reason or Custom Reason *</label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+            {DEFAULT_REJECTION_REASONS.map((r, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setRejectReason(r)}
+                style={{
+                  textAlign: "left",
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  border: rejectReason === r ? "1.5px solid #DC2626" : "1px solid #E5E7EB",
+                  background: rejectReason === r ? "#FEF2F2" : "#fff",
+                  color: rejectReason === r ? "#DC2626" : "#374151",
+                  fontWeight: rejectReason === r ? 600 : 400,
+                  transition: "all 0.15s ease",
+                }}
+              >
+                {rejectReason === r ? "✓ " : ""}{r}
+              </button>
+            ))}
+          </div>
+
+          <label style={styles.label}>Custom Rejection / Dispute Reason</label>
+          <textarea
+            style={{ ...styles.textarea, border: "1.5px solid #FECACA" }}
+            placeholder="Type custom rejection explanation here..."
+            value={rejectReason}
+            onChange={e => setRejectReason(e.target.value)}
+          />
         </div>
         <div style={styles.modalFooter}>
           <button style={styles.btnCancel} onClick={closeModal} disabled={actionLoading}>Cancel</button>
@@ -646,6 +762,11 @@ export default function ReturnsRefunds() {
                   <div style={styles.productName}>
                     {ret.product}
                     <StatusBadge status={ret.status} />
+                    {ret.tag && (
+                      <span style={{ fontSize: 11, background: "#fee2e2", color: "#b91c1c", padding: "2px 8px", borderRadius: 4, fontWeight: 700, marginLeft: 6, display: "inline-flex", alignItems: "center" }}>
+                        {ret.tag}
+                      </span>
+                    )}
                   </div>
                   <div style={styles.meta}>
                     <span style={styles.metaItem}><OrderIcon /> {ret.orderId}</span>

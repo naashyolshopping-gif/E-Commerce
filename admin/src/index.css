@@ -25,3 +25,18 @@
 		background: #6b7280;
 	}
 }
+
+/* Toast Close Button & Visibility */
+[data-sonner-toaster] [data-close-button] {
+  opacity: 1 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  border-radius: 9999px !important;
+  transition: all 0.2s ease !important;
+}
+
+[data-sonner-toaster] [data-close-button]:hover {
+  transform: scale(1.15) !important;
+}

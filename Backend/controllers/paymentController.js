@@ -203,7 +203,8 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
     const product = await Product.findById(line.product._id);
     if (!product || !product.isActive) continue;
 
-    const variant = product.variants.find((v) => v.sku === line.sku);
+    const variant = (line.variantId && product.variants.id(line.variantId)) ||
+      product.variants.find((v) => v.sku === line.sku);
     if (!variant || !variant.isActive) continue;
 
     const qty = Math.min(line.quantity, variant.currentStock);
@@ -218,8 +219,9 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
   }
 
   let discountAmount = 0;
-  if (couponCode && couponCode.trim()) {
-    const coupon = await Coupon.findOne({ code: couponCode.trim().toUpperCase(), isActive: true });
+  const cleanCouponCode = couponCode && typeof couponCode === "string" && couponCode.trim() ? couponCode.trim().toUpperCase() : null;
+  if (cleanCouponCode) {
+    const coupon = await Coupon.findOne({ code: cleanCouponCode, isActive: true });
     if (coupon && (!coupon.expiryDate || new Date(coupon.expiryDate) >= new Date()) && (coupon.usageLimit == null || coupon.usedCount < coupon.usageLimit)) {
       if (coupon.discountType === "percentage") {
         discountAmount = (itemsSubtotal * (coupon.discountValue || 0)) / 100;

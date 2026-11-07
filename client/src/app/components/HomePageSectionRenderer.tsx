@@ -2,9 +2,12 @@
 
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Star,
   Heart,
+  Share2,
+  Zap,
   ArrowRight,
   Truck,
   RotateCcw,
@@ -23,6 +26,7 @@ import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
 import { useCart } from "../contexts/CartContext";
+import { shareProduct } from "@/services/share";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
 
@@ -575,7 +579,8 @@ function CategoryProductsSection({ section }: { section: any }) {
   const dynamicProducts = Array.isArray(section.dynamicProducts) ? section.dynamicProducts : [];
   const subCategories = Array.isArray(section.subCategories) ? section.subCategories : [];
   const categoryName = section.categoryName || (section.title || "").replace(/\s*Products$/i, "").trim();
-  const { addItem } = useCart();
+  const router = useRouter();
+  const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
 
   if (dynamicProducts.length === 0) return null;
@@ -655,35 +660,47 @@ function CategoryProductsSection({ section }: { section: any }) {
                     Out of Stock
                   </Badge>
                 )}
-                <Button
-                  size="icon"
-                  variant="secondary"
-                  className={`absolute top-2 left-2 z-10 opacity-100 transition-all size-7 shadow-sm ${isInWishlist(product.id)
-                      ? "bg-red-500 text-white hover:bg-red-600 border-0"
-                      : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
-                    }`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toggleWishlist({
-                      id: product.id,
-                      name: product.name,
-                      price: product.price,
-                      originalPrice: product.originalPrice,
-                      image: product.image,
-                      category: product.category,
-                      rating: product.rating || 4.8,
-                      reviews: product.reviews || 0,
-                    });
-                  }}
-                >
-                  <Heart
-                    className={`size-3.5 transition-all ${isInWishlist(product.id)
-                        ? "fill-white text-white"
-                        : "text-muted-foreground hover:text-red-500"
+                <div className="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    className={`opacity-100 transition-all size-7 shadow-sm ${isInWishlist(product.id)
+                        ? "bg-red-500 text-white hover:bg-red-600 border-0"
+                        : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
                       }`}
-                  />
-                </Button>
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleWishlist({
+                        id: product.id,
+                        name: product.name,
+                        price: product.price,
+                        originalPrice: product.originalPrice,
+                        image: product.image,
+                        category: product.category,
+                        rating: product.rating || 4.8,
+                        reviews: product.reviews || 0,
+                      });
+                    }}
+                    title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+                  >
+                    <Heart
+                      className={`size-3.5 transition-all ${isInWishlist(product.id)
+                          ? "fill-white text-white"
+                          : "text-muted-foreground hover:text-red-500"
+                        }`}
+                    />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    className="opacity-100 transition-all size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
+                    onClick={(e) => shareProduct(e, product)}
+                    title="Share product"
+                  >
+                    <Share2 className="size-3.5 text-muted-foreground hover:text-white" />
+                  </Button>
+                </div>
                 <ImageWithFallback
                   src={product.image}
                   alt={product.name}
@@ -725,30 +742,65 @@ function CategoryProductsSection({ section }: { section: any }) {
                     </span>
                   )}
                 </div>
-                <Button
-                  className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-7 sm:h-8 text-xs sm:text-sm font-semibold transition-all duration-200 border-0"
-                  disabled={product.inStock === false}
-                  onClick={async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (product.inStock !== false) {
-                      try {
-                        await addItem(product.id, product.sku || product.id, 1, {
-                          id: product.id,
-                          sku: product.sku || product.id,
-                          name: product.name,
-                          price: product.price,
-                          image: product.image,
-                        });
-                        toast.success(`${product.name} added to cart!`);
-                      } catch (error) {
-                        toast.error(error instanceof Error ? error.message : "Failed to add to cart");
+                <div className="grid grid-cols-2 gap-1.5 mt-2">
+                  <Button
+                    className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-7 sm:h-8 text-[11px] sm:text-xs font-semibold transition-all duration-200 border-0 px-1 truncate"
+                    disabled={product.inStock === false}
+                    onClick={async (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (product.inStock !== false) {
+                        try {
+                          await addItem(product.id, product.sku || product.id, 1, {
+                            id: product.id,
+                            sku: product.sku || product.id,
+                            name: product.name,
+                            price: product.price,
+                            image: product.image,
+                          });
+                          toast.success(`${product.name} added to cart!`, { id: `cart-${product.id}` });
+                        } catch (error) {
+                          toast.error(error instanceof Error ? error.message : "Failed to add to cart");
+                        }
                       }
-                    }
-                  }}
-                >
-                  {product.inStock === false ? "Out of Stock" : "Add to Cart"}
-                </Button>
+                    }}
+                  >
+                    {product.inStock === false ? "Out of Stock" : "Add to Cart"}
+                  </Button>
+                  <Button
+                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 sm:h-8 text-[11px] sm:text-xs font-bold border-0 px-1 shadow-sm truncate"
+                    disabled={product.inStock === false}
+                    onClick={async (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (product.inStock !== false) {
+                        try {
+                          closeDrawer();
+                          await addItem(
+                            product.id,
+                            product.sku || product.id,
+                            1,
+                            {
+                              id: product.id,
+                              sku: product.sku || product.id,
+                              name: product.name,
+                              price: product.price,
+                              image: product.image,
+                            },
+                            false
+                          );
+                          closeDrawer();
+                          router.push("/checkout");
+                        } catch (error) {
+                          toast.error(error instanceof Error ? error.message : "Failed to proceed to checkout");
+                        }
+                      }
+                    }}
+                  >
+                    <Zap className="size-3 mr-0.5 inline shrink-0 fill-white" />
+                    Buy Now
+                  </Button>
+                </div>
               </div>
             </div>
           ))}
@@ -760,7 +812,8 @@ function CategoryProductsSection({ section }: { section: any }) {
 
 // ── 10. FEATURED PRODUCTS SECTION ──
 function FeaturedProductsSection({ section, featuredProducts = [] }: { section: any; featuredProducts: any[] }) {
-  const { addItem } = useCart();
+  const router = useRouter();
+  const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
 
   if (!featuredProducts || featuredProducts.length === 0) return null;
@@ -803,34 +856,47 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                     {product.badge}
                   </Badge>
                 )}
-                <Button
-                  size="icon"
-                  variant="secondary"
-                  className={`absolute top-2 left-2 z-10 opacity-100 transition-all size-7 shadow-sm ${isInWishlist(product.id)
-                      ? "bg-red-500 text-white hover:bg-red-600 border-0"
-                      : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
-                    }`}
-                  onClick={async (e) => {
-                    e.preventDefault();
-                    toggleWishlist({
-                      id: product.id,
-                      name: product.name,
-                      price: product.price,
-                      originalPrice: product.originalPrice,
-                      image: product.image,
-                      category: product.category,
-                      rating: product.rating,
-                      reviews: product.reviews,
-                    });
-                  }}
-                >
-                  <Heart
-                    className={`size-3.5 transition-all ${isInWishlist(product.id)
-                        ? "fill-white text-white"
-                        : "text-muted-foreground hover:text-red-500"
+                <div className="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    className={`opacity-100 transition-all size-7 shadow-sm ${isInWishlist(product.id)
+                        ? "bg-red-500 text-white hover:bg-red-600 border-0"
+                        : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
                       }`}
-                  />
-                </Button>
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleWishlist({
+                        id: product.id,
+                        name: product.name,
+                        price: product.price,
+                        originalPrice: product.originalPrice,
+                        image: product.image,
+                        category: product.category,
+                        rating: product.rating,
+                        reviews: product.reviews,
+                      });
+                    }}
+                    title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+                  >
+                    <Heart
+                      className={`size-3.5 transition-all ${isInWishlist(product.id)
+                          ? "fill-white text-white"
+                          : "text-muted-foreground hover:text-red-500"
+                        }`}
+                    />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    className="opacity-100 transition-all size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
+                    onClick={(e) => shareProduct(e, product)}
+                    title="Share product"
+                  >
+                    <Share2 className="size-3.5 text-muted-foreground hover:text-white" />
+                  </Button>
+                </div>
                 <ImageWithFallback
                   src={product.image}
                   alt={product.name}
@@ -872,28 +938,65 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                     </span>
                   )}
                 </div>
-                <Button
-                  className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-7 sm:h-8 text-xs sm:text-sm font-semibold transition-all duration-200 border-0"
-                  disabled={product.inStock === false}
-                  onClick={async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    try {
-                      await addItem(product.id, (product as any).sku || product.id, 1, {
-                        id: product.id,
-                        sku: (product as any).sku || product.id,
-                        name: product.name,
-                        price: product.price,
-                        image: product.image,
-                      });
-                      toast.success(`${product.name} added to cart!`);
-                    } catch (error) {
-                      toast.error(error instanceof Error ? error.message : "Failed to add to cart");
-                    }
-                  }}
-                >
-                  {product.inStock === false ? "Out of Stock" : "Add to Cart"}
-                </Button>
+                <div className="grid grid-cols-2 gap-1.5 mt-2">
+                  <Button
+                    className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-7 sm:h-8 text-[11px] sm:text-xs font-semibold transition-all duration-200 border-0 px-1 truncate"
+                    disabled={product.inStock === false}
+                    onClick={async (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (product.inStock !== false) {
+                        try {
+                          await addItem(product.id, (product as any).sku || product.id, 1, {
+                            id: product.id,
+                            sku: (product as any).sku || product.id,
+                            name: product.name,
+                            price: product.price,
+                            image: product.image,
+                          });
+                          toast.success(`${product.name} added to cart!`, { id: `cart-${product.id}` });
+                        } catch (error) {
+                          toast.error(error instanceof Error ? error.message : "Failed to add to cart");
+                        }
+                      }
+                    }}
+                  >
+                    {product.inStock === false ? "Out of Stock" : "Add to Cart"}
+                  </Button>
+                  <Button
+                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 sm:h-8 text-[11px] sm:text-xs font-bold border-0 px-1 shadow-sm truncate"
+                    disabled={product.inStock === false}
+                    onClick={async (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (product.inStock !== false) {
+                        try {
+                          closeDrawer();
+                          await addItem(
+                            product.id,
+                            (product as any).sku || product.id,
+                            1,
+                            {
+                              id: product.id,
+                              sku: (product as any).sku || product.id,
+                              name: product.name,
+                              price: product.price,
+                              image: product.image,
+                            },
+                            false
+                          );
+                          closeDrawer();
+                          router.push("/checkout");
+                        } catch (error) {
+                          toast.error(error instanceof Error ? error.message : "Failed to proceed to checkout");
+                        }
+                      }
+                    }}
+                  >
+                    <Zap className="size-3 mr-0.5 inline shrink-0 fill-white" />
+                    Buy Now
+                  </Button>
+                </div>
               </div>
             </div>
           ))}

@@ -16,10 +16,38 @@ import { useWishlist } from "../contexts/WishlistContext";
 import { useAuth } from "../contexts/AuthContext";
 import { productsApi, reviewsApi, referralsApi } from "@/services/api";
 
+const COLOR_HEX_MAP: Record<string, string> = {
+  black: "#111827",
+  "space black": "#1f242d",
+  white: "#f9fafb",
+  blue: "#2563eb",
+  "midnight blue": "#1e3a8a",
+  navy: "#0f172a",
+  "navy blue": "#0f172a",
+  red: "#dc2626",
+  green: "#16a34a",
+  "emerald green": "#059669",
+  olive: "#556b2f",
+  "olive green": "#556b2f",
+  grey: "#6b7280",
+  gray: "#6b7280",
+  silver: "#cbd5e1",
+  gold: "#eab308",
+  "rose gold": "#f43f5e",
+  yellow: "#eab308",
+  orange: "#ea580c",
+  purple: "#9333ea",
+  brown: "#78350f",
+  walnut: "#5c3d2e",
+  oak: "#b58d59",
+  beige: "#f5f5dc",
+};
+
 export function ProductDetailPage() {
   const { id } = useParams();
   const navigate = useRouter();
-  const { addItem } = useCart();
+  const router = navigate;
+  const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
   const [product, setProduct] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -112,44 +140,119 @@ export function ProductDetailPage() {
 
   // Find selected variant based on selected attributes
   const selectedVariant = useMemo(() => {
-    if (!product || !product.variants) return null;
-    return product.variants.find((v: any) => 
+    if (!product || !product.variants || product.variants.length === 0) return null;
+    const activeVariants = product.variants.filter((v: any) => v.isActive !== false);
+    const match = activeVariants.find((v: any) => 
       !v.attributes || v.attributes.length === 0 || v.attributes.every((a: any) => selectedAttributes[a.name] === a.value)
     );
+    return match || activeVariants[0] || product.variants[0];
   }, [product, selectedAttributes]);
 
-  // Get unique values for each attribute
+  // Dynamic attributes list
   const attributesMap = useMemo(() => {
-    if (!product || !product.variants) return {};
-    const map: Record<string, Set<string>> = {};
-    product.variants.forEach((v: any) => {
-      if (v.attributes) {
-        v.attributes.forEach((a: any) => {
-          if (!map[a.name]) map[a.name] = new Set();
-          map[a.name].add(a.value);
-        });
-      }
-    });
+    if (!product) return {};
+    const map: Record<string, string[]> = {};
+
+    // 1. If product has configured attributes
+    if (Array.isArray(product.attributes) && product.attributes.length > 0) {
+      product.attributes.forEach((a: any) => {
+        if (a?.name && Array.isArray(a?.values) && a.values.length > 0) {
+          map[a.name] = a.values;
+        }
+      });
+      if (Object.keys(map).length > 0) return map;
+    }
+
+    // 2. Infer from variants
+    if (Array.isArray(product.variants)) {
+      product.variants.forEach((v: any) => {
+        if (v.attributes) {
+          v.attributes.forEach((a: any) => {
+            if (!map[a.name]) map[a.name] = [];
+            if (!map[a.name].includes(a.value)) {
+              map[a.name].push(a.value);
+            }
+          });
+        }
+      });
+    }
     return map;
   }, [product]);
 
-  const handleAttributeSelect = (name: string, value: string) => {
-    setSelectedAttributes(prev => ({ ...prev, [name]: value }));
-    setQuantity(1); // Reset quantity when changing variant
+  // Check option compatibility and stock status
+  const getOptionStatus = (attrName: string, value: string) => {
+    if (!product || !product.variants || product.variants.length === 0) {
+      return { exists: true, inStock: true, count: 0 };
+    }
+
+    const otherKeys = Object.keys(selectedAttributes).filter((k) => k !== attrName);
+
+    // Strict match with all other currently selected attributes
+    const matchingVariants = product.variants.filter((v: any) => {
+      if (!v.attributes || v.attributes.length === 0) return true;
+      const hasThisVal = v.attributes.some(
+        (a: any) => a.name.toLowerCase() === attrName.toLowerCase() && a.value.toLowerCase() === value.toLowerCase()
+      );
+      if (!hasThisVal) return false;
+
+      return otherKeys.every((ok) =>
+        v.attributes.some(
+          (a: any) => a.name.toLowerCase() === ok.toLowerCase() && a.value.toLowerCase() === (selectedAttributes[ok] || "").toLowerCase()
+        )
+      );
+    });
+
+    if (matchingVariants.length > 0) {
+      const activeMatching = matchingVariants.filter((v: any) => v.isActive !== false);
+      if (activeMatching.length === 0) {
+        return { exists: false, inStock: false, count: 0 };
+      }
+      const availableStock = activeMatching.reduce((sum: number, v: any) => sum + (Number(v.currentStock) || 0), 0);
+      return { exists: true, inStock: availableStock > 0, count: availableStock };
+    }
+
+    // Check if any active variant in the whole product has this value
+    const anyVariantHasIt = product.variants.some((v: any) =>
+      v.isActive !== false &&
+      v.attributes?.some(
+        (a: any) => a.name.toLowerCase() === attrName.toLowerCase() && a.value.toLowerCase() === value.toLowerCase()
+      )
+    );
+
+    return { exists: anyVariantHasIt, inStock: false, count: 0 };
   };
 
-  const isOptionOutOfStock = (attrName: string, value: string) => {
-    if (!product || !product.variants) return false;
-    
-    // Find all variants that have this attribute value
-    const matchingVariants = product.variants.filter((v: any) => 
-      v.attributes?.some((a: any) => a.name === attrName && a.value === value)
+  const handleAttributeSelect = (name: string, value: string) => {
+    const candidate = { ...selectedAttributes, [name]: value };
+
+    // Check if an exact active variant matches candidate
+    const exactMatch = product.variants?.find((v: any) =>
+      v.isActive !== false &&
+      v.attributes &&
+      v.attributes.every((a: any) => candidate[a.name] === a.value)
     );
-    
-    if (matchingVariants.length === 0) return false;
-    
-    // If ALL matching variants have 0 stock, it is out of stock
-    return matchingVariants.every((v: any) => v.currentStock <= 0);
+
+    if (exactMatch) {
+      setSelectedAttributes(candidate);
+    } else {
+      // Find best compatible variant that has this selected value
+      const compatibleVariant = product.variants?.find((v: any) =>
+        v.isActive !== false &&
+        v.attributes?.some(
+          (a: any) => a.name.toLowerCase() === name.toLowerCase() && a.value.toLowerCase() === value.toLowerCase()
+        )
+      );
+      if (compatibleVariant?.attributes) {
+        const nextAttrs: Record<string, string> = {};
+        compatibleVariant.attributes.forEach((a: any) => {
+          nextAttrs[a.name] = a.value;
+        });
+        setSelectedAttributes(nextAttrs);
+      } else {
+        setSelectedAttributes(candidate);
+      }
+    }
+    setQuantity(1);
   };
 
   // Average rating calculated from real reviews
@@ -245,6 +348,7 @@ export function ProductDetailPage() {
         image: selectedVariant.image || product.images[0],
         variant: {
           ...selectedVariant,
+          _id: selectedVariant._id,
           attributes: Object.entries(selectedAttributes).map(([name, value]) => ({ name, value }))
         },
       });
@@ -254,12 +358,81 @@ export function ProductDetailPage() {
     }
   };
 
+  const [buyingNow, setBuyingNow] = useState(false);
+
+  const handleBuyNow = async () => {
+    if (!selectedVariant) {
+      toast.error("Please select all product options");
+      return;
+    }
+    if (selectedVariant.currentStock < quantity) {
+      toast.error("Insufficient stock for selected options");
+      return;
+    }
+    closeDrawer();
+    setBuyingNow(true);
+    try {
+      await addItem(
+        product._id,
+        selectedVariant.sku,
+        quantity,
+        {
+          id: product._id,
+          sku: selectedVariant.sku,
+          name: product.title,
+          price: selectedVariant.sellingPrice,
+          image: selectedVariant.image || product.images[0],
+          variant: {
+            ...selectedVariant,
+            _id: selectedVariant._id,
+            attributes: Object.entries(selectedAttributes).map(([name, value]) => ({ name, value })),
+          },
+        },
+        false // Do not open side cart
+      );
+      closeDrawer();
+      router.push("/checkout");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to proceed to checkout");
+    } finally {
+      setBuyingNow(false);
+    }
+  };
+
+  const handleShareProduct = async () => {
+    const url = typeof window !== "undefined" ? window.location.href : "";
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: product.title,
+          text: `Check out ${product.title} on Nashyol!`,
+          url,
+        });
+        toast.success("Product shared!");
+        return;
+      } catch (err: any) {
+        if (err.name === "AbortError") return;
+      }
+    }
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Product link copied to clipboard!");
+      } catch (_) {
+        toast.error("Failed to copy link");
+      }
+    }
+  };
+
   if (loading) return <div className="p-12 text-center">Loading product...</div>;
   if (!product) return <div className="p-12 text-center">Product not found</div>;
 
-  const currentPrice = selectedVariant?.sellingPrice || product.offerPrice || product.price;
-  const inStock = selectedVariant ? selectedVariant.currentStock > 0 : product.isActive;
-  const stockCount = selectedVariant ? selectedVariant.currentStock : 0;
+  const currentPrice = selectedVariant?.sellingPrice != null ? Number(selectedVariant.sellingPrice) : (product.offerPrice || product.price);
+  const compareAtPrice = selectedVariant?.compareAtPrice != null && Number(selectedVariant.compareAtPrice) > currentPrice
+    ? Number(selectedVariant.compareAtPrice)
+    : (product.offerPrice && product.price > product.offerPrice ? Number(product.price) : null);
+  const inStock = selectedVariant ? (selectedVariant.isActive !== false && Number(selectedVariant.currentStock) > 0) : product.isActive;
+  const stockCount = selectedVariant ? Number(selectedVariant.currentStock || 0) : 0;
 
   return (
     <div className="min-h-screen bg-background dark:bg-transparent pt-20 pb-12">
@@ -323,44 +496,101 @@ export function ProductDetailPage() {
                 </button>
               </div>
               <h1 className="text-4xl font-extrabold text-foreground mb-4 leading-tight">{product.title}</h1>
-              <div className="flex items-end gap-4 mb-6">
-                <span className="text-4xl font-black text-primary">AED {currentPrice}</span>
-                {product.offerPrice && (
-                  <span className="text-xl text-muted-foreground dark:text-muted-foreground line-through mb-1">AED {product.price}</span>
-                )}
+              <div className="flex flex-col gap-1 mb-6">
+                <div className="flex items-end gap-4">
+                  <span className="text-4xl font-black text-primary">AED {currentPrice}</span>
+                  {compareAtPrice && compareAtPrice > currentPrice && (
+                    <span className="text-xl text-muted-foreground line-through mb-1">AED {compareAtPrice}</span>
+                  )}
+                  {compareAtPrice && compareAtPrice > currentPrice && (
+                    <Badge className="mb-2 bg-emerald-600 text-white font-bold [border-radius:0!important]">
+                      {Math.round(((compareAtPrice - currentPrice) / compareAtPrice) * 100)}% OFF
+                    </Badge>
+                  )}
+                </div>
               </div>
               <p className="text-muted-foreground leading-relaxed text-lg">{product.description}</p>
             </div>
 
             <Separator className="bg-border" />
 
-            {/* Dynamic Attributes Selection */}
-            {Object.keys(attributesMap).map(attrName => (
-              <div key={attrName}>
-                <h3 className="text-sm font-bold text-foreground uppercase tracking-widest mb-4">{attrName}</h3>
-                <div className="flex flex-wrap gap-3">
-                  {Array.from(attributesMap[attrName]).map(value => {
-                    const isOOS = isOptionOutOfStock(attrName, value as string);
-                    return (
-                      <button
-                        key={value as string}
-                        onClick={() => !isOOS && handleAttributeSelect(attrName, value as string)}
-                        disabled={isOOS}
-                        className={`px-6 py-2 text-sm font-bold transition-all border-2 [border-radius:0!important] ${
-                          selectedAttributes[attrName] === value
-                            ? "bg-primary border-primary text-inverse shadow-lg shadow-primary/20"
-                            : isOOS
-                            ? "border-border text-muted-foreground opacity-50 cursor-not-allowed bg-muted"
-                            : "border-border text-muted-foreground hover:border-primary hover:text-primary"
-                        }`}
-                      >
-                        {value as string} {isOOS ? "— Out of Stock" : ""}
-                      </button>
-                    );
-                  })}
+            {/* Dynamic Attributes Selection (Amazon & Flipkart Style) */}
+            {Object.keys(attributesMap).map(attrName => {
+              const isColorAttr = ["colour", "color", "shade"].includes(attrName.toLowerCase());
+              return (
+                <div key={attrName} className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-foreground uppercase tracking-widest">
+                      {attrName}: <span className="text-primary font-extrabold normal-case">{selectedAttributes[attrName] || "Select"}</span>
+                    </h3>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    {attributesMap[attrName].map(value => {
+                      const status = getOptionStatus(attrName, value);
+                      const isSelected = selectedAttributes[attrName] === value;
+                      const isUnavailable = !status.exists;
+                      const isOOS = status.exists && !status.inStock;
+
+                      if (isColorAttr) {
+                        const hex = COLOR_HEX_MAP[value.toLowerCase()] || "#9ca3af";
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => !isUnavailable && handleAttributeSelect(attrName, value)}
+                            disabled={isUnavailable}
+                            title={`${value}${isUnavailable ? " (Unavailable)" : isOOS ? " (Out of Stock)" : ""}`}
+                            className={`group relative flex items-center gap-2 px-3 py-2 border-2 transition-all [border-radius:0!important] ${
+                              isSelected
+                                ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
+                                : isUnavailable
+                                ? "border-border/40 opacity-40 cursor-not-allowed bg-muted/30"
+                                : isOOS
+                                ? "border-dashed border-red-300 hover:border-red-400 bg-red-50/20"
+                                : "border-border hover:border-primary text-foreground"
+                            }`}
+                          >
+                            <span
+                              className="size-5 rounded-full border border-black/20 shadow-xs shrink-0 flex items-center justify-center"
+                              style={{ backgroundColor: hex }}
+                            >
+                              {isSelected && <Check className={`size-3 ${["white", "silver", "beige"].includes(value.toLowerCase()) ? "text-black" : "text-white"}`} />}
+                            </span>
+                            <span className={`text-xs font-bold ${isUnavailable ? "line-through text-muted-foreground" : "text-foreground"}`}>
+                              {value}
+                            </span>
+                            {isOOS && <span className="text-[10px] text-red-500 font-semibold">• Out of Stock</span>}
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => !isUnavailable && handleAttributeSelect(attrName, value)}
+                          disabled={isUnavailable}
+                          className={`px-5 py-2.5 text-sm font-bold transition-all border-2 [border-radius:0!important] ${
+                            isSelected
+                              ? "bg-primary border-primary text-white shadow-lg shadow-primary/20"
+                              : isUnavailable
+                              ? "border-dashed border-border/50 text-muted-foreground opacity-40 cursor-not-allowed bg-muted/40 line-through"
+                              : isOOS
+                              ? "border-dashed border-red-300 text-foreground hover:border-red-400 bg-red-50/30"
+                              : "border-border text-foreground hover:border-primary hover:text-primary"
+                          }`}
+                        >
+                          {value}
+                          {isOOS && <span className="ml-1.5 text-xs text-red-500 font-normal">(Out of Stock)</span>}
+                          {isUnavailable && <span className="ml-1.5 text-xs text-muted-foreground font-normal">(Unavailable)</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             <div className="space-y-6">
               <div className="flex items-center gap-8">
@@ -389,32 +619,51 @@ export function ProductDetailPage() {
                 </div>
               </div>
 
-              <div className="flex gap-4">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <Button 
                   onClick={handleAddToCart} 
-                  className="flex-1 h-16 text-lg font-black uppercase tracking-widest [border-radius:0!important] transition-transform active:scale-95"
+                  className="flex-1 h-14 sm:h-16 text-base sm:text-lg font-black uppercase tracking-wider transition-transform active:scale-95 bg-orange-600 hover:bg-orange-700 text-white shadow-lg"
                   disabled={!inStock}
                 >
-                  <ShoppingCart className="size-5 mr-3" /> Add to Cart
+                  <ShoppingCart className="size-5 mr-2 sm:mr-3" /> Add to Cart
                 </Button>
                 <Button 
-                  variant="outline" 
-                  onClick={() => toggleWishlist({
-                    id: product._id,
-                    name: product.title,
-                    price: currentPrice,
-                    originalPrice: product.price,
-                    image: selectedVariant?.image || product.images?.[0],
-                    category: product.category?.name || product.category || product.brand,
-                  })} 
-                  className={`size-16 p-0 transition-all border-2 ${
-                    isInWishlist(product._id) 
-                      ? "border-red-500 bg-red-500 text-white hover:bg-red-600" 
-                      : "border-border hover:border-red-500 hover:text-red-500"
-                  }`}
+                  onClick={handleBuyNow} 
+                  disabled={!inStock || buyingNow}
+                  className="flex-1 h-14 sm:h-16 text-base sm:text-lg font-black uppercase tracking-wider transition-transform active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg"
                 >
-                  <Heart className={`size-6 ${isInWishlist(product._id) ? "fill-white text-white" : ""}`} />
+                  <Zap className="size-5 mr-2 sm:mr-3 fill-white" />
+                  {buyingNow ? "Processing..." : "Buy Now"}
                 </Button>
+                <div className="flex gap-2 justify-end sm:justify-start">
+                  <Button 
+                    variant="outline" 
+                    onClick={handleShareProduct} 
+                    className="size-14 sm:size-16 p-0 transition-all border-2 border-border hover:border-blue-500 hover:text-blue-500"
+                    title="Share this product"
+                  >
+                    <Share2 className="size-6" />
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    onClick={() => toggleWishlist({
+                      id: product._id,
+                      name: product.title,
+                      price: currentPrice,
+                      originalPrice: product.price,
+                      image: selectedVariant?.image || product.images?.[0],
+                      category: product.category?.name || product.category || product.brand,
+                    })} 
+                    className={`size-14 sm:size-16 p-0 transition-all border-2 ${
+                      isInWishlist(product._id) 
+                        ? "border-red-500 bg-red-500 text-white hover:bg-red-600" 
+                        : "border-border hover:border-red-500 hover:text-red-500"
+                    }`}
+                    title={isInWishlist(product._id) ? "Remove from wishlist" : "Add to wishlist"}
+                  >
+                    <Heart className={`size-6 ${isInWishlist(product._id) ? "fill-white text-white" : ""}`} />
+                  </Button>
+                </div>
               </div>
 
               {/* Product Referral Program Banner */}

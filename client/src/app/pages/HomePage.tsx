@@ -40,6 +40,7 @@ export function HomePage() {
   const [apiFeatured, setApiFeatured] = useState<Array<{ id: string; name: string; category: string; price: number; originalPrice?: number; image: string; badge?: string; rating: number; reviews: number; inStock?: boolean }>>([]);
   const [showPopup, setShowPopup] = useState(false);
   const [popupTriggered, setPopupTriggered] = useState(false);
+  const [currentPopupIndex, setCurrentPopupIndex] = useState(0);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -83,7 +84,14 @@ export function HomePage() {
   }, [popupTriggered]);
 
   const cardBanners = apiBanners.filter((b) => b.type !== "popup");
-  const activePopupBanner = apiBanners.find((b) => b.type === "popup" && b.isActive !== false);
+  const activePopupBanners = apiBanners.filter((b) => b.type === "popup" && b.isActive !== false);
+  const activePopupBanner = activePopupBanners[currentPopupIndex] || activePopupBanners[0];
+
+  const getPopupImg = (url?: string) => {
+    if (!url) return "/placeholder-image.jpg";
+    if (url.startsWith("http://") || url.startsWith("https://")) return url;
+    return `https://naashyol-backend.onrender.com${url.startsWith("/") ? "" : "/"}${url}`;
+  };
 
   const heroSlides: HeroSlide[] = cardBanners.map((b, i) => ({
     id: b._id || String(i),
@@ -124,34 +132,88 @@ export function HomePage() {
         )}
       </div>
 
-      {/* Popup Ad Modal */}
+      {/* Popup Ad Modal with multi-ad carousel support & larger responsive size */}
       {showPopup && activePopupBanner && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-300">
-          <div className="relative bg-white dark:bg-stone-900 rounded-2xl shadow-2xl overflow-hidden max-w-sm w-full border border-orange-100 dark:border-stone-800">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 sm:p-6 animate-in fade-in duration-300">
+          <div className="relative bg-white dark:bg-stone-900 rounded-3xl shadow-2xl overflow-hidden max-w-xl w-full border border-orange-200 dark:border-stone-800 transition-all">
+            {/* Close Button */}
             <button
               onClick={() => setShowPopup(false)}
-              className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-white/90 dark:bg-stone-800/90 text-stone-700 dark:text-stone-200 hover:bg-orange-500 hover:text-white flex items-center justify-center font-bold text-lg shadow transition-all"
+              className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center font-bold text-xl shadow-md transition-all cursor-pointer"
+              aria-label="Close popup"
             >
               ×
             </button>
-            <div className="relative h-48 w-full bg-stone-100 dark:bg-stone-800">
+
+            {/* Popup Image with responsive height */}
+            <div className="relative h-64 sm:h-72 w-full bg-stone-100 dark:bg-stone-800">
               <img
-                src={activePopupBanner.image}
+                src={getPopupImg(activePopupBanner.image)}
                 alt={activePopupBanner.title || "Special Offer"}
                 className="w-full h-full object-cover"
+                onError={(e) => {
+                  e.currentTarget.src = "/placeholder-image.jpg";
+                }}
               />
-              <span className="absolute top-3 left-3 bg-orange-500 text-white text-xs font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
+              <span className="absolute top-4 left-4 bg-orange-600 text-white text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow">
                 Special Offer
               </span>
+
+              {/* Prev / Next controls if multiple popup ads exist */}
+              {activePopupBanners.length > 1 && (
+                <>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentPopupIndex((prev) =>
+                        prev === 0 ? activePopupBanners.length - 1 : prev - 1
+                      );
+                    }}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center font-bold shadow text-sm transition-colors"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentPopupIndex((prev) =>
+                        prev === activePopupBanners.length - 1 ? 0 : prev + 1
+                      );
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center font-bold shadow text-sm transition-colors"
+                  >
+                    ›
+                  </button>
+                </>
+              )}
             </div>
-            <div className="p-6 text-center">
+
+            {/* Content Area */}
+            <div className="p-6 sm:p-7 text-center">
+              {/* Dot Indicators for multi-ad */}
+              {activePopupBanners.length > 1 && (
+                <div className="flex items-center justify-center gap-1.5 mb-3">
+                  {activePopupBanners.map((_, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setCurrentPopupIndex(idx)}
+                      className={`h-2 rounded-full transition-all ${
+                        idx === currentPopupIndex
+                          ? "w-6 bg-orange-500"
+                          : "w-2 bg-stone-300 dark:bg-stone-700"
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+
               {activePopupBanner.title && (
-                <h3 className="text-xl font-bold text-stone-900 dark:text-white mb-2">
+                <h3 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-white mb-2 leading-tight">
                   {activePopupBanner.title}
                 </h3>
               )}
               {activePopupBanner.subtitle && (
-                <p className="text-sm text-stone-600 dark:text-stone-300 mb-6 line-clamp-3">
+                <p className="text-sm sm:text-base text-stone-600 dark:text-stone-300 mb-6 line-clamp-3">
                   {activePopupBanner.subtitle}
                 </p>
               )}
@@ -163,7 +225,7 @@ export function HomePage() {
                   }
                   setShowPopup(false);
                 }}
-                className="inline-block w-full py-3 px-6 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl shadow-lg shadow-orange-500/25 transition-all transform hover:-translate-y-0.5"
+                className="inline-block w-full py-3.5 px-6 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl shadow-lg shadow-orange-500/25 transition-all transform hover:-translate-y-0.5 text-base"
               >
                 {activePopupBanner.linkText || "Shop Now"}
               </a>

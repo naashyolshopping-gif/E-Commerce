@@ -5,6 +5,7 @@ import {
   getAllReturns,
   updateReturnStatus,
   trackReturn,
+  submitReturnDispute,
 } from "../controllers/returnController.js";
 import { protect, authorize } from "../middlewares/authMiddleware.js";
 
@@ -18,6 +19,7 @@ router.get("/track", trackReturn);
 router.use(protect);
 
 router.post("/", createReturn);
+router.post("/:id/dispute", submitReturnDispute);
 router.get("/my", getMyReturns);
 router.get("/admin", authorize("admin"), getAllReturns);
 router.put("/:id/status", authorize("admin"), updateReturnStatus);

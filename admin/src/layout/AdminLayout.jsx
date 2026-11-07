@@ -88,7 +88,14 @@ export function AdminLayout() {
 
         {/* Navigation */}
         <nav className="mt-4 min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-2 pb-6 sidebar-scrollbar">
-          {menuItems.map((item) => {
+          {menuItems
+            .filter((item) => {
+              if (item.path === "/admin-users") {
+                return currentUser?.role === "superadmin";
+              }
+              return true;
+            })
+            .map((item) => {
             const isActive = location.pathname === item.path;
 
             return (
@@ -142,9 +149,11 @@ export function AdminLayout() {
                       {currentUser?.name || "Admin User"}
                     </p>
                     <p className="text-xs text-gray-500">
-                      {currentUser?.role === "admin"
+                      {currentUser?.role === "superadmin"
                         ? "Super Admin"
-                        : currentUser?.role || "Super Admin"}
+                        : currentUser?.role === "admin"
+                        ? "Admin"
+                        : currentUser?.role || "Admin"}
                     </p>
                   </div>
 
@@ -261,7 +270,7 @@ export function AdminLayout() {
         </div>
       )}
 
-      <Toaster />
+      <Toaster position="top-right" richColors />
     </div>
   );
 }

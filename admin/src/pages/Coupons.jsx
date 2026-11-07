@@ -1,7 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { toast } from "sonner";
-import { Package, Plus, X, Trash2 } from "lucide-react";
-import { couponsAPI } from "../services/api";
+import { Package, Plus, X, Trash2, Search, Check, ChevronDown } from "lucide-react";
+import { couponsAPI, productsAPI, categoriesAPI } from "../services/api";
+
+const getImageUrl = (img) => {
+  if (!img) return "https://placehold.co/100x100?text=No+Image";
+  if (img.startsWith("http://") || img.startsWith("https://") || img.startsWith("data:")) return img;
+  const baseUrl = "https://naashyol-backend.onrender.com";
+  return `${baseUrl}${img.startsWith("/") ? "" : "/"}${img}`;
+};
 
 const initialCoupons = [];
 
@@ -79,11 +86,91 @@ function CreateCouponModal({ onClose, onSuccess }) {
   const [usageLimit, setUsageLimit] = useState("");
   const [maxUsesPerUser, setMaxUsesPerUser] = useState("1");
   const [expiryDate, setExpiryDate] = useState("");
+  const [applicableType, setApplicableType] = useState("all");
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [selectedSubCategory, setSelectedSubCategory] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    productsAPI.getAll({ limit: 1000 }).then((res) => {
+      const prods = Array.isArray(res) ? res : res.products || [];
+      setProducts(prods);
+    }).catch(() => {});
+
+    categoriesAPI.getAll().then((res) => {
+      const cats = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+      const activeCats = cats.filter(c => c.status !== "disabled" && c.status !== "inactive" && c.isActive !== false);
+      setCategories(activeCats);
+    }).catch(() => {});
+  }, []);
+
+  const handleCategoryChange = (catId) => {
+    setSelectedCategory(catId);
+    setSelectedSubCategory("");
+  };
+
+  const availableSubCategories = useMemo(() => {
+    if (!selectedCategory) return [];
+    const cat = categories.find(c => (c._id || c.id) === selectedCategory || c.name === selectedCategory);
+    return (cat?.subCategories || []).filter(sc => sc.isActive !== false && sc.status !== "disabled" && sc.status !== "inactive");
+  }, [selectedCategory, categories]);
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (selectedCategory) {
+        const catObj = categories.find(c => (c._id || c.id) === selectedCategory || c.name === selectedCategory);
+        const catName = (catObj?.name || "").toLowerCase();
+        const catId = (catObj?._id || catObj?.id || "").toString();
+
+        const pCatName = (typeof p.category === "object" ? p.category?.name : p.categoryName || p.category || "").toLowerCase();
+        const pCatId = (typeof p.category === "object" ? p.category?._id : p.category || "").toString();
+
+        const matchCat = (catId && pCatId === catId) || (catName && pCatName === catName);
+        if (!matchCat) return false;
+      }
+
+      if (selectedSubCategory) {
+        const pSub = (p.subCategory || p.subcategory || "").toLowerCase();
+        if (pSub !== selectedSubCategory.toLowerCase()) return false;
+      }
+
+      if (productSearch.trim()) {
+        const term = productSearch.toLowerCase().trim();
+        const titleMatch = (p.title || p.name || "").toLowerCase().includes(term);
+        const skuMatch = (p.sku || p.variants?.[0]?.sku || "").toLowerCase().includes(term);
+        if (!titleMatch && !skuMatch) return false;
+      }
+
+      return true;
+    });
+  }, [products, selectedCategory, selectedSubCategory, productSearch, categories]);
+
+  const selectedProduct = useMemo(() => {
+    return products.find(p => (p._id || p.id) === selectedProductId) || null;
+  }, [products, selectedProductId]);
+
+  const handleSelectProduct = (prod) => {
+    setSelectedProductId(prod._id || prod.id);
+    setProductSearch(prod.title || prod.name || "");
+    setIsDropdownOpen(false);
+  };
+
+  const handleClearSelectedProduct = () => {
+    setSelectedProductId("");
+    setProductSearch("");
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!code || !discountValue) return toast.error("Code and discount value are required");
+    if (applicableType === "products" && !selectedProductId) {
+      return toast.error("Please select a product for product-specific coupon");
+    }
     setLoading(true);
     try {
       await couponsAPI.create({
@@ -94,6 +181,8 @@ function CreateCouponModal({ onClose, onSuccess }) {
         usageLimit: usageLimit ? Number(usageLimit) : undefined,
         maxUsesPerUser: maxUsesPerUser ? Number(maxUsesPerUser) : 1,
         expiryDate: expiryDate || undefined,
+        applicableType,
+        applicableProducts: applicableType === "products" && selectedProductId ? [selectedProductId] : [],
       });
       toast.success("Coupon created successfully");
       onSuccess();
@@ -106,7 +195,7 @@ function CreateCouponModal({ onClose, onSuccess }) {
 
   return (
     <div style={{ position:"fixed", inset:0, zIndex:1000, background:"rgba(0,0,0,0.4)", display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
-      <div style={{ background:"#fff", borderRadius:16, width:"100%", maxWidth:480, padding:24, boxShadow:"0 20px 50px rgba(0,0,0,0.15)" }}>
+      <div style={{ background:"#fff", borderRadius:16, width:"100%", maxWidth:540, maxHeight:"92vh", overflowY:"auto", padding:24, boxShadow:"0 20px 50px rgba(0,0,0,0.15)" }}>
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
           <h2 style={{ fontSize:18, fontWeight:700, margin:0, color:"#111827" }}>Create Coupon</h2>
           <button onClick={onClose} style={{ border:"none", background:"none", cursor:"pointer", color:"#6b7280" }}><X size={20}/></button>
@@ -114,7 +203,7 @@ function CreateCouponModal({ onClose, onSuccess }) {
         <form onSubmit={handleSubmit} style={{ display:"flex", flexDirection:"column", gap:14 }}>
           <div>
             <label style={{ display:"block", fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>Coupon Code *</label>
-            <input value={code} onChange={e=>setCode(e.target.value.toUpperCase())} placeholder="e.g. SAVE20" required style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14, textTransform:"uppercase" }}/>
+            <input value={code} onChange={e=>setCode(e.target.value.toUpperCase())} placeholder="e.g. SAVE20" required style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14, textTransform:"uppercase", boxSizing:"border-box" }}/>
           </div>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
             <div>
@@ -126,7 +215,7 @@ function CreateCouponModal({ onClose, onSuccess }) {
             </div>
             <div>
               <label style={{ display:"block", fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>Discount Value *</label>
-              <input type="number" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder="e.g. 20" required style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14 }}/>
+              <input type="number" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder="e.g. 20" required style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14, boxSizing:"border-box" }}/>
             </div>
           </div>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
@@ -140,19 +229,261 @@ function CreateCouponModal({ onClose, onSuccess }) {
             </div>
             <div>
               <label style={{ display:"block", fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>Total Usage Limit</label>
-              <input type="number" value={usageLimit} onChange={e=>setUsageLimit(e.target.value)} placeholder="e.g. 100" style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14 }}/>
+              <input type="number" value={usageLimit} onChange={e=>setUsageLimit(e.target.value)} placeholder="e.g. 100" style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14, boxSizing:"border-box" }}/>
             </div>
           </div>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
             <div>
               <label style={{ display:"block", fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>Usage Limit Per Customer *</label>
-              <input type="number" min={1} value={maxUsesPerUser} onChange={e=>setMaxUsesPerUser(e.target.value)} placeholder="Default 1" style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14 }}/>
+              <input type="number" min={1} value={maxUsesPerUser} onChange={e=>setMaxUsesPerUser(e.target.value)} placeholder="Default 1" style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14, boxSizing:"border-box" }}/>
             </div>
             <div>
               <label style={{ display:"block", fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>Expiry Date</label>
-              <input type="date" value={expiryDate} onChange={e=>setExpiryDate(e.target.value)} style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14 }}/>
+              <input type="date" value={expiryDate} onChange={e=>setExpiryDate(e.target.value)} style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14, boxSizing:"border-box" }}/>
             </div>
           </div>
+          <div>
+            <label style={{ display:"block", fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>Applicable Scope *</label>
+            <select value={applicableType} onChange={e=>setApplicableType(e.target.value)} style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1px solid #d1d5db", fontSize:14 }}>
+              <option value="all">All Products in Store</option>
+              <option value="products">Specified Product Only</option>
+            </select>
+          </div>
+
+          {applicableType === "products" && (
+            <div style={{ background: "#f8fafc", border: "1.5px solid #fed7aa", borderRadius: 12, padding: 14 }}>
+              <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#9a3412", marginBottom: 8 }}>
+                Select Specified Product <span style={{ color: "#ef4444" }}>*</span>
+              </label>
+
+              {/* FILTER ROW: CATEGORY & SUBCATEGORY */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+                <div>
+                  <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 4 }}>
+                    1. Filter by Category
+                  </label>
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    style={{ width: "100%", padding: "7px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13, background: "#fff" }}
+                  >
+                    <option value="">All Categories ({categories.length})</option>
+                    {categories.map((c) => (
+                      <option key={c._id || c.id} value={c._id || c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 4 }}>
+                    2. Filter by Subcategory
+                  </label>
+                  <select
+                    value={selectedSubCategory}
+                    onChange={(e) => setSelectedSubCategory(e.target.value)}
+                    disabled={!selectedCategory || availableSubCategories.length === 0}
+                    style={{
+                      width: "100%",
+                      padding: "7px 10px",
+                      borderRadius: 8,
+                      border: "1px solid #cbd5e1",
+                      fontSize: 13,
+                      background: !selectedCategory || availableSubCategories.length === 0 ? "#f1f5f9" : "#fff",
+                      cursor: !selectedCategory || availableSubCategories.length === 0 ? "not-allowed" : "pointer"
+                    }}
+                  >
+                    <option value="">
+                      {!selectedCategory
+                        ? "Select category first"
+                        : availableSubCategories.length === 0
+                        ? "No subcategories"
+                        : "All Subcategories"}
+                    </option>
+                    {availableSubCategories.map((sub, idx) => {
+                      const subName = typeof sub === "string" ? sub : sub.name;
+                      return (
+                        <option key={sub._id || idx} value={subName}>
+                          {subName}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              {/* SEARCH / CHOOSE PRODUCT */}
+              <div style={{ position: "relative" }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 4 }}>
+                  3. Enter Product Name or Choose from Dropdown
+                </label>
+                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                  <Search size={15} color="#94a3b8" style={{ position: "absolute", left: 10, pointerEvents: "none" }} />
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => {
+                      setProductSearch(e.target.value);
+                      setIsDropdownOpen(true);
+                      if (selectedProductId) setSelectedProductId("");
+                    }}
+                    onFocus={() => setIsDropdownOpen(true)}
+                    placeholder="Type product name to search..."
+                    style={{
+                      width: "100%",
+                      padding: "8px 32px 8px 32px",
+                      borderRadius: 8,
+                      border: selectedProductId ? "1.5px solid #22c55e" : "1.5px solid #f97316",
+                      fontSize: 13,
+                      outline: "none",
+                      background: "#fff",
+                      boxSizing: "border-box"
+                    }}
+                  />
+                  {selectedProductId ? (
+                    <button
+                      type="button"
+                      onClick={handleClearSelectedProduct}
+                      title="Clear selection"
+                      style={{ position: "absolute", right: 8, background: "none", border: "none", cursor: "pointer", color: "#64748b", display: "flex", padding: 2 }}
+                    >
+                      <X size={15} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                      style={{ position: "absolute", right: 8, background: "none", border: "none", cursor: "pointer", color: "#64748b", display: "flex", padding: 2 }}
+                    >
+                      <ChevronDown size={16} />
+                    </button>
+                  )}
+                </div>
+
+                {/* DROPDOWN MENU */}
+                {isDropdownOpen && (
+                  <>
+                    <div
+                      style={{ position: "fixed", inset: 0, zIndex: 99998 }}
+                      onClick={() => setIsDropdownOpen(false)}
+                    />
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: "100%",
+                        left: 0,
+                        right: 0,
+                        marginTop: 4,
+                        maxHeight: 220,
+                        overflowY: "auto",
+                        background: "#fff",
+                        border: "1.5px solid #e2e8f0",
+                        borderRadius: 10,
+                        boxShadow: "0 10px 25px rgba(0,0,0,0.12)",
+                        zIndex: 99999,
+                      }}
+                    >
+                      <div style={{ padding: "6px 10px", fontSize: 11, fontWeight: 700, color: "#64748b", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between" }}>
+                        <span>MATCHING PRODUCTS ({filteredProducts.length})</span>
+                        {(selectedCategory || selectedSubCategory || productSearch) && (
+                          <span
+                            onClick={() => {
+                              setSelectedCategory("");
+                              setSelectedSubCategory("");
+                              setProductSearch("");
+                            }}
+                            style={{ color: "#ea580c", cursor: "pointer", textDecoration: "underline" }}
+                          >
+                            Reset filters
+                          </span>
+                        )}
+                      </div>
+
+                      {filteredProducts.length === 0 ? (
+                        <div style={{ padding: "16px 12px", textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
+                          No products found matching your search or filters.
+                        </div>
+                      ) : (
+                        filteredProducts.map((p) => {
+                          const isSel = (p._id || p.id) === selectedProductId;
+                          const img = getImageUrl(p.images?.[0] || p.image);
+                          const catName = typeof p.category === "object" ? p.category?.name : (p.categoryName || p.category || "");
+                          const subName = p.subCategory || p.subcategory || "";
+                          const price = p.price ?? p.variants?.[0]?.sellingPrice ?? 0;
+
+                          return (
+                            <div
+                              key={p._id || p.id}
+                              onClick={() => handleSelectProduct(p)}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                                padding: "8px 12px",
+                                borderBottom: "1px solid #f1f5f9",
+                                cursor: "pointer",
+                                background: isSel ? "#fff7ed" : "#fff",
+                                transition: "background 0.15s ease",
+                              }}
+                              onMouseEnter={(e) => { if (!isSel) e.currentTarget.style.background = "#f8fafc"; }}
+                              onMouseLeave={(e) => { if (!isSel) e.currentTarget.style.background = "#fff"; }}
+                            >
+                              <img
+                                src={img}
+                                alt=""
+                                style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6, border: "1px solid #e2e8f0", flexShrink: 0 }}
+                                onError={(e) => { e.currentTarget.src = "https://placehold.co/100x100?text=No+Img"; }}
+                              />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 13, fontWeight: 600, color: "#1e293b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                  {p.title || p.name}
+                                </div>
+                                <div style={{ fontSize: 11, color: "#64748b", display: "flex", gap: 8, marginTop: 2 }}>
+                                  {catName && <span>{catName}{subName ? ` › ${subName}` : ""}</span>}
+                                  <span style={{ fontWeight: 700, color: "#ea580c" }}>AED {price}</span>
+                                </div>
+                              </div>
+                              {isSel && <Check size={16} color="#ea580c" style={{ flexShrink: 0 }} />}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* SELECTED PRODUCT CONFIRMATION CARD */}
+              {selectedProduct && (
+                <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10, background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 8, padding: "8px 12px" }}>
+                  <img
+                    src={getImageUrl(selectedProduct.images?.[0] || selectedProduct.image)}
+                    alt=""
+                    style={{ width: 36, height: 36, objectFit: "cover", borderRadius: 6, border: "1px solid #6ee7b7", flexShrink: 0 }}
+                    onError={(e) => { e.currentTarget.src = "https://placehold.co/100x100?text=No+Img"; }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "#065f46", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      Selected: {selectedProduct.title || selectedProduct.name}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#047857", display: "flex", gap: 8, marginTop: 1 }}>
+                      <span>AED {selectedProduct.price ?? selectedProduct.variants?.[0]?.sellingPrice ?? 0}</span>
+                      {selectedProduct.sku && <span>SKU: {selectedProduct.sku}</span>}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleClearSelectedProduct}
+                    style={{ background: "#fee2e2", border: "1px solid #fecaca", borderRadius: 6, color: "#b91c1c", fontSize: 11, fontWeight: 600, padding: "3px 8px", cursor: "pointer" }}
+                  >
+                    Change
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div style={{ display:"flex", justifyContent:"flex-end", gap:10, marginTop:10 }}>
             <button type="button" onClick={onClose} style={{ padding:"9px 18px", borderRadius:8, border:"1px solid #d1d5db", background:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>Cancel</button>
             <button type="submit" disabled={loading} style={{ padding:"9px 18px", borderRadius:8, border:"none", background:"#f97316", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
@@ -205,6 +536,7 @@ export default function ReferralCoupons() {
           discount: c.discountType === "percentage" ? `${c.discountValue}% OFF` : `AED ${c.discountValue} OFF`,
           details: c.details || (c.type ? `${c.type} Coupon` : "Promotional coupon"),
           earnedBy: c.earnedBy || null,
+          applicableScope: c.applicableType === "products" ? (c.applicableProducts?.[0]?.title || c.applicableProducts?.[0]?.name || "Specified Product") : "All Products",
           usage: `${c.usedCount || 0}/${c.usageLimit || "∞"}`,
           expiry: c.expiryDate ? new Date(c.expiryDate).toLocaleDateString() : "No expiry",
           status,
@@ -419,7 +751,7 @@ export default function ReferralCoupons() {
           <table style={{ width:"100%", borderCollapse:"collapse", minWidth:700 }}>
             <thead>
               <tr style={{ borderBottom:"1px solid #e5e7eb", background:"#f9fafb" }}>
-                {["Coupon Code","Type","Discount","Earned By / Details","Usage","Expiry","Status","Actions"].map(h => (
+                {["Coupon Code","Type","Discount","Applicable Scope","Earned By / Details","Usage","Expiry","Status","Actions"].map(h => (
                   <th key={h} style={{ padding:"10px 14px", textAlign:"left", fontSize:13, color:"#6b7280", fontWeight:600, whiteSpace:"nowrap" }}>{h}</th>
                 ))}
               </tr>
@@ -427,7 +759,7 @@ export default function ReferralCoupons() {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding:"56px 0", textAlign:"center" }}>
+                  <td colSpan={9} style={{ padding:"56px 0", textAlign:"center" }}>
                     <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:14 }}>
                       <EmptyTicketIcon/>
                       <span style={{ fontSize:14, color:"#9ca3af" }}>No coupons found</span>
@@ -454,6 +786,11 @@ export default function ReferralCoupons() {
                   </td>
                   <td style={{ padding:"16px 16px" }}><TypeBadge type={c.type}/></td>
                   <td style={{ padding:"16px 16px", fontSize:14, fontWeight:600, color:"#f59e0b" }}>{c.discount}</td>
+                  <td style={{ padding:"16px 16px" }}>
+                    <span style={{ fontSize:12.5, fontWeight:600, color: c.applicableScope === "All Products" ? "#6b7280" : "#ea580c", background: c.applicableScope === "All Products" ? "#f3f4f6" : "#fff7ed", padding:"3px 8px", borderRadius:6, border: c.applicableScope === "All Products" ? "1px solid #e5e7eb" : "1px solid #fed7aa" }}>
+                      {c.applicableScope}
+                    </span>
+                  </td>
                   <td style={{ padding:"16px 16px" }}>
                     {c.earnedBy ? (
                       <>

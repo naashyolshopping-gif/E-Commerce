@@ -6,6 +6,8 @@ import User from "../models/User.js";
 import Product from "../models/Product.js";
 import Inventory from "../models/Inventory.js";
 import { calculateStatus } from "./inventoryController.js";
+import { sendNotification } from "./notificationController.js";
+import { emitToAdmin } from "../utils/socket.js";
 
 // Helper to auto-seed returns from real orders if collection is empty
 const seedDefaultReturnsIfEmpty = async () => {
@@ -104,7 +106,20 @@ const seedDefaultReturnsIfEmpty = async () => {
 // @route   POST /api/returns
 // @access  Private
 export const createReturn = asyncHandler(async (req, res) => {
-  const { orderId, items, reason, refundMethod } = req.body;
+  const {
+    orderId,
+    items,
+    reason,
+    refundMethod,
+    type,
+    isForce,
+    tag,
+    requestDate,
+    amount,
+    adminNotes,
+    productName,
+    productImage,
+  } = req.body;
 
   if (!orderId) {
     res.status(400);
@@ -171,23 +186,38 @@ export const createReturn = asyncHandler(async (req, res) => {
   }
 
   const trackingNumber = "TRK-" + Math.random().toString(36).substring(2, 9).toUpperCase();
+  const isForceReturn = Boolean(isForce || tag?.includes("Force") || type?.includes("Force"));
+  const returnTag = tag || (isForceReturn ? "Force Return / Refund" : (type === "Exchange" ? "Exchange" : ""));
+  const returnType = type || (isForceReturn ? "Force Return / Refund" : "Return");
+  const proofImages = Array.isArray(req.body.images) ? req.body.images : (Array.isArray(req.body.proofImages) ? req.body.proofImages : []);
 
   const returnReq = await Return.create({
     orderId: order._id,
-    userId: req.user._id,
+    userId: order.user?._id || order.user || req.user._id,
     items: processedItems,
-    reason: reason || items?.[0]?.reason || "Return / refund requested by customer",
-    refundAmount: refundAmount || order.totalAmount || 0,
+    reason: reason || items?.[0]?.reason || (isForceReturn ? "Force return initiated by administrator" : "Return / refund requested by customer"),
+    refundAmount: Number(amount) || refundAmount || order.totalAmount || 0,
     refundMethod: refundMethod || "Original Payment Method",
-    deliveryStatus: "Pickup Pending",
+    deliveryStatus: isForceReturn ? "In Transit" : "Pickup Pending",
     tracking: trackingNumber,
-    status: "pending",
+    status: isForceReturn ? "approved" : "pending",
+    type: returnType,
+    isForce: isForceReturn,
+    tag: returnTag,
+    requestDate: requestDate ? new Date(requestDate) : new Date(),
+    adminNotes: adminNotes || (isForceReturn ? "Transferred from Orders as Force Return / Refund" : ""),
+    productName: productName || "",
+    productImage: productImage || (proofImages.length > 0 ? proofImages[0] : ""),
+    images: proofImages,
   });
 
   // Update order returnStatus and returnId
   try {
-    order.returnStatus = "pending";
+    order.returnStatus = returnTag || "pending";
     order.returnId = returnReq._id;
+    if (isForceReturn) {
+      order.orderStatus = "returned";
+    }
     await order.save();
   } catch (ordErr) {
     console.warn("Failed to set order returnStatus on createReturn:", ordErr.message);
@@ -248,6 +278,9 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
   if (deliveryStatus) returnReq.deliveryStatus = deliveryStatus;
   if (tracking !== undefined) returnReq.tracking = tracking;
   if (adminNotes !== undefined) returnReq.adminNotes = adminNotes;
+  if (req.body.reason && status === "rejected") {
+    returnReq.adminNotes = req.body.reason;
+  }
 
   await returnReq.save();
 
@@ -257,6 +290,9 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     try {
       const orderUpdates = {};
       if (status) orderUpdates.returnStatus = status;
+      if (status === "rejected") {
+        orderUpdates.cancellationReason = adminNotes || req.body.reason || returnReq.adminNotes || "Return rejected by admin";
+      }
       if (status === "refunded") {
         orderUpdates.paymentStatus = "refunded";
       }
@@ -264,6 +300,17 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     } catch (err) {
       console.warn("Failed to update Order on return status change:", err.message);
     }
+  }
+
+  // Notify customer if return status updated
+  if (returnReq.userId) {
+    try {
+      const notifTitle = status === "rejected" ? "Return Request Rejected" : (status === "approved" ? "Return Approved" : `Return ${status}`);
+      const notifMsg = status === "rejected"
+        ? `Your return request was rejected: ${adminNotes || req.body.reason || "Please review return details."}`
+        : `Your return request status has been updated to: ${status}`;
+      sendNotification(returnReq.userId, notifTitle, notifMsg, "return", "/returns-refunds").catch(() => {});
+    } catch (_) {}
   }
 
   // Restore inventory and product stock when return is approved or refunded
@@ -412,3 +459,70 @@ export const trackReturn = asyncHandler(async (req, res) => {
 
   res.json(safeData);
 });
+
+// @desc    Submit a dispute for a rejected return
+// @route   POST /api/returns/:id/dispute
+// @access  Private
+export const submitReturnDispute = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { reason, details, images } = req.body;
+
+  if (!images || !Array.isArray(images) || images.length === 0) {
+    res.status(400);
+    throw new Error("At least one proof image is mandatory to submit a dispute");
+  }
+
+  if (!reason || !reason.trim()) {
+    res.status(400);
+    throw new Error("Dispute reason is required");
+  }
+
+  const returnReq = await Return.findById(id).populate("orderId");
+  if (!returnReq) {
+    res.status(404);
+    throw new Error("Return request not found");
+  }
+
+  returnReq.dispute = {
+    isDisputed: true,
+    reason: reason.trim(),
+    details: details || "",
+    images: images || [],
+    status: "pending",
+    createdAt: new Date(),
+  };
+  returnReq.status = "pending"; // reopen under review for admin
+  returnReq.tag = "Disputed Return";
+  if (images && images.length > 0) {
+    returnReq.images = Array.from(new Set([...(returnReq.images || []), ...images]));
+    if (!returnReq.productImage) {
+      returnReq.productImage = images[0];
+    }
+  }
+  await returnReq.save();
+
+  try {
+    const adminUsers = await User.find({ role: { $in: ["admin", "superadmin"] } }).select("_id");
+    for (const adm of adminUsers) {
+      sendNotification(
+        adm._id,
+        "Return Dispute Submitted",
+        `Dispute submitted for return #${returnReq._id.toString().slice(-6).toUpperCase()}: ${reason}`,
+        "return",
+        "/returns"
+      ).catch(() => {});
+    }
+    emitToAdmin("return_disputed", {
+      returnId: returnReq._id,
+      reason,
+      images,
+    });
+  } catch (_) {}
+
+  res.json({
+    success: true,
+    message: "Dispute submitted successfully",
+    data: returnReq,
+  });
+});
+

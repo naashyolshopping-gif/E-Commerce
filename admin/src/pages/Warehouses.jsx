@@ -179,6 +179,8 @@ export default function Warehouses() {
   const [detailWarehouse, setDetailWarehouse] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
+  const [editingWarehouseId, setEditingWarehouseId] = useState(null);
+  const [formErrors, setFormErrors] = useState({});
   const [form, setForm] = useState({
     name: "",
     code: "",
@@ -245,14 +247,134 @@ export default function Warehouses() {
     );
   };
 
+  // Phone input: only digits and optional leading '+'
+  const handlePhoneChange = (e) => {
+    let val = e.target.value;
+    const hasPlus = val.startsWith("+");
+    const digitsOnly = val.replace(/\D/g, "");
+    const formatted = (hasPlus ? "+" : "") + digitsOnly;
+    if (digitsOnly.length > 15) return;
+    setForm(prev => ({ ...prev, phone: formatted }));
+    if (formErrors.phone) {
+      setFormErrors(prev => ({ ...prev, phone: "" }));
+    }
+  };
+
+  const handlePhoneKeyDown = (e) => {
+    const allowed = ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "Tab", "Enter"];
+    if (allowed.includes(e.key)) return;
+    // Allow '+' only at the start
+    if (e.key === "+" && e.target.selectionStart === 0 && !e.target.value.includes("+")) return;
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+    }
+  };
+
+  // Capacity input: positive integers only
+  const handleCapacityChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "");
+    setForm(prev => ({ ...prev, capacity: digits === "" ? "" : Number(digits) }));
+    if (formErrors.capacity) {
+      setFormErrors(prev => ({ ...prev, capacity: "" }));
+    }
+  };
+
+  // Pincode input: numbers only (up to 10 digits)
+  const handlePincodeChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+    setForm(prev => ({ ...prev, pincode: digits }));
+    if (formErrors.pincode) {
+      setFormErrors(prev => ({ ...prev, pincode: "" }));
+    }
+  };
+
+  // Code input: uppercase alphanumeric and hyphens/underscores only
+  const handleCodeChange = (e) => {
+    const clean = e.target.value.toUpperCase().replace(/[^A-Z0-9\-_]/g, "");
+    setForm(prev => ({ ...prev, code: clean }));
+    if (formErrors.code) {
+      setFormErrors(prev => ({ ...prev, code: "" }));
+    }
+  };
+
+  // Comprehensive validation across all fields
+  const validateForm = () => {
+    const errs = {};
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+    // Warehouse Name: required, min 2 chars
+    if (!form.name || !form.name.trim()) {
+      errs.name = "Warehouse name is required";
+    } else if (form.name.trim().length < 2) {
+      errs.name = "Warehouse name must be at least 2 characters";
+    }
+
+    // Warehouse Code: required, alphanumeric/hyphens/underscores (2 to 20 chars)
+    if (!form.code || !form.code.trim()) {
+      errs.code = "Warehouse code is required";
+    } else if (!/^[A-Z0-9\-_]{2,20}$/.test(form.code.trim())) {
+      errs.code = "Code must contain 2-20 alphanumeric characters, hyphens or underscores (e.g. WH-DXB-01)";
+    }
+
+    // Contact Phone: if entered, digits only (7 to 15 digits)
+    if (form.phone && form.phone.trim()) {
+      const cleanPhone = form.phone.replace(/[\s\-\(\)]/g, "");
+      if (!/^\+?[0-9]{7,15}$/.test(cleanPhone)) {
+        errs.phone = "Phone number must be digits only (7 to 15 digits, e.g. +971501234567)";
+      }
+    }
+
+    // Email Address: if entered, MUST be valid format with @ and domain
+    if (form.email && form.email.trim()) {
+      if (!emailRegex.test(form.email.trim())) {
+        errs.email = "Please enter a valid email address with '@' and a domain (e.g. warehouse@nashyol.com)";
+      }
+    }
+
+    // Storage Capacity: must be a positive number greater than 0
+    if (form.capacity === "" || isNaN(Number(form.capacity)) || Number(form.capacity) <= 0) {
+      errs.capacity = "Storage capacity must be a positive number greater than 0";
+    }
+
+    // Pincode: if entered, must be at least 3 digits
+    if (form.pincode && form.pincode.trim() && form.pincode.trim().length < 3) {
+      errs.pincode = "Pincode must be at least 3 digits";
+    }
+
+    setFormErrors(errs);
+    return errs;
+  };
+
   const handleAdd = async () => {
-    if (!form.name || !form.code) {
-      toast.error("Warehouse name and code are required");
+    const errs = validateForm();
+    const firstKey = Object.keys(errs)[0];
+    if (firstKey) {
+      toast.error(errs[firstKey]);
       return;
     }
+
+    const payload = {
+      ...form,
+      name: form.name.trim(),
+      code: form.code.trim().toUpperCase(),
+      contactPerson: form.contactPerson ? form.contactPerson.trim() : "",
+      phone: form.phone ? form.phone.trim() : "",
+      email: form.email ? form.email.trim().toLowerCase() : "",
+      address: form.address ? form.address.trim() : "",
+      city: form.city ? form.city.trim() : "",
+      state: form.state ? form.state.trim() : "",
+      pincode: form.pincode ? form.pincode.trim() : "",
+      capacity: Number(form.capacity) || 10000,
+    };
+
     try {
-      await warehousesAPI.create(form);
-      toast.success("Warehouse added successfully!");
+      if (editingWarehouseId) {
+        await warehousesAPI.update(editingWarehouseId, payload);
+        toast.success("Warehouse updated successfully!");
+      } else {
+        await warehousesAPI.create(payload);
+        toast.success("Warehouse added successfully!");
+      }
       setForm({
         name: "",
         code: "",
@@ -266,10 +388,12 @@ export default function Warehouses() {
         capacity: 25000,
         status: "active"
       });
+      setFormErrors({});
+      setEditingWarehouseId(null);
       setShowAdd(false);
       loadWarehouses();
     } catch (err) {
-      toast.error(err.message || "Failed to add warehouse");
+      toast.error(err.message || "Operation failed");
     }
   };
 
@@ -334,7 +458,24 @@ export default function Warehouses() {
           <button onClick={exportWarehouses} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: "10px 20px", cursor: "pointer", fontWeight: 500, fontSize: 14, display: "flex", alignItems: "center", gap: 8 }}>
             <Download size={16} /> Export
           </button>
-          <button onClick={() => setShowAdd(true)} style={{ background: AMBER, color: "#fff", border: "none", borderRadius: 10, padding: "10px 20px", cursor: "pointer", fontWeight: 700, fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>
+          <button onClick={() => {
+            setEditingWarehouseId(null);
+            setForm({
+              name: "",
+              code: "",
+              contactPerson: "",
+              phone: "",
+              email: "",
+              address: "",
+              city: "",
+              state: "",
+              pincode: "",
+              capacity: 25000,
+              status: "active"
+            });
+            setFormErrors({});
+            setShowAdd(true);
+          }} style={{ background: AMBER, color: "#fff", border: "none", borderRadius: 10, padding: "10px 20px", cursor: "pointer", fontWeight: 700, fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>
             <Plus size={18} /> Add Warehouse
           </button>
         </div>
@@ -469,6 +610,31 @@ export default function Warehouses() {
                           setDetailWarehouse(w);
                         }}
                       />
+                      <MenuItem
+                        icon="✏️"
+                        label="Edit Warehouse"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenu(null);
+                          setEditingWarehouseId(w._id);
+                          setForm({
+                            name: w.name || "",
+                            code: w.code || "",
+                            contactPerson: w.contactPerson || "",
+                            phone: w.phone || "",
+                            email: w.email || "",
+                            address: w.address || "",
+                            city: w.city || "",
+                            state: w.state || "",
+                            pincode: w.pincode || "",
+                            capacity: w.capacity ?? 25000,
+                            status: w.status || "active",
+                          });
+                          setFormErrors({});
+                          setShowAdd(true);
+                        }}
+                        color={AMBER}
+                      />
                       {w.status === "active" ? (
                         <MenuItem
                           icon="✕"
@@ -512,73 +678,131 @@ export default function Warehouses() {
 
       {/* Add Warehouse Modal */}
       {showAdd && (
-        <div style={overlay} onClick={() => setShowAdd(false)}>
+        <div style={overlay} onClick={() => { setShowAdd(false); setEditingWarehouseId(null); }}>
           <div style={modalBox} onClick={e => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
               <div>
-                <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#111" }}>Add New Warehouse</h2>
-                <p style={{ margin: "6px 0 0", color: "#9ca3af", fontSize: 14 }}>Add a new storage hub or fulfillment center to the network</p>
+                <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#111" }}>
+                  {editingWarehouseId ? "Edit Warehouse" : "Add New Warehouse"}
+                </h2>
+                <p style={{ margin: "6px 0 0", color: "#9ca3af", fontSize: 14 }}>
+                  {editingWarehouseId ? "Update storage hub or fulfillment center details" : "Add a new storage hub or fulfillment center to the network"}
+                </p>
               </div>
-              <button onClick={() => setShowAdd(false)} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", color: "#9ca3af" }}>✕</button>
+              <button onClick={() => { setShowAdd(false); setEditingWarehouseId(null); }} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", color: "#9ca3af" }}>✕</button>
             </div>
             <div style={{ borderTop: "1px solid #f3f4f6", margin: "20px 0" }} />
             
             <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: 16, marginBottom: 16 }}>
               <div>
                 <label style={lbl}>Warehouse Name *</label>
-                <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}
+                <input
+                  value={form.name}
+                  onChange={e => {
+                    setForm({ ...form, name: e.target.value });
+                    if (formErrors.name) setFormErrors({ ...formErrors, name: "" });
+                  }}
                   placeholder="e.g. West Coast Distribution Hub"
-                  style={{ ...inp, borderColor: form.name ? AMBER : "#e5e7eb" }} />
+                  style={{ ...inp, borderColor: formErrors.name ? RED : form.name ? AMBER : "#e5e7eb" }}
+                />
+                {formErrors.name && <div style={{ color: RED, fontSize: 12, marginTop: 4 }}>{formErrors.name}</div>}
               </div>
               <div>
                 <label style={lbl}>Warehouse Code *</label>
-                <input value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                <input
+                  value={form.code}
+                  onChange={handleCodeChange}
                   placeholder="e.g. WH-PUN-04"
-                  style={{ ...inp, textTransform: "uppercase" }} />
+                  style={{ ...inp, textTransform: "uppercase", borderColor: formErrors.code ? RED : "#e5e7eb" }}
+                />
+                {formErrors.code && <div style={{ color: RED, fontSize: 12, marginTop: 4 }}>{formErrors.code}</div>}
               </div>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
               <div>
                 <label style={lbl}>Contact Person Name</label>
-                <input value={form.contactPerson} onChange={e => setForm({ ...form, contactPerson: e.target.value })}
-                  placeholder="Manager / Supervisor Name" style={inp} />
+                <input
+                  value={form.contactPerson}
+                  onChange={e => setForm({ ...form, contactPerson: e.target.value.replace(/[^a-zA-Z\s.'-]/g, "") })}
+                  placeholder="Manager / Supervisor Name"
+                  style={inp}
+                />
               </div>
               <div>
                 <label style={lbl}>Contact Phone</label>
-                <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}
-                  placeholder="+91 98765 00000" style={inp} />
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={form.phone}
+                  onChange={handlePhoneChange}
+                  onKeyDown={handlePhoneKeyDown}
+                  placeholder="+971 50 123 4567"
+                  style={{ ...inp, borderColor: formErrors.phone ? RED : "#e5e7eb" }}
+                />
+                {formErrors.phone && <div style={{ color: RED, fontSize: 12, marginTop: 4 }}>{formErrors.phone}</div>}
               </div>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: 16, marginBottom: 16 }}>
               <div>
                 <label style={lbl}>Email Address</label>
-                <input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}
-                  placeholder="warehouse@nashyol.com" style={inp} />
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={e => {
+                    setForm({ ...form, email: e.target.value });
+                    if (formErrors.email) setFormErrors({ ...formErrors, email: "" });
+                  }}
+                  placeholder="warehouse@nashyol.com"
+                  style={{ ...inp, borderColor: formErrors.email ? RED : "#e5e7eb" }}
+                />
+                {formErrors.email && <div style={{ color: RED, fontSize: 12, marginTop: 4 }}>{formErrors.email}</div>}
               </div>
               <div>
-                <label style={lbl}>Storage Capacity (Units)</label>
-                <input type="number" value={form.capacity} onChange={e => setForm({ ...form, capacity: Number(e.target.value) })}
-                  placeholder="25000" style={inp} />
+                <label style={lbl}>Storage Capacity (Units) *</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={form.capacity}
+                  onChange={handleCapacityChange}
+                  placeholder="25000"
+                  style={{ ...inp, borderColor: formErrors.capacity ? RED : "#e5e7eb" }}
+                />
+                {formErrors.capacity && <div style={{ color: RED, fontSize: 12, marginTop: 4 }}>{formErrors.capacity}</div>}
               </div>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}>
               <div>
                 <label style={lbl}>City</label>
-                <input value={form.city} onChange={e => setForm({ ...form, city: e.target.value })}
-                  placeholder="e.g. Pune" style={inp} />
+                <input
+                  value={form.city}
+                  onChange={e => setForm({ ...form, city: e.target.value.replace(/[^a-zA-Z\s.'-]/g, "") })}
+                  placeholder="e.g. Pune"
+                  style={inp}
+                />
               </div>
               <div>
                 <label style={lbl}>State</label>
-                <input value={form.state} onChange={e => setForm({ ...form, state: e.target.value })}
-                  placeholder="e.g. Maharashtra" style={inp} />
+                <input
+                  value={form.state}
+                  onChange={e => setForm({ ...form, state: e.target.value.replace(/[^a-zA-Z\s.'-]/g, "") })}
+                  placeholder="e.g. Maharashtra"
+                  style={inp}
+                />
               </div>
               <div>
                 <label style={lbl}>Pincode</label>
-                <input value={form.pincode} onChange={e => setForm({ ...form, pincode: e.target.value })}
-                  placeholder="411001" style={inp} />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={form.pincode}
+                  onChange={handlePincodeChange}
+                  placeholder="411001"
+                  style={{ ...inp, borderColor: formErrors.pincode ? RED : "#e5e7eb" }}
+                />
+                {formErrors.pincode && <div style={{ color: RED, fontSize: 12, marginTop: 4 }}>{formErrors.pincode}</div>}
               </div>
             </div>
 
@@ -598,7 +822,7 @@ export default function Warehouses() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
-              <button onClick={() => setShowAdd(false)}
+              <button onClick={() => { setShowAdd(false); setEditingWarehouseId(null); }}
                 style={{ padding: "11px 28px", border: "1px solid #e5e7eb", borderRadius: 10, background: "#fff", cursor: "pointer", fontWeight: 600, fontSize: 15 }}>
                 Cancel
               </button>
@@ -608,7 +832,7 @@ export default function Warehouses() {
                   borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 15,
                   opacity: (!form.name || !form.code) ? 0.55 : 1
                 }}>
-                Add Warehouse
+                {editingWarehouseId ? "Save Changes" : "Add Warehouse"}
               </button>
             </div>
           </div>

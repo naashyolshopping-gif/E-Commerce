@@ -7,9 +7,11 @@ try {
 } catch (_) {}
 
 import { execSync } from "child_process";
+import http from "http";
 import mongoose from "mongoose";
 import Category from "./models/Category.js";
 import app from "./app.js";
+import { initSocket } from "./utils/socket.js";
 
 process.on("unhandledRejection", (err) => {
   console.error("⚠️ Unhandled Promise Rejection:", err);
@@ -65,16 +67,18 @@ async function startServer() {
     console.log("✅ Categories count on startup:", count);
 
     const listenWithRetry = (retries = 3) => {
-      const server = app.listen(PORT, "0.0.0.0", () => {
-        console.log(`🚀 Server running on port ${PORT} [Ready]`);
+      const httpServer = http.createServer(app);
+      initSocket(httpServer);
+      httpServer.listen(PORT, "0.0.0.0", () => {
+        console.log(`🚀 Server running on port ${PORT} [Ready] with Socket.IO`);
       });
 
-      server.on("error", (err) => {
+      httpServer.on("error", (err) => {
         if (err.code === "EADDRINUSE" && retries > 0) {
           console.warn(`⚠️ Port ${PORT} busy. Retrying in 1s (${retries} retries left)...`);
           freePort(PORT);
           setTimeout(() => {
-            try { server.close(); } catch (_) {}
+            try { httpServer.close(); } catch (_) {}
             listenWithRetry(retries - 1);
           }, 1000);
         } else {

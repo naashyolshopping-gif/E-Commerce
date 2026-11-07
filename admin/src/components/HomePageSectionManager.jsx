@@ -27,6 +27,7 @@ export default function HomePageSectionManager() {
   const [editSection, setEditSection] = useState(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const fetchSections = async () => {
     setLoading(true);
@@ -45,7 +46,7 @@ export default function HomePageSectionManager() {
     try {
       const data = await categoriesAPI.getAll();
       const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
-      setCategories(list);
+      setCategories(list.filter(c => c.isActive !== false && c.status !== "disabled" && c.status !== "inactive"));
     } catch (err) {
       console.error("Failed to fetch categories:", err);
     }
@@ -127,13 +128,21 @@ export default function HomePageSectionManager() {
     }
   };
 
+  // const previewUrl = "http://localhost:3000";
+  const previewUrl =
+    import.meta.env.VITE_CLIENT_URL || "https://naashyol-frontend-client1.vercel.app";
+
   const filteredSections = sections.filter((s) => {
     const q = searchQuery.toLowerCase();
-    return (
+    const matchesSearch =
       (s.title && s.title.toLowerCase().includes(q)) ||
       (s.sectionKey && s.sectionKey.toLowerCase().includes(q)) ||
-      (s.sectionType && s.sectionType.toLowerCase().includes(q))
-    );
+      (s.sectionType && s.sectionType.toLowerCase().includes(q));
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "active" && s.isActive) ||
+      (statusFilter === "inactive" && !s.isActive);
+    return matchesSearch && matchesStatus;
   });
 
   return (
@@ -149,8 +158,7 @@ export default function HomePageSectionManager() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <a
-            /* href="http://localhost:3000" */
-            href={import.meta.env.VITE_CLIENT_URL || "/"}
+            href={previewUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold border border-gray-200 hover:border-gray-300 text-gray-700 hover:text-gray-900 rounded-lg transition-colors bg-white shadow-xs"
@@ -182,9 +190,9 @@ export default function HomePageSectionManager() {
         </div>
       </div>
 
-      {/* Search & Filter */}
-      <div className="mb-4">
-        <div className="relative max-w-sm">
+      {/* Search & Filter Bar */}
+      <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="relative max-w-sm flex-1">
           <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
           </svg>
@@ -195,6 +203,43 @@ export default function HomePageSectionManager() {
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-lg text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300"
           />
+        </div>
+
+        {/* Active / Inactive Status Filter Buttons */}
+        <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1">
+          <button
+            type="button"
+            onClick={() => setStatusFilter("all")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              statusFilter === "all"
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            All ({sections.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter("active")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              statusFilter === "active"
+                ? "bg-green-600 text-white shadow-xs"
+                : "text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            Active ({sections.filter((s) => s.isActive).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter("inactive")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              statusFilter === "inactive"
+                ? "bg-gray-700 text-white shadow-xs"
+                : "text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            Inactive ({sections.filter((s) => !s.isActive).length})
+          </button>
         </div>
       </div>
 

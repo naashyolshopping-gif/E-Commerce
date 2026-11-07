@@ -235,6 +235,30 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
       });
     });
 
+    // 8. New Order Notifications (Item 3)
+    const newOrders = await Order.find({ orderStatus: { $in: ["pending", "confirmed", "processing"] } })
+      .populate("user", "name email phone")
+      .sort({ createdAt: -1 })
+      .limit(20);
+
+    newOrders.forEach((order) => {
+      const customerName = order.user?.name || order.address?.fullName || "Customer";
+      const orderNum = order.orderNumber || order._id.toString().slice(-8).toUpperCase();
+      const amount = order.totalAmount != null ? `AED ${order.totalAmount}` : "";
+      const itemCount = (order.items || []).reduce((acc, it) => acc + (it.quantity || 1), 0);
+      notifications.push({
+        id: `new-order-${order._id}`,
+        type: "new_order",
+        category: "Orders",
+        title: "New Order Placed",
+        message: `New order #${orderNum} placed by ${customerName} for ${amount} (${itemCount} items).`,
+        link: "/orders",
+        timestamp: order.createdAt || now,
+        badge: "New Order",
+        severity: "medium",
+      });
+    });
+
     // Sort all notifications by most recent timestamp
     notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 

@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { toast } from "sonner";
-import { supportAPI } from "../services/api";
+import { supportAPI, uploadAPI } from "../services/api";
 
 
 const priorityConfig = {
@@ -116,9 +116,57 @@ const initialTickets = [];
 
 const statusMenuOptions = ["Mark as Open", "Mark as Pending", "Mark as Resolved", "Mark as Closed"];
 
-function TicketModal({ ticket, onClose }) {
+function TicketModal({ ticket, onClose, onReplySuccess }) {
   const [reply, setReply] = useState("");
-  const hasText = reply.trim().length > 0;
+  const [sending, setSending] = useState(false);
+  const [attachedImage, setAttachedImage] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const hasContent = reply.trim().length > 0 || attachedImage;
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please upload an image file (JPG, PNG, WEBP, GIF, etc.)");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Image file size should not exceed 10MB");
+      return;
+    }
+
+    setUploadingImage(true);
+    try {
+      const res = await uploadAPI.uploadImage(file);
+      const url = res?.url || res?.image || res?.secure_url;
+      if (url) {
+        setAttachedImage(url);
+        toast.success("Image attached successfully!");
+      } else {
+        const reader = new FileReader();
+        reader.onload = () => {
+          setAttachedImage(reader.result);
+          toast.success("Image attached!");
+        };
+        reader.readAsDataURL(file);
+      }
+    } catch (err) {
+      console.warn("Upload endpoint fallback to base64:", err);
+      const reader = new FileReader();
+      reader.onload = () => {
+        setAttachedImage(reader.result);
+        toast.success("Image attached!");
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
@@ -181,12 +229,29 @@ function TicketModal({ ticket, onClose }) {
                       </span>
                       <span className="text-xs text-gray-400 ml-auto">{msg.time}</span>
                     </div>
-                    <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">{msg.message}</p>
+                    {msg.message && (
+                      <p className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{msg.message}</p>
+                    )}
+                    {msg.image && (
+                      <div className="mt-2.5">
+                        <a href={msg.image} target="_blank" rel="noopener noreferrer" className="inline-block group">
+                          <img
+                            src={msg.image}
+                            alt="Attachment"
+                            className="max-w-[220px] sm:max-w-[280px] max-h-[220px] object-cover rounded-xl border border-gray-200 group-hover:opacity-90 transition shadow-sm"
+                          />
+                          <span className="text-[11px] text-orange-600 font-semibold group-hover:underline mt-1 flex items-center gap-1">
+                            🔍 View full image
+                          </span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
             ))}
           </div>
+
           <h4 className="text-sm sm:text-base font-bold text-gray-900 mb-3">Reply to Customer</h4>
           <textarea
             value={reply}
@@ -195,32 +260,69 @@ function TicketModal({ ticket, onClose }) {
             rows={4}
             className="w-full px-3 sm:px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition resize-none mb-3"
           />
+
+          {/* Attached image preview */}
+          {attachedImage && (
+            <div className="mb-3 relative inline-block border border-orange-200 rounded-xl p-1.5 bg-orange-50/60 shadow-sm">
+              <img
+                src={attachedImage}
+                alt="Upload preview"
+                className="max-h-24 max-w-[200px] object-cover rounded-lg border border-orange-100"
+              />
+              <button
+                type="button"
+                onClick={() => setAttachedImage("")}
+                className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow hover:bg-red-600 cursor-pointer"
+                title="Remove image"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 sm:gap-3">
-            <button className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm text-gray-600 font-medium hover:bg-gray-50 transition-colors flex-shrink-0">
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              accept="image/*"
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingImage}
+              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm text-gray-600 font-medium hover:bg-gray-50 transition-colors flex-shrink-0 cursor-pointer"
+            >
               <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
               </svg>
-              Attach File
+              {uploadingImage ? "Uploading..." : attachedImage ? "Change Image" : "Attach File"}
             </button>
             <button
               onClick={async () => {
-                if (!hasText) return;
+                if (!hasContent || sending) return;
+                setSending(true);
                 try {
-                  await supportAPI.reply(ticket._id, reply, "in-progress");
+                  await supportAPI.reply(ticket._id, reply, "in-progress", attachedImage);
                   setReply("");
+                  setAttachedImage("");
                   toast.success("Reply sent successfully!");
+                  if (onReplySuccess) onReplySuccess();
                 } catch (err) {
                   toast.error("Failed to send reply: " + err.message);
+                } finally {
+                  setSending(false);
                 }
               }}
-              disabled={!hasText}
+              disabled={!hasContent || sending || uploadingImage}
               className={`flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-white text-xs sm:text-sm font-semibold transition-all flex-shrink-0
-                ${hasText ? "bg-orange-400 hover:bg-orange-500 cursor-pointer" : "bg-orange-200 cursor-not-allowed"}`}
+                ${hasContent && !sending && !uploadingImage ? "bg-orange-500 hover:bg-orange-600 cursor-pointer" : "bg-orange-300 cursor-not-allowed"}`}
             >
               <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
               </svg>
-              Send Reply
+              {sending ? "Sending..." : "Send Reply"}
             </button>
           </div>
         </div>
@@ -312,12 +414,13 @@ export default function Support() {
   const [priorityFilter, setPriorityFilter] = useState("All Priority");
   const [selectedTicket, setSelectedTicket] = useState(null);
 
-  useEffect(() => {
-    supportAPI.getAll()
+  const fetchTickets = () => {
+    supportAPI
+      .getAll()
       .then((res) => {
         const data = Array.isArray(res) ? res : res.tickets || [];
         if (Array.isArray(data)) {
-          const mapped = data.map((t, i) => ({
+          const mapped = data.map((t) => ({
             id: `TCK-${(t._id || "101").slice(-4).toUpperCase()}`,
             _id: t._id,
             title: t.subject,
@@ -326,24 +429,59 @@ export default function Support() {
             category: "General Inquiry",
             date: new Date(t.createdAt || Date.now()).toLocaleDateString(),
             priority: (t.priority || "medium").toUpperCase(),
-            status: t.status === "open" ? "Open" : t.status === "in-progress" ? "Pending" : "Closed",
+            status:
+              t.status === "open"
+                ? "Open"
+                : t.status === "in-progress"
+                ? "Pending"
+                : t.status === "resolved"
+                ? "Resolved"
+                : "Closed",
             assignedTo: "Support Agent",
-            conversation: [
-              { sender: t.userId?.name || "Customer", role: "Customer", message: t.message, time: "Initial Query", initials: (t.userId?.name || "C").slice(0, 2).toUpperCase(), color: "bg-blue-500" },
-              ...(t.adminReply || []).map((r) => ({
-                sender: "Admin",
-                role: "Admin",
-                message: r.message,
-                time: new Date(r.createdAt || Date.now()).toLocaleTimeString(),
-                initials: "AD",
-                color: "bg-orange-500",
-              })),
-            ],
+            conversation: (t.messages && t.messages.length > 0)
+              ? t.messages.map((m) => {
+                  const isAdmin = m.senderRole === "admin" || m.senderRole === "Admin";
+                  return {
+                    sender: isAdmin ? (m.senderName || "Support Agent") : (t.userId?.name || m.senderName || "Customer"),
+                    role: isAdmin ? "Admin" : "Customer",
+                    message: m.message,
+                    image: m.image || (m.attachments && m.attachments[0]) || "",
+                    attachments: m.attachments || (m.image ? [m.image] : []),
+                    time: new Date(m.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    initials: isAdmin ? "AD" : ((t.userId?.name || m.senderName || "C").slice(0, 2).toUpperCase()),
+                    color: isAdmin ? "bg-orange-500" : "bg-blue-500",
+                  };
+                })
+              : [
+                  {
+                    sender: t.userId?.name || "Customer",
+                    role: "Customer",
+                    message: t.message,
+                    image: t.image || (t.attachments && t.attachments[0]) || "",
+                    time: "Initial Query",
+                    initials: (t.userId?.name || "C").slice(0, 2).toUpperCase(),
+                    color: "bg-blue-500",
+                  },
+                  ...(t.adminReply || []).map((r) => ({
+                    sender: "Admin",
+                    role: "Admin",
+                    message: r.message,
+                    image: r.image || "",
+                    time: new Date(r.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    initials: "AD",
+                    color: "bg-orange-500",
+                  })),
+                ],
           }));
           setTickets(mapped);
+          setSelectedTicket((prev) => (prev ? mapped.find((m) => m._id === prev._id) || null : null));
         }
       })
       .catch((err) => console.error("Support tickets fetch error:", err));
+  };
+
+  useEffect(() => {
+    fetchTickets();
   }, []);
 
   const stats = useMemo(() => ({
@@ -352,10 +490,15 @@ export default function Support() {
     resolvedCount: tickets.filter((t) => t.status === "Resolved").length,
   }), [tickets]);
 
-  const handleStatusChange = (ticketId, newStatus) => {
-    setTickets((prev) => prev.map((t) => t.id === ticketId ? { ...t, status: newStatus } : t));
-    if (selectedTicket?.id === ticketId) {
-      setSelectedTicket((prev) => ({ ...prev, status: newStatus }));
+  const handleStatusChange = async (ticketId, newStatus) => {
+    try {
+      const target = tickets.find((t) => t.id === ticketId || t._id === ticketId);
+      if (!target?._id) return;
+      await supportAPI.updateStatus(target._id, newStatus.toLowerCase());
+      toast.success(`Ticket marked as ${newStatus}`);
+      fetchTickets();
+    } catch (err) {
+      toast.error("Failed to update status: " + err.message);
     }
   };
 
@@ -368,7 +511,13 @@ export default function Support() {
 
   return (
     <div className="min-h-screen bg-gray-50 p-3 sm:p-6">
-      {selectedTicket && <TicketModal ticket={selectedTicket} onClose={() => setSelectedTicket(null)} />}
+      {selectedTicket && (
+        <TicketModal
+          ticket={selectedTicket}
+          onClose={() => setSelectedTicket(null)}
+          onReplySuccess={fetchTickets}
+        />
+      )}
 
       <div className="mb-4 sm:mb-6">
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Support</h1>

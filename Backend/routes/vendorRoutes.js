@@ -11,6 +11,7 @@ import {
   adminDeleteVendor,
   adminUpdateRevenue,
   adminCreateVendor,
+  adminUpdateVendor,
 } from "../controllers/vendorController.js";
 import { protect } from "../middlewares/authMiddleware.js";
 
@@ -23,6 +24,8 @@ router.get("/dropdown", getVendorDropdown);          // GET /api/vendor/dropdown
 router.get("/admin/all", adminGetAllVendors);       // GET /api/vendor/admin/all
 router.get("/", getAllApprovedVendors);             // GET /api/vendor
 router.post("/", adminCreateVendor);                 // POST /api/vendor
+router.put("/:id", adminUpdateVendor);               // PUT /api/vendor/:id
+router.patch("/:id", adminUpdateVendor);             // PATCH /api/vendor/:id
 router.put("/:id/status", adminUpdateApprovalStatus); // PUT /api/vendor/:id/status
 router.delete("/:id", adminDeleteVendor);           // DELETE /api/vendor/:id
 router.get("/:id", getVendorById);                  // GET /api/vendor/:id

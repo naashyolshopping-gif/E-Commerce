@@ -24,8 +24,11 @@ async function testFlow() {
   console.log("Ordered product:", orderedProduct?.title, orderedProduct?._id);
   console.log("Not ordered product:", notOrderedProduct?.title, notOrderedProduct?._id);
 
+  // const BASE_URL = "http://localhost:5000";
+  const BASE_URL = "https://naashyol-backend.onrender.com";
+
   // Login as Sophia
-  const loginRes = await fetch("http://localhost:5000/api/auth/login", {
+  const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: "user@naashyol.com", password: "password123" }),
@@ -35,13 +38,13 @@ async function testFlow() {
   console.log("Sophia logged in:", !!token);
 
   // 1. Check can-review for not ordered product
-  const canReviewNotOrdered = await fetch(`http://localhost:5000/api/reviews/can-review/${notOrderedProduct._id}`, {
+  const canReviewNotOrdered = await fetch(`${BASE_URL}/api/reviews/can-review/${notOrderedProduct._id}`, {
     headers: { Authorization: `Bearer ${token}` },
   }).then(r => r.json());
   console.log("Can Sophia review not ordered product?:", canReviewNotOrdered);
 
   // 2. Try to post review for not ordered product (expect 403)
-  const failRes = await fetch("http://localhost:5000/api/reviews", {
+  const failRes = await fetch(`${BASE_URL}/api/reviews`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -58,14 +61,15 @@ async function testFlow() {
   console.log("Post review error message:", failData.message);
 
   // 3. Check can-review for ordered product
-  const canReviewOrdered = await fetch(`http://localhost:5000/api/reviews/can-review/${orderedProduct._id}`, {
+  const canReviewOrdered = await fetch(`${BASE_URL}/api/reviews/can-review/${orderedProduct._id}`, {
     headers: { Authorization: `Bearer ${token}` },
   }).then(r => r.json());
   console.log("Can Sophia review ordered product?:", canReviewOrdered);
 
   // 4. Test admin reviews endpoint
-  const adminRes = await fetch("http://localhost:5000/api/reviews/admin", {
-    headers: { Origin: "http://localhost:5173" },
+  const adminRes = await fetch(`${BASE_URL}/api/reviews/admin`, {
+    // headers: { Origin: "http://localhost:5173" },
+    headers: { Origin: "https://naashyol-frontend-client1.vercel.app" },
   });
   console.log("Admin reviews status:", adminRes.status);
   const adminData = await adminRes.json();

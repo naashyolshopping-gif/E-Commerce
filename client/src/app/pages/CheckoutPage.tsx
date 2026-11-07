@@ -261,7 +261,7 @@ export function CheckoutPage() {
       }
 
       const orderData = {
-        couponCode: appliedCoupon?.code,
+        couponCode: appliedCoupon?.code || undefined,
         productReferrals,
         useReferralPoints: useReferralPoints && referralPointsDiscount > 0,
         referralPointsToUse: referralPointsDiscount,
@@ -601,7 +601,7 @@ export function CheckoutPage() {
             }
 
             const orderData = {
-              couponCode: appliedCoupon?.code,
+              couponCode: appliedCoupon?.code || undefined,
               productReferrals,
               useReferralPoints: useReferralPoints && referralPointsDiscount > 0,
               referralPointsToUse: referralPointsDiscount,

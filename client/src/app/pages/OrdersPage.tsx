@@ -15,6 +15,7 @@ import {
   Box,
   XCircle,
   AlertTriangle,
+  AlertCircle,
   Tag,
   Gift,
 } from "lucide-react";
@@ -102,6 +103,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
           dateTime: order.createdAt,
           status: displayStatus,
           orderStatus: order.orderStatus,
+          cancellationReason: order.cancellationReason || order.rejectionReason || order.returnRejectionReason || "",
           returnStatus: retStatus,
           returnId: order.returnId,
           refundAmount: order.refundAmount,
@@ -228,6 +230,31 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
       default:
         return { label: returnStatus || "N/A", class: "bg-muted text-muted-foreground border-gray-200" };
     }
+  };
+
+  const canOrderPayNow = (ord: any) => {
+    if (!ord) return false;
+    const pStatus = (ord.paymentStatus || "").toLowerCase();
+    const isPaid = pStatus === "paid" || pStatus === "completed" || pStatus === "refunded";
+    if (isPaid) return false;
+
+    const oStatus = (ord.orderStatus || ord.status || "").toLowerCase();
+    const isTerminated =
+      oStatus === "cancelled" ||
+      oStatus === "refunded" ||
+      oStatus === "returned" ||
+      oStatus === "refund";
+    if (isTerminated) return false;
+
+    const retStatus = (ord.returnStatus || "").toLowerCase();
+    const isReturnActive =
+      retStatus === "refunded" ||
+      retStatus === "returned" ||
+      retStatus === "approved" ||
+      retStatus === "pending";
+    if (isReturnActive) return false;
+
+    return true;
   };
 
   const handleViewDetails = (order: any) => {
@@ -503,6 +530,29 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                 </div>
               </div>
 
+              {/* Cancellation / Rejection alert banner */}
+              {(order.status === "Cancelled" || order.status === "Return Rejected" || order.cancellationReason) && order.cancellationReason && (
+                <div className="mt-3 mb-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs sm:text-sm text-rose-800 dark:text-rose-300 flex items-start gap-2.5">
+                  <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                  <div className="flex-1">
+                    <span className="font-semibold">
+                      {order.status === "Return Rejected" ? "Return Rejection Reason: " : "Admin Cancellation / Rejection Reason: "}
+                    </span>
+                    <span>{order.cancellationReason}</span>
+                  </div>
+                  {order.status === "Return Rejected" && (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => router.push(`/returns-refunds?track=${encodeURIComponent(order.orderNumber)}`)}
+                      className="h-7 text-xs px-2.5 shrink-0"
+                    >
+                      Dispute
+                    </Button>
+                  )}
+                </div>
+              )}
+
               {/* Order Items matching screenshot */}
               <div className="space-y-3 mb-6 mt-4">
                 {order.items.map((item: any, idx: number) => (
@@ -605,7 +655,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                   </Button>
                 )}
 
-                {order.paymentStatus !== "paid" && order.status !== "Cancelled" && (
+                {canOrderPayNow(order) && (
                   <Button
                     onClick={() => handlePayNow(order.rawId)}
                     className="flex-1 min-w-[120px] h-10 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-medium text-xs sm:text-sm shadow-md"
@@ -681,6 +731,16 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                   </p>
                 </div>
               </div>
+
+              {selectedOrder.cancellationReason && (
+                <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs sm:text-sm text-rose-800 dark:text-rose-300 flex items-start gap-2.5">
+                  <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                  <div>
+                    <span className="font-semibold">Reason for Cancellation / Rejection: </span>
+                    <span>{selectedOrder.cancellationReason}</span>
+                  </div>
+                </div>
+              )}
 
               <Separator />
 
@@ -848,7 +908,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     )}
                   </p>
                   
-                  {selectedOrder.paymentMethod === "cod" && selectedOrder.paymentStatus !== "paid" && selectedOrder.status !== "Cancelled" && (
+                  {selectedOrder.paymentMethod === "cod" && canOrderPayNow(selectedOrder) && (
                     <Button 
                       onClick={() => handlePayNow(selectedOrder.rawId)}
                       className="mt-3 w-full bg-[var(--primary-color)] text-white hover:bg-orange-600"

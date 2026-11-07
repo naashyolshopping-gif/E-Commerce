@@ -1,11 +1,22 @@
 import { useState, useEffect } from "react";
-import { RotateCcw, Package, CheckCircle, XCircle, AlertCircle, Clock, Search, Truck, ArrowRight, DollarSign } from "lucide-react";
+import { RotateCcw, Package, CheckCircle, XCircle, AlertCircle, Clock, Search, Truck, ArrowRight, DollarSign, Upload, X } from "lucide-react";
 import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Separator } from "../components/ui/separator";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { toast } from "sonner";
 import Link from "next/link";
-import { returnsApi, cmsApi } from "../../services/api";
+import { returnsApi, cmsApi, uploadApi } from "../../services/api";
+
+const DEFAULT_DISPUTE_REASONS = [
+  "Item was defective / damaged upon unboxing",
+  "Rejection reason given by admin is inaccurate",
+  "Product is unworn, unwashed with all tags intact",
+  "Received wrong item / wrong model entirely",
+  "Courier issue / package damaged in transit",
+  "Other (Provide details below)",
+];
 
 export function ReturnsRefundsPage() {
   const [trackQuery, setTrackQuery] = useState("");
@@ -15,6 +26,98 @@ export function ReturnsRefundsPage() {
   const [myReturns, setMyReturns] = useState<any[]>([]);
   const [myReturnsLoading, setMyReturnsLoading] = useState(false);
   const [faqs, setFaqs] = useState<Array<{ question: string; answer: string; category?: string }>>([]);
+
+  // Dispute modal states
+  const [disputeModalOpen, setDisputeModalOpen] = useState(false);
+  const [selectedReturnForDispute, setSelectedReturnForDispute] = useState<any>(null);
+  const [disputeReason, setDisputeReason] = useState(DEFAULT_DISPUTE_REASONS[0]);
+  const [customDisputeReason, setCustomDisputeReason] = useState("");
+  const [disputeDetails, setDisputeDetails] = useState("");
+  const [disputeImages, setDisputeImages] = useState<string[]>([]);
+  const [uploadingDisputeImage, setUploadingDisputeImage] = useState(false);
+  const [submittingDispute, setSubmittingDispute] = useState(false);
+
+  const openDisputeModal = (ret: any) => {
+    setSelectedReturnForDispute(ret);
+    setDisputeReason(DEFAULT_DISPUTE_REASONS[0]);
+    setCustomDisputeReason("");
+    setDisputeDetails("");
+    setDisputeImages([]);
+    setDisputeModalOpen(true);
+  };
+
+  const handleDisputeImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setUploadingDisputeImage(true);
+    const newImgs: string[] = [];
+
+    for (const file of Array.from(files)) {
+      try {
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+
+        try {
+          const res = await uploadApi.uploadBase64({ image: base64, folder: "disputes" });
+          if (res?.url) {
+            newImgs.push(res.url);
+          } else {
+            newImgs.push(base64);
+          }
+        } catch (_) {
+          newImgs.push(base64);
+        }
+      } catch (fErr) {
+        console.error("Dispute file reading error:", fErr);
+      }
+    }
+
+    if (newImgs.length > 0) {
+      setDisputeImages((prev) => [...prev, ...newImgs]);
+      toast.success(`${newImgs.length} proof image(s) attached`);
+    }
+    setUploadingDisputeImage(false);
+  };
+
+  const handleSubmitDispute = async () => {
+    if (!selectedReturnForDispute) return;
+    const finalReason = disputeReason.startsWith("Other") ? customDisputeReason.trim() : disputeReason;
+    if (!finalReason) {
+      toast.error("Please provide a dispute reason");
+      return;
+    }
+    if (disputeImages.length === 0) {
+      toast.error("Proof photo is mandatory for dispute submission. Please upload at least 1 image.");
+      return;
+    }
+
+    setSubmittingDispute(true);
+    try {
+      await returnsApi.submitDispute(selectedReturnForDispute._id, {
+        reason: finalReason,
+        details: disputeDetails,
+        images: disputeImages,
+      });
+
+      toast.success("Dispute submitted successfully! Our senior support team will review your case.");
+      setDisputeModalOpen(false);
+      // Reload my returns
+      const updated = await returnsApi.myReturns();
+      if (Array.isArray(updated)) setMyReturns(updated);
+      if (trackedReturn && trackedReturn._id === selectedReturnForDispute._id) {
+        executeTrack(selectedReturnForDispute._id);
+      }
+    } catch (err: any) {
+      toast.error("Failed to submit dispute: " + (err.message || "Error"));
+    } finally {
+      setSubmittingDispute(false);
+    }
+  };
 
   useEffect(() => {
     cmsApi.getFaqs()
@@ -361,6 +464,36 @@ export function ReturnsRefundsPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Admin Rejection & Dispute Section */}
+                {trackedReturn.status === "rejected" && (
+                  <div className="mt-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="size-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <h5 className="font-semibold text-red-900 dark:text-red-300 text-sm">Return Request Rejected</h5>
+                        <p className="text-xs text-red-700 dark:text-red-400 mt-1">
+                          <b>Reason from Admin:</b> {trackedReturn.adminNotes || "Return could not be accepted under standard terms."}
+                        </p>
+                        {!trackedReturn.dispute?.isDisputed ? (
+                          <div className="mt-3">
+                            <Button
+                              size="sm"
+                              onClick={() => openDisputeModal(trackedReturn)}
+                              className="bg-red-600 hover:bg-red-700 text-white font-medium text-xs shadow-sm"
+                            >
+                              Apply for Dispute / Appeal
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="mt-3 p-2.5 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-900/40 text-xs text-amber-800 dark:text-amber-300">
+                            <span className="font-semibold">Dispute Under Review:</span> {trackedReturn.dispute.reason}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -397,6 +530,27 @@ export function ReturnsRefundsPage() {
                     <p className="text-xs text-muted-foreground line-clamp-2 mb-3">
                       Reason: {item.reason || item.items?.[0]?.reason || "Return requested"}
                     </p>
+                    {item.status === "rejected" && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50">
+                        <p className="text-[11px] text-red-700 dark:text-red-300">
+                          <b>Rejection Reason:</b> {item.adminNotes || "Rejected by administrator"}
+                        </p>
+                        {!item.dispute?.isDisputed ? (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => openDisputeModal(item)}
+                            className="mt-2 h-7 px-2.5 text-[11px] w-full"
+                          >
+                            Apply for Dispute / Appeal
+                          </Button>
+                        ) : (
+                          <span className="inline-block mt-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-900/40">
+                            Dispute: {item.dispute.status}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="border-t pt-3 mt-2 flex items-center justify-between text-xs">
                     <span className="font-medium text-orange-600">
@@ -700,6 +854,124 @@ export function ReturnsRefundsPage() {
             <Link href="/help-center">Contact Support</Link>
           </Button>
         </div>
+
+        {/* Dispute Modal */}
+        {selectedReturnForDispute && (
+          <Dialog open={disputeModalOpen} onOpenChange={setDisputeModalOpen}>
+            <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle className="text-xl font-bold flex items-center gap-2 text-red-600">
+                  <AlertCircle className="size-5" />
+                  Submit Return Dispute / Appeal
+                </DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-4 py-2">
+                <div className="p-3 bg-red-50 dark:bg-red-950/30 rounded-lg border border-red-200 dark:border-red-900/50 text-xs text-red-800 dark:text-red-300">
+                  <p className="font-semibold mb-0.5">Admin's Original Rejection Reason:</p>
+                  <p>{selectedReturnForDispute.adminNotes || "Return request was rejected."}</p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground mb-1 block">
+                    Select Dispute Reason *
+                  </label>
+                  <select
+                    value={disputeReason}
+                    onChange={(e) => setDisputeReason(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-border bg-background focus:ring-1 focus:ring-orange-500 outline-none"
+                  >
+                    {DEFAULT_DISPUTE_REASONS.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {disputeReason.startsWith("Other") && (
+                  <div>
+                    <label className="text-xs font-semibold text-foreground mb-1 block">
+                      Custom Dispute Reason *
+                    </label>
+                    <input
+                      type="text"
+                      value={customDisputeReason}
+                      onChange={(e) => setCustomDisputeReason(e.target.value)}
+                      placeholder="State your specific dispute grounds..."
+                      className="w-full text-xs p-2.5 rounded-lg border border-border bg-background outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground mb-1 block">
+                    Detailed Explanation (Optional)
+                  </label>
+                  <textarea
+                    value={disputeDetails}
+                    onChange={(e) => setDisputeDetails(e.target.value)}
+                    placeholder="Explain why the return should be re-evaluated..."
+                    rows={3}
+                    className="w-full text-xs p-2.5 rounded-lg border border-border bg-background resize-none outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground mb-1 flex items-center justify-between">
+                    <span>Proof Images (Mandatory) <span className="text-red-500">*</span></span>
+                    {uploadingDisputeImage && <span className="text-orange-500 animate-pulse font-normal">Uploading...</span>}
+                  </label>
+                  <div className="border-2 border-dashed border-border rounded-lg p-4 text-center cursor-pointer hover:border-orange-500 transition-colors">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={uploadingDisputeImage}
+                      onChange={handleDisputeImageUpload}
+                      id="disputeImageUpload"
+                      className="hidden"
+                    />
+                    <label htmlFor="disputeImageUpload" className="cursor-pointer block">
+                      <Upload className="size-6 text-muted-foreground mx-auto mb-1" />
+                      <p className="text-xs font-medium text-foreground">Click to upload dispute proof photo(s) *</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">At least 1 photo showing condition / packaging is required</p>
+                    </label>
+                  </div>
+
+                  {disputeImages.length > 0 && (
+                    <div className="flex gap-2 flex-wrap mt-2">
+                      {disputeImages.map((img, i) => (
+                        <div key={i} className="relative size-14 rounded border overflow-hidden group">
+                          <img src={img} alt="" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => setDisputeImages(prev => prev.filter((_, idx) => idx !== i))}
+                            className="absolute top-0.5 right-0.5 size-4 bg-red-600 text-white rounded-full flex items-center justify-center opacity-80 hover:opacity-100"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                  <Button variant="outline" size="sm" onClick={() => setDisputeModalOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={submittingDispute || uploadingDisputeImage || disputeImages.length === 0}
+                    onClick={handleSubmitDispute}
+                    className="bg-red-600 hover:bg-red-700 text-white font-medium"
+                  >
+                    {submittingDispute ? "Submitting..." : "Submit Dispute"}
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
     </div>
   );

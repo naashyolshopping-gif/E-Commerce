@@ -5,9 +5,142 @@ import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Inventory from "../models/Inventory.js";
-import { calculateStatus } from "./inventoryController.js";
+import { calculateStatus, syncFaqsToCms } from "./inventoryController.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
+
+export const normalizeCombinationKey = (attributes) => {
+  if (!Array.isArray(attributes) || attributes.length === 0) return "";
+  return [...attributes]
+    .map((a) => ({
+      name: String(a?.name || "").trim().toLowerCase(),
+      value: String(a?.value || "").trim().toLowerCase(),
+    }))
+    .filter((a) => a.name && a.value)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((a) => `${a.name}:${a.value}`)
+    .join("|");
+};
+
+export const cartesianProduct = (attributeLists) => {
+  if (!attributeLists || attributeLists.length === 0) return [];
+  return attributeLists.reduce(
+    (acc, list) => {
+      const res = [];
+      acc.forEach((existingComb) => {
+        list.forEach((item) => {
+          res.push([...existingComb, item]);
+        });
+      });
+      return res;
+    },
+    [[]]
+  );
+};
+
+export const generateVariantsFromAttributes = ({
+  attributes = [],
+  basePrice = 0,
+  compareAtPrice = null,
+  baseStock = 0,
+  baseSku = "SKU",
+  existingVariants = [],
+  maxLimit = 150,
+}) => {
+  const activeAttrs = attributes
+    .filter((a) => a && a.name && a.values && a.values.length > 0 && a.isVariant !== false)
+    .map((a) => ({
+      name: a.name.trim(),
+      slug: (a.slug || a.name).trim().toLowerCase().replace(/\s+/g, "-"),
+      values: Array.from(new Set(a.values.map((v) => String(v).trim()).filter(Boolean))),
+      isVariant: true,
+    }))
+    .filter((a) => a.values.length > 0);
+
+  if (activeAttrs.length === 0) {
+    return { combinations: [], totalCount: 0, attributes: [] };
+  }
+
+  const totalCount = activeAttrs.reduce((acc, a) => acc * a.values.length, 1);
+  if (totalCount > maxLimit) {
+    throw new Error(`Total combinations (${totalCount}) exceeds maximum safety limit of ${maxLimit}. Please reduce attribute options.`);
+  }
+
+  const attrLists = activeAttrs.map((a) =>
+    a.values.map((val) => ({ name: a.name, value: val }))
+  );
+
+  const rawCombinations = cartesianProduct(attrLists);
+
+  const existingMap = new Map();
+  if (Array.isArray(existingVariants)) {
+    existingVariants.forEach((v) => {
+      const key = v.combinationKey || normalizeCombinationKey(v.attributes);
+      if (key) {
+        existingMap.set(key, v);
+      }
+    });
+  }
+
+  const cleanBaseSku = String(baseSku || "SKU")
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, "")
+    .slice(0, 16);
+
+  const combinations = rawCombinations.map((combAttrs, index) => {
+    const combKey = normalizeCombinationKey(combAttrs);
+    const existing = existingMap.get(combKey);
+
+    if (existing) {
+      return {
+        _id: existing._id,
+        sku: existing.sku,
+        attributes: combAttrs,
+        combinationKey: combKey,
+        sellingPrice: existing.sellingPrice !== undefined ? Number(existing.sellingPrice) : Number(basePrice) || 0,
+        compareAtPrice: existing.compareAtPrice !== undefined ? existing.compareAtPrice : compareAtPrice,
+        currentStock: existing.currentStock !== undefined ? Number(existing.currentStock) : Number(baseStock) || 0,
+        image: existing.image || "",
+        images: existing.images || (existing.image ? [existing.image] : []),
+        warehouse: existing.warehouse || "",
+        isActive: existing.isActive !== false,
+        isExisting: true,
+      };
+    }
+
+    const suffix = combAttrs
+      .map((a) =>
+        a.value
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "")
+          .slice(0, 4)
+      )
+      .filter(Boolean)
+      .join("-");
+
+    const generatedSku = `${cleanBaseSku}-${suffix || index + 1}`;
+
+    return {
+      sku: generatedSku,
+      attributes: combAttrs,
+      combinationKey: combKey,
+      sellingPrice: Number(basePrice) || 0,
+      compareAtPrice: compareAtPrice != null && compareAtPrice !== "" ? Number(compareAtPrice) : null,
+      currentStock: Number(baseStock) || 0,
+      image: "",
+      images: [],
+      warehouse: "",
+      isActive: true,
+      isExisting: false,
+    };
+  });
+
+  return {
+    combinations,
+    totalCount: combinations.length,
+    attributes: activeAttrs,
+  };
+};
 
 // ── Get All Products ──
 export const getProducts = asyncHandler(async (req, res) => {
@@ -221,6 +354,25 @@ export const createProduct = asyncHandler(async (req, res) => {
     specifications = [];
   }
 
+  let faqs = req.body.faqs || [];
+  if (typeof faqs === "string") {
+    try {
+      faqs = JSON.parse(faqs);
+    } catch (e) {
+      faqs = [];
+    }
+  }
+  if (Array.isArray(faqs)) {
+    faqs = faqs
+      .map(f => ({
+        question: typeof f?.question === "string" ? f.question.trim() : String(f?.question || "").trim(),
+        answer: typeof f?.answer === "string" ? f.answer.trim() : String(f?.answer || "").trim(),
+      }))
+      .filter(f => f.question || f.answer);
+  } else {
+    faqs = [];
+  }
+
   let inventoryDoc = null;
   const inventoryId = req.body.inventoryId || req.body.inventory || null;
   if (inventoryId) {
@@ -240,34 +392,78 @@ export const createProduct = asyncHandler(async (req, res) => {
   const finalSku = req.body.sku || inventoryDoc?.sku || `SKU-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
   let variants = req.body.variants;
+  const seenSkus = new Set();
+  const seenCombKeys = new Set();
+
   if (!variants || !Array.isArray(variants) || variants.length === 0) {
     const price = Number(req.body.price) || inventoryDoc?.price || 99;
     const stock = req.body.stock !== undefined ? Number(req.body.stock) : (inventoryDoc?.currentStock ?? 10);
     variants = [{
       sku: finalSku,
+      attributes: [],
+      combinationKey: "",
       sellingPrice: price,
+      compareAtPrice: req.body.compareAtPrice ? Number(req.body.compareAtPrice) : null,
       currentStock: stock,
+      warehouse: req.body.warehouse || inventoryDoc?.warehouse || "",
       isActive: req.body.isActive !== undefined ? req.body.isActive : true,
     }];
   } else {
-    variants = variants.map((v, idx) => ({
-      ...v,
-      sku: v.sku || `${finalSku}-VAR-${idx + 1}`
-    }));
+    variants = variants.map((v, idx) => {
+      const combKey = normalizeCombinationKey(v.attributes);
+      let sku = v.sku?.trim() || `${finalSku}-VAR-${idx + 1}`;
+      if (seenSkus.has(sku)) {
+        sku = `${sku}-${idx + 1}`;
+      }
+      seenSkus.add(sku);
+      if (combKey) seenCombKeys.add(combKey);
+
+      return {
+        ...v,
+        sku,
+        attributes: Array.isArray(v.attributes) ? v.attributes : [],
+        combinationKey: combKey,
+        sellingPrice: Number(v.sellingPrice) >= 0 ? Number(v.sellingPrice) : (Number(req.body.price) || 0),
+        compareAtPrice: v.compareAtPrice != null && v.compareAtPrice !== "" ? Number(v.compareAtPrice) : null,
+        currentStock: Number(v.currentStock) >= 0 ? Number(v.currentStock) : (Number(req.body.stock) || 0),
+        image: v.image || (Array.isArray(v.images) && v.images[0]) || "",
+        images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : []),
+        warehouse: v.warehouse || req.body.warehouse || inventoryDoc?.warehouse || "",
+        isActive: v.isActive !== false,
+      };
+    });
   }
 
   const rawSubCategory = req.body.subCategory || req.body.subcategory || "";
   const subCategory = typeof rawSubCategory === "string" ? rawSubCategory.trim() : "";
 
+  let attributes = [];
+  if (Array.isArray(req.body.attributes)) {
+    attributes = req.body.attributes
+      .filter((a) => a && a.name && Array.isArray(a.values) && a.values.length > 0)
+      .map((a) => ({
+        name: a.name.trim(),
+        slug: (a.slug || a.name).trim().toLowerCase().replace(/\s+/g, "-"),
+        values: Array.from(new Set(a.values.map((v) => String(v).trim()).filter(Boolean))),
+        isVariant: a.isVariant !== false,
+      }));
+  }
+
   const productData = {
     ...req.body,
     title,
     brand: brand || inventoryDoc?.brand || "Generic",
+    vendor: req.body.vendor || req.body.vendorId || inventoryDoc?.vendor || null,
+    paymentMethod: req.body.paymentMethod || "Bank Transfer",
+    paidAmount: Number(req.body.paidAmount) || inventoryDoc?.paidAmount || 0,
+    warehouse: req.body.warehouse || inventoryDoc?.warehouse || "",
     description: description || inventoryDoc?.description || "",
     category: categoryId,
     subCategory,
+    attributes,
     variants,
     specifications,
+    faqs: faqs.length > 0 ? faqs : (inventoryDoc?.faqs || []),
     inventory: finalInventoryId,
     createdBy: req.user?._id || new mongoose.Types.ObjectId(),
   };
@@ -276,6 +472,14 @@ export const createProduct = asyncHandler(async (req, res) => {
 
   const product = new Product(productData);
   const createdProduct = await product.save();
+
+  if (Array.isArray(createdProduct.faqs) && createdProduct.faqs.length > 0) {
+    try {
+      await syncFaqsToCms(createdProduct.faqs, "Products");
+    } catch (faqErr) {
+      console.error("Failed to sync FAQs to CMS:", faqErr);
+    }
+  }
 
   if (inventoryDoc) {
     try {
@@ -332,18 +536,57 @@ export const updateProduct = asyncHandler(async (req, res) => {
   const updateData = { ...req.body };
 
   if (updateData.variants && Array.isArray(updateData.variants)) {
-    const baseSku = product.variants?.[0]?.sku ? product.variants[0].sku.split('-VAR-')[0] : `SKU-${Date.now()}`;
-    updateData.variants = updateData.variants.map((v, idx) => {
-      // Re-use existing SKU if matching attributes
-      const existing = product.variants.find(oldV => 
-        oldV.attributes?.[0]?.name === v.attributes?.[0]?.name && 
-        oldV.attributes?.[0]?.value === v.attributes?.[0]?.value
-      );
-      return {
-        ...v,
-        sku: v.sku || existing?.sku || `${baseSku}-VAR-${idx + 1}`
-      };
+    const existingVariants = product.variants || [];
+    const existingById = new Map();
+    const existingByKey = new Map();
+    existingVariants.forEach((v) => {
+      if (v._id) existingById.set(v._id.toString(), v);
+      const k = v.combinationKey || normalizeCombinationKey(v.attributes);
+      if (k) existingByKey.set(k, v);
     });
+
+    const baseSku = product.variants?.[0]?.sku ? product.variants[0].sku.split('-VAR-')[0] : `SKU-${Date.now()}`;
+    const reconciledVariants = [];
+    const seenSkus = new Set();
+
+    updateData.variants.forEach((v, idx) => {
+      const combKey = normalizeCombinationKey(v.attributes);
+      const existing = (v._id && existingById.get(v._id.toString())) || (combKey && existingByKey.get(combKey));
+
+      let sku = v.sku?.trim() || existing?.sku || `${baseSku}-VAR-${idx + 1}`;
+      if (seenSkus.has(sku)) {
+        sku = `${sku}-${idx + 1}`;
+      }
+      seenSkus.add(sku);
+
+      reconciledVariants.push({
+        _id: existing?._id || v._id || new mongoose.Types.ObjectId(),
+        sku,
+        attributes: Array.isArray(v.attributes) ? v.attributes : [],
+        combinationKey: combKey,
+        sellingPrice: Number(v.sellingPrice) >= 0 ? Number(v.sellingPrice) : (existing?.sellingPrice || 0),
+        compareAtPrice: v.compareAtPrice != null && v.compareAtPrice !== "" ? Number(v.compareAtPrice) : null,
+        currentStock: Number(v.currentStock) >= 0 ? Number(v.currentStock) : (existing?.currentStock || 0),
+        image: v.image || (Array.isArray(v.images) && v.images[0]) || existing?.image || "",
+        images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : (existing?.images || [])),
+        warehouse: v.warehouse || existing?.warehouse || product.warehouse || "",
+        currentVendor: v.currentVendor || existing?.currentVendor || product.vendor || null,
+        isActive: v.isActive !== false,
+      });
+    });
+
+    updateData.variants = reconciledVariants;
+  }
+
+  if (Array.isArray(req.body.attributes)) {
+    updateData.attributes = req.body.attributes
+      .filter((a) => a && a.name && Array.isArray(a.values) && a.values.length > 0)
+      .map((a) => ({
+        name: a.name.trim(),
+        slug: (a.slug || a.name).trim().toLowerCase().replace(/\s+/g, "-"),
+        values: Array.from(new Set(a.values.map((v) => String(v).trim()).filter(Boolean))),
+        isVariant: a.isVariant !== false,
+      }));
   }
 
   if (req.body.subCategory !== undefined || req.body.subcategory !== undefined) {
@@ -398,6 +641,34 @@ export const updateProduct = asyncHandler(async (req, res) => {
     }
   }
 
+  if (req.body.faqs !== undefined) {
+    let faqs = req.body.faqs;
+    if (typeof faqs === "string") {
+      try {
+        faqs = JSON.parse(faqs);
+      } catch (e) {
+        faqs = [];
+      }
+    }
+    if (Array.isArray(faqs)) {
+      updateData.faqs = faqs
+        .map(f => ({
+          question: typeof f?.question === "string" ? f.question.trim() : String(f?.question || "").trim(),
+          answer: typeof f?.answer === "string" ? f.answer.trim() : String(f?.answer || "").trim(),
+        }))
+        .filter(f => f.question || f.answer);
+      if (updateData.faqs.length > 0) {
+        try {
+          await syncFaqsToCms(updateData.faqs, "Products");
+        } catch (faqErr) {
+          console.error("Failed to sync FAQs to CMS on update:", faqErr);
+        }
+      }
+    } else {
+      updateData.faqs = [];
+    }
+  }
+
   delete updateData.price;
   delete updateData.stock;
 
@@ -441,6 +712,10 @@ export const updateProduct = asyncHandler(async (req, res) => {
         }
         if (newTitle && inv.title !== newTitle) {
           inv.title = newTitle;
+          changed = true;
+        }
+        if (updateData.faqs !== undefined) {
+          inv.faqs = updateData.faqs;
           changed = true;
         }
         if (changed) {
@@ -495,4 +770,102 @@ export const deleteProduct = asyncHandler(async (req, res) => {
 
   res.json({ message: "Product deleted successfully" });
 
+});
+
+// ── Generate Product Variants (Cartesian Product) ──
+export const generateProductVariants = asyncHandler(async (req, res) => {
+  const { attributes, basePrice, compareAtPrice, baseStock, baseSku, existingVariants, maxLimit } = req.body;
+
+  try {
+    const result = generateVariantsFromAttributes({
+      attributes,
+      basePrice,
+      compareAtPrice,
+      baseStock,
+      baseSku,
+      existingVariants,
+      maxLimit,
+    });
+
+    res.json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+});
+
+// ── Get Product Variants ──
+export const getProductVariants = asyncHandler(async (req, res) => {
+  const product = await Product.findById(req.params.id);
+  if (!product) {
+    res.status(404);
+    throw new Error("Product not found");
+  }
+  res.json({
+    success: true,
+    variants: product.variants || [],
+    attributes: product.attributes || [],
+  });
+});
+
+// ── Update Single Product Variant ──
+export const updateProductVariant = asyncHandler(async (req, res) => {
+  const { id, variantId } = req.params;
+  const product = await Product.findById(id);
+  if (!product) {
+    res.status(404);
+    throw new Error("Product not found");
+  }
+
+  const variant = product.variants.id(variantId);
+  if (!variant) {
+    res.status(404);
+    throw new Error("Variant not found");
+  }
+
+  const { sku, sellingPrice, compareAtPrice, currentStock, image, isActive, warehouse } = req.body;
+  if (sku) variant.sku = sku.trim();
+  if (sellingPrice !== undefined) variant.sellingPrice = Number(sellingPrice);
+  if (compareAtPrice !== undefined) variant.compareAtPrice = compareAtPrice ? Number(compareAtPrice) : null;
+  if (currentStock !== undefined) variant.currentStock = Number(currentStock);
+  if (image !== undefined) variant.image = image;
+  if (warehouse !== undefined) variant.warehouse = warehouse;
+  if (isActive !== undefined) variant.isActive = Boolean(isActive);
+
+  await product.save();
+  res.json({
+    success: true,
+    message: "Variant updated successfully",
+    data: variant,
+  });
+});
+
+// ── Toggle Single Product Variant Status ──
+export const toggleVariantStatus = asyncHandler(async (req, res) => {
+  const { id, variantId } = req.params;
+  const product = await Product.findById(id);
+  if (!product) {
+    res.status(404);
+    throw new Error("Product not found");
+  }
+
+  const variant = product.variants.id(variantId);
+  if (!variant) {
+    res.status(404);
+    throw new Error("Variant not found");
+  }
+
+  variant.isActive = !variant.isActive;
+  await product.save();
+
+  res.json({
+    success: true,
+    message: `Variant status updated to ${variant.isActive ? "active" : "inactive"}`,
+    data: variant,
+  });
 });

@@ -29,29 +29,28 @@ export const protect = async (req, res, next) => {
   }
 
   // Fallback ONLY for development requests originating strictly from the admin panel UI (:5173) without any token
-  const origin = req.headers.origin || "";
-  const referer = req.headers.referer || "";
-  const isAdminOrigin =
-    (origin.includes("localhost:5173") ||
-     origin.includes("127.0.0.1:5173") ||
-     referer.includes(":5173")) &&
-    !origin.includes(":3000") &&
-    !referer.includes(":3000");
-
-  if (isAdminOrigin && process.env.NODE_ENV !== "production") {
-    try {
-      const adminUser =
-        (await User.findOne({ role: "admin" })) ||
-        (await User.findOne({ email: "admin@naashyol.com" })) ||
-        (await User.findOne({ role: "superadmin" }));
-      if (adminUser) {
-        req.user = adminUser;
-        return next();
-      }
-    } catch (e) {
-      console.error("Dev admin fallback error:", e);
-    }
-  }
+  // const origin = req.headers.origin || "";
+  // const referer = req.headers.referer || "";
+  // const isAdminOrigin =
+  //   (origin.includes("localhost:5173") ||
+  //    origin.includes("127.0.0.1:5173") ||
+  //    referer.includes(":5173")) &&
+  //   !origin.includes(":3000") &&
+  //   !referer.includes(":3000");
+  // if (isAdminOrigin && process.env.NODE_ENV !== "production") {
+  //   try {
+  //     const adminUser =
+  //       (await User.findOne({ role: "admin" })) ||
+  //       (await User.findOne({ email: "admin@naashyol.com" })) ||
+  //       (await User.findOne({ role: "superadmin" }));
+  //     if (adminUser) {
+  //       req.user = adminUser;
+  //       return next();
+  //     }
+  //   } catch (e) {
+  //     console.error("Dev admin fallback error:", e);
+  //   }
+  // }
 
   return res.status(401).json({ message: "Not authorized" });
 };

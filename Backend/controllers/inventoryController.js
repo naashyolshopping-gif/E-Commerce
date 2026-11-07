@@ -2,12 +2,35 @@ import asyncHandler from "express-async-handler";
 import Inventory from "../models/Inventory.js";
 import Product from "../models/Product.js";
 import Category from "../models/Category.js";
+import Warehouse from "../models/Warehouse.js";
+import Faq from "../models/Faq.js";
 
 // Helper to determine status from stock
 export const calculateStatus = (stock, reorderPoint = 10) => {
   if (stock <= 0) return "out_of_stock";
   if (stock <= reorderPoint) return "low_stock";
   return "in_stock";
+};
+
+// Helper to sync product/inventory FAQs to the CMS FAQ collection
+export const syncFaqsToCms = async (faqs, category = "Products") => {
+  if (!Array.isArray(faqs) || faqs.length === 0) return;
+  for (const f of faqs) {
+    const q = typeof f?.question === "string" ? f.question.trim() : "";
+    const a = typeof f?.answer === "string" ? f.answer.trim() : "";
+    if (q && a) {
+      await Faq.findOneAndUpdate(
+        { question: q },
+        {
+          question: q,
+          answer: a,
+          category: category || "Products",
+          status: "Active",
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    }
+  }
 };
 
 // Helper to auto-heal inventory items whose linked product no longer exists in Product collection
@@ -133,7 +156,7 @@ export const getInventory = asyncHandler(async (req, res) => {
     }
 
     const inventory = await Inventory.find(filter)
-      .populate("category", "name")
+      .populate("category", "name code")
       .populate("product", "title isActive")
       .sort({ createdAt: -1 });
 
@@ -199,6 +222,7 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       deliveryCharge,
       description,
       specifications,
+      faqs,
       images,
     } = req.body;
 
@@ -220,11 +244,22 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
     const reorder = Number(reorderPoint ?? 10);
     const max = Number(maxCapacity ?? maxStock ?? 100);
 
-    // Resolve Category Name if only ID was passed
+    // Resolve Category Name & Codes
     let resolvedCategoryName = categoryName || "General";
-    if (category && (!categoryName || categoryName === "General")) {
+    let resolvedCategoryCode = req.body.categoryCode || "";
+    let resolvedSubCategoryCode = req.body.subCategoryCode || "";
+    if (category) {
       const catObj = await Category.findById(category);
-      if (catObj) resolvedCategoryName = catObj.name;
+      if (catObj) {
+        resolvedCategoryName = catObj.name;
+        if (!resolvedCategoryCode) resolvedCategoryCode = catObj.code || "";
+        if (subCategory) {
+          const subObj = catObj.subCategories?.find(
+            (sc) => (sc.name || "").toLowerCase() === subCategory.toLowerCase() || (sc.slug || "").toLowerCase() === subCategory.toLowerCase()
+          );
+          if (subObj && !resolvedSubCategoryCode) resolvedSubCategoryCode = subObj.code || "";
+        }
+      }
     }
 
     const newItem = await Inventory.create({
@@ -233,7 +268,9 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       brand: brand || vendor || "Generic",
       category: category || null,
       categoryName: resolvedCategoryName,
+      categoryCode: resolvedCategoryCode,
       subCategory: subCategory || "",
+      subCategoryCode: resolvedSubCategoryCode,
       warehouse: warehouse || "Central Hub - Mumbai",
       currentStock: stockQty,
       reorderPoint: reorder,
@@ -243,6 +280,7 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       deliveryCharge: Number(deliveryCharge) || 0,
       description: description || "",
       specifications: Array.isArray(specifications) ? specifications : [],
+      faqs: Array.isArray(faqs) ? faqs : [],
       images: Array.isArray(images) ? images : [],
       status: calculateStatus(stockQty, reorder),
       isAddedToProducts: false,
@@ -257,6 +295,27 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
         },
       ],
     });
+
+    // Update Warehouse currentOccupancy if warehouse is provided
+    if (newItem.warehouse && stockQty > 0) {
+      try {
+        await Warehouse.findOneAndUpdate(
+          { $or: [{ name: newItem.warehouse }, { code: newItem.warehouse }] },
+          { $inc: { currentOccupancy: stockQty } }
+        );
+      } catch (whErr) {
+        console.error("Failed to increment warehouse occupancy:", whErr);
+      }
+    }
+
+    // Sync FAQs to CMS FAQ collection if provided
+    if (Array.isArray(newItem.faqs) && newItem.faqs.length > 0) {
+      try {
+        await syncFaqsToCms(newItem.faqs, "Products");
+      } catch (faqErr) {
+        console.error("Failed to sync FAQs to CMS:", faqErr);
+      }
+    }
 
     res.status(201).json({
       success: true,
@@ -309,6 +368,19 @@ export const adjustStock = asyncHandler(async (req, res) => {
       { $set: { "variants.0.currentStock": newStock } }
     );
 
+    // Sync stock with warehouse
+    if (item.warehouse) {
+      try {
+        const delta = type === "in" ? qty : -qty;
+        await Warehouse.findOneAndUpdate(
+          { $or: [{ name: item.warehouse }, { code: item.warehouse }] },
+          { $inc: { currentOccupancy: delta } }
+        );
+      } catch (whErr) {
+        console.error("Failed to update warehouse occupancy on adjust:", whErr);
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: "Stock adjusted successfully",
@@ -345,9 +417,9 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
     }
 
     const allowed = [
-      "title", "brand", "warehouse", "category", "categoryName", "subCategory",
+      "title", "brand", "warehouse", "category", "categoryName", "categoryCode", "subCategory", "subCategoryCode",
       "price", "paidAmount", "deliveryCharge", "description", "specifications",
-      "images", "reorderPoint", "maxCapacity"
+      "faqs", "images", "reorderPoint", "maxCapacity"
     ];
 
     allowed.forEach((field) => {
@@ -355,6 +427,18 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
         item[field] = req.body[field];
       }
     });
+
+    if (req.body.faqs !== undefined && Array.isArray(req.body.faqs)) {
+      item.faqs = req.body.faqs
+        .map(f => ({ question: (f?.question || "").trim(), answer: (f?.answer || "").trim() }))
+        .filter(f => f.question || f.answer);
+      item.markModified("faqs");
+      try {
+        await syncFaqsToCms(item.faqs, "Products");
+      } catch (faqErr) {
+        console.error("Failed to sync updated FAQs to CMS:", faqErr);
+      }
+    }
 
     if (req.body.isAddedToProducts !== undefined) {
       item.isAddedToProducts = Boolean(req.body.isAddedToProducts);
@@ -375,6 +459,7 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
     if (req.body.title) updates.title = req.body.title;
     if (req.body.brand) updates.brand = req.body.brand;
     if (req.body.description) updates.description = req.body.description;
+    if (req.body.faqs !== undefined) updates.faqs = item.faqs;
     if (req.body.price !== undefined) updates["variants.0.sellingPrice"] = Number(req.body.price);
     if (req.body.currentStock !== undefined) updates["variants.0.currentStock"] = Number(req.body.currentStock);
 
@@ -425,6 +510,9 @@ export const resetInventoryProductStatus = asyncHandler(async (req, res) => {
 // @desc    Delete inventory item
 // @route   DELETE /api/inventory/:id
 export const deleteInventoryItem = asyncHandler(async (req, res) => {
+  if (req.user && req.user.role !== "superadmin") {
+    return res.status(403).json({ success: false, message: "Forbidden: Only Super Admin can delete inventory products." });
+  }
   try {
     const item = await Inventory.findByIdAndDelete(req.params.id);
     if (!item) {

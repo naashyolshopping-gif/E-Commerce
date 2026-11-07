@@ -8,12 +8,14 @@ import Coupon from "../models/Coupon.js";
 import User from "../models/User.js";
 import Inventory from "../models/Inventory.js";
 import Return from "../models/Return.js";
+import Warehouse from "../models/Warehouse.js";
 import { calculateStatus } from "./inventoryController.js";
 import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import { logTransaction } from "./transactionController.js";
 import Setting from "../models/Setting.js";
 import { sendOrderConfirmation } from "../utils/whatsappService.js";
+import { emitToAdmin } from "../utils/socket.js";
 
 const deductInventoryStock = async (product, sku, qty, reason = "Product sale (Order placed)") => {
   try {
@@ -35,6 +37,18 @@ const deductInventoryStock = async (product, sku, qty, reason = "Product sale (O
         date: new Date(),
       });
       await inv.save();
+
+      // Deduct warehouse stock (Item 16)
+      if (inv.warehouse) {
+        try {
+          await Warehouse.findOneAndUpdate(
+            { $or: [{ name: inv.warehouse }, { code: inv.warehouse }] },
+            { $inc: { currentOccupancy: -qty } }
+          );
+        } catch (whErr) {
+          console.error("Failed to deduct warehouse occupancy on order:", whErr);
+        }
+      }
     }
   } catch (err) {
     console.error("Error deducting inventory stock:", err);
@@ -61,6 +75,18 @@ const restoreInventoryStock = async (product, sku, qty, reason = "Stock restored
         date: new Date(),
       });
       await inv.save();
+
+      // Restore warehouse stock (Item 16)
+      if (inv.warehouse) {
+        try {
+          await Warehouse.findOneAndUpdate(
+            { $or: [{ name: inv.warehouse }, { code: inv.warehouse }] },
+            { $inc: { currentOccupancy: qty } }
+          );
+        } catch (whErr) {
+          console.error("Failed to restore warehouse occupancy:", whErr);
+        }
+      }
     }
   } catch (err) {
     console.error("Error restoring inventory stock:", err);
@@ -168,8 +194,10 @@ export const createOrder = asyncHandler(async (req, res) => {
     const product = await Product.findById(line.product._id);
     if (!product || !product.isActive) continue;
 
-    const variant = product.variants.find((v) => v.sku === line.sku);
-    if (!variant || !variant.isActive) continue;
+    const variant = (line.variantId && product.variants.id(line.variantId)) ||
+      product.variants.find((v) => v.sku === line.sku) ||
+      product.variants[0];
+    if (!variant || variant.isActive === false) continue;
 
     const qty = Math.min(line.quantity, variant.currentStock);
     if (qty < 1) continue;
@@ -180,12 +208,13 @@ export const createOrder = asyncHandler(async (req, res) => {
       : 0;
 
     const refCode = line.productReferralCode || (req.body.productReferrals && req.body.productReferrals[product._id.toString()]) || req.body.productReferralCode || null;
+    const cleanRefCode = refCode && typeof refCode === "string" && refCode.trim() ? refCode.trim() : null;
     let productReferrerId = null;
-    if (refCode) {
+    if (cleanRefCode) {
       const refUser = await User.findOne({
         $or: [
-          { referralCode: String(refCode).toUpperCase().trim() },
-          { referralCode: String(refCode).toLowerCase().trim() },
+          { referralCode: cleanRefCode.toUpperCase() },
+          { referralCode: cleanRefCode.toLowerCase() },
         ],
       }).select("_id");
       if (refUser && refUser._id.toString() !== req.user._id.toString()) {
@@ -195,8 +224,9 @@ export const createOrder = asyncHandler(async (req, res) => {
 
     items.push({
       productReferrer: productReferrerId,
-      productReferralCode: productReferrerId ? String(refCode).toUpperCase().trim() : null,
+      productReferralCode: productReferrerId && cleanRefCode ? cleanRefCode.toUpperCase() : null,
       productId: product._id,
+      variantId: variant._id,
       sku: line.sku,
       title: `${product.title} (${line.sku})`,
       image: variant.image || product.images?.[0] || null,
@@ -204,14 +234,16 @@ export const createOrder = asyncHandler(async (req, res) => {
       quantity: qty,
       deliveryCharge: itemDeliveryCharge,
       vendorId: variant.currentVendor,
-      attributes: line.attributes || [],
+      attributes: (line.attributes && line.attributes.length > 0) ? line.attributes : (variant.attributes || []),
     });
     itemsSubtotal += price * qty;
     itemCodChargeSum += itemDeliveryCharge;
 
-    // Deduct stock on product variant
-    variant.currentStock -= qty;
-    await product.save();
+    // Deduct stock on product variant atomically
+    await Product.updateOne(
+      { _id: product._id, "variants._id": variant._id },
+      { $inc: { "variants.$.currentStock": -qty } }
+    );
 
     // Deduct stock on inventory item
     await deductInventoryStock(product, line.sku, qty, "Product sale (Customer purchase)");
@@ -234,8 +266,9 @@ export const createOrder = asyncHandler(async (req, res) => {
   let totalAmount = itemsSubtotal + deliveryCharge;
 
   let discountAmount = 0;
-  if (couponCode && couponCode.trim()) {
-    const coupon = await Coupon.findOne({ code: couponCode.trim().toUpperCase(), isActive: true });
+  const cleanCouponCode = couponCode && typeof couponCode === "string" && couponCode.trim() ? couponCode.trim().toUpperCase() : null;
+  if (cleanCouponCode) {
+    const coupon = await Coupon.findOne({ code: cleanCouponCode, isActive: true });
     if (
       coupon &&
       (!coupon.expiryDate || new Date(coupon.expiryDate) >= new Date()) &&
@@ -345,7 +378,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     paymentStatus: initialPaymentStatus,
     paymentId: initialPaymentId,
     orderStatus: "pending",
-    couponCode: discountAmount > 0 ? couponCode.trim().toUpperCase() : undefined,
+    couponCode: cleanCouponCode || undefined,
     discountAmount,
     referralDiscount,
     pointsUsed,
@@ -376,6 +409,29 @@ export const createOrder = asyncHandler(async (req, res) => {
     "order",
     `/orders/${order.orderNumber}`
   );
+
+  // Notify admin users of new order (Item 3)
+  try {
+    const adminUsers = await User.find({ role: { $in: ["admin", "superadmin"] } }).select("_id");
+    for (const adm of adminUsers) {
+      sendNotification(
+        adm._id,
+        "New Order Placed",
+        `New order #${order.orderNumber} for AED ${order.totalAmount} was placed by ${req.user.name || "Customer"}.`,
+        "order",
+        "/orders"
+      ).catch(() => {});
+    }
+    emitToAdmin("new_order", {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      totalAmount: order.totalAmount,
+      customerName: req.user.name || "Customer",
+      createdAt: order.createdAt || new Date(),
+    });
+  } catch (notifErr) {
+    console.error("Admin notification error on order placement:", notifErr);
+  }
 
   // Trigger WhatsApp order confirmation notification in background
   handleOrderPlaced(order._id);
@@ -415,7 +471,40 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
 
   const normalizedStatus = String(rawStatus).toLowerCase();
   order.orderStatus = normalizedStatus;
+  if (req.body.cancellationReason || req.body.reason || req.body.notes) {
+    order.cancellationReason = req.body.cancellationReason || req.body.reason || req.body.notes;
+    order.cancelledAt = new Date();
+    order.cancelledBy = req.user?.role || "admin";
+  }
+  if (req.body.carrier !== undefined) order.carrier = req.body.carrier;
+  if (req.body.trackingNo !== undefined || req.body.trackingNumber !== undefined) {
+    order.trackingNumber = req.body.trackingNo || req.body.trackingNumber;
+  }
+  if (req.body.estimatedDelivery) {
+    order.estimatedDelivery = new Date(req.body.estimatedDelivery);
+  }
   await order.save();
+
+  try {
+    emitToAdmin("order_updated", {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      orderStatus: order.orderStatus,
+    });
+  } catch (_) {}
+
+  // If order is cancelled, notify user
+  if (normalizedStatus === "cancelled") {
+    try {
+      sendNotification(
+        order.user,
+        "Order Cancelled",
+        `Your order #${order.orderNumber} was cancelled. Reason: ${order.cancellationReason || "Cancelled by admin"}`,
+        "order",
+        "/orders"
+      ).catch(() => {});
+    } catch (_) {}
+  }
 
   // If order is delivered, reward the referrer
   if (normalizedStatus === "delivered") {
@@ -463,6 +552,9 @@ export const getMyOrders = asyncHandler(async (req, res) => {
       ...order,
       orderNumber,
       invoiceNumber,
+      cancellationReason: order.cancellationReason || linkedReturn?.adminNotes || "",
+      rejectionReason: order.cancellationReason || linkedReturn?.adminNotes || "",
+      returnRejectionReason: linkedReturn?.adminNotes || "",
       returnStatus: effectiveReturnStatus,
       returnId: effectiveReturnId,
       refundAmount: effectiveRefundAmount,
@@ -486,7 +578,11 @@ export const getMyOrders = asyncHandler(async (req, res) => {
 });
 
 export const getAllOrdersAdmin = asyncHandler(async (req, res) => {
-  const orders = await Order.find().populate("user", "name email").sort({ createdAt: -1 }).lean();
+  const orders = await Order.find()
+    .populate("user", "name email")
+    .populate("returnId")
+    .sort({ createdAt: -1 })
+    .lean();
 
   const formatted = orders.map((o) => {
     const shortCode = (o._id || "").toString().slice(-6).toUpperCase();
@@ -591,11 +687,14 @@ export const cancelOrder = asyncHandler(async (req, res) => {
       const product = await Product.findById(item.productId);
       const qty = item.quantity || 1;
       if (product && Array.isArray(product.variants)) {
-        const variant = product.variants.find((v) => v.sku === item.sku) || product.variants[0];
+        const variant = (item.variantId && product.variants.id(item.variantId)) ||
+          product.variants.find((v) => v.sku === item.sku) ||
+          product.variants[0];
         if (variant) {
-          variant.currentStock = (variant.currentStock || 0) + qty;
-          product.markModified("variants");
-          await product.save();
+          await Product.updateOne(
+            { _id: product._id, "variants._id": variant._id },
+            { $inc: { "variants.$.currentStock": qty } }
+          );
         }
       }
       if (product) {

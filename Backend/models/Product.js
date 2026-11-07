@@ -33,17 +33,25 @@ const variantSchema = new mongoose.Schema({
   sku: {
     type: String,
     required: true,
-    unique: true,
+    trim: true,
   },
   attributes: [
     {
-      name: String,
-      value: String,
+      name: { type: String, required: true, trim: true },
+      value: { type: String, required: true, trim: true },
     },
   ],
+  combinationKey: {
+    type: String,
+    trim: true,
+  },
   sellingPrice: {
     type: Number,
     required: true,
+  },
+  compareAtPrice: {
+    type: Number,
+    default: null,
   },
   currentVendor: {
     type: mongoose.Schema.Types.ObjectId,
@@ -52,16 +60,25 @@ const variantSchema = new mongoose.Schema({
   currentStock: {
     type: Number,
     default: 0,
+    min: 0,
   },
   currentVendorPrice: Number,
   weight: Number,
   image: String,
+  images: {
+    type: [String],
+    default: [],
+  },
+  warehouse: {
+    type: String,
+    default: "",
+  },
   barcode: String,
   isActive: {
     type: Boolean,
     default: true,
   },
-});
+}, { timestamps: true });
 
 // ── Referral Coupon Schema ──
 const referralCouponSchema = new mongoose.Schema({
@@ -72,6 +89,11 @@ const referralCouponSchema = new mongoose.Schema({
   },
   referrerCode: String,
   email: String,
+  discountType: {
+    type: String,
+    enum: ["flat", "percentage"],
+    default: "flat",
+  },
   discountPrefix: String,
   discountValue: Number,
   rewardType: String,
@@ -123,6 +145,13 @@ const productSchema = new mongoose.Schema(
       },
     ],
 
+    faqs: [
+      {
+        question: String,
+        answer: String,
+      },
+    ],
+
     category: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Category",
@@ -138,6 +167,15 @@ const productSchema = new mongoose.Schema(
     },
 
     images: [String],
+
+    attributes: [
+      {
+        name: { type: String, required: true, trim: true },
+        slug: { type: String, trim: true },
+        values: [{ type: String, trim: true }],
+        isVariant: { type: Boolean, default: true },
+      },
+    ],
 
     variants: [variantSchema],
 
@@ -182,6 +220,18 @@ const productSchema = new mongoose.Schema(
     warehouse: {
       type: String,
       default: "",
+    },
+
+    vendor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Vendor",
+      default: null,
+      index: true,
+    },
+
+    paymentMethod: {
+      type: String,
+      default: "Bank Transfer",
     },
 
     inventory: {

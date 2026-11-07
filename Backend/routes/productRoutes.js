@@ -8,6 +8,10 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  generateProductVariants,
+  getProductVariants,
+  updateProductVariant,
+  toggleVariantStatus,
 } from "../controllers/productController.js";
 
 import { protect, authorize } from "../middlewares/authMiddleware.js";
@@ -22,15 +26,23 @@ router.get("/featured", getFeaturedProducts);
 
 router.get("/offers", getOffers);
 
+router.get("/:id/variants", getProductVariants);
+
 router.get("/:id", getProductById);
 
 
 // ── Admin Routes ──
-router.post("/",protect,authorize("admin"),createProduct);
+router.post("/generate-variants", protect, authorize("admin"), generateProductVariants);
 
-router.put("/:id",protect,authorize("admin"),updateProduct);
+router.put("/:id/variants/:variantId", protect, authorize("admin"), updateProductVariant);
 
-router.delete("/:id",protect,authorize("admin"),deleteProduct);
+router.patch("/:id/variants/:variantId/status", protect, authorize("admin"), toggleVariantStatus);
+
+router.post("/", protect, authorize("admin"), createProduct);
+
+router.put("/:id", protect, authorize("admin"), updateProduct);
+
+router.delete("/:id", protect, authorize("admin"), deleteProduct);
 
 
 export default router;

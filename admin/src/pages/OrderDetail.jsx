@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ordersAPI } from "../services/api";
+import { toast } from "sonner";
 import {
-  ArrowLeft, User, Truck, CreditCard, Package, Pencil, X, Check, ChevronDown
+  ArrowLeft, User, Truck, CreditCard, Package, Pencil, X, Check, ChevronDown, Printer, Download, FileText
 } from "lucide-react";
 
 /* ══════════════════════════════════════
@@ -266,27 +267,31 @@ const STYLES = `
 
 /* ── SelectField ── */
 function SelectField({ label, value, onChange, options }) {
-  const [open, setOpen] = useState(false);
+  const normalizedValue = options.find(o => o.toLowerCase() === String(value || "").toLowerCase()) || value;
   return (
     <div>
       <label className="od-lbl">{label}</label>
-      <div className="od-sel-wrap">
-        <button className="od-sel-btn" onClick={() => setOpen(o => !o)} type="button">
-          <span>{value}</span>
-        </button>
-        <span className="od-sel-chevron"><ChevronDown size={16} /></span>
-        {open && (
-          <div className="od-sel-menu">
-            {options.map(opt => (
-              <div key={opt}
-                className={`od-sel-opt ${value === opt ? "sel" : ""}`}
-                onClick={() => { onChange(opt); setOpen(false); }}>
-                <span>{opt}</span>
-                {value === opt && <span className="od-sel-check"><Check size={14} /></span>}
-              </div>
-            ))}
-          </div>
-        )}
+      <div style={{ position: "relative" }}>
+        <select
+          value={normalizedValue}
+          onChange={(e) => onChange(e.target.value)}
+          className="od-inp"
+          style={{
+            cursor: "pointer",
+            background: "#fff",
+            appearance: "auto",
+            WebkitAppearance: "menulist",
+            fontWeight: 500,
+            color: "#111827",
+            paddingRight: "14px",
+          }}
+        >
+          {options.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
       </div>
     </div>
   );
@@ -306,13 +311,30 @@ function DeliveryBadge({ status }) {
 
 /* ── UpdateDeliveryModal ── */
 function UpdateDeliveryModal({ order, onClose, onSave }) {
+  const initialStatus = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled"].find(
+    s => s.toLowerCase() === String(order.tracking?.status || order.delivery || "").toLowerCase()
+  ) || "Pending";
+
   const [form, setForm] = useState({
-    status: order.tracking?.status || "Pending",
-    carrier: order.tracking?.carrier || "",
-    trackingNo: order.tracking?.trackingNo || "",
-    estimatedDelivery: order.tracking?.estimatedDelivery || "",
+    status: initialStatus,
+    carrier: order.tracking?.carrier || order.carrier || "FedEx",
+    trackingNo: order.tracking?.trackingNo || order.trackingNumber || "",
+    estimatedDelivery: order.tracking?.estimatedDelivery || order.estimatedDelivery || "",
   });
+  const [saving, setSaving] = useState(false);
   const s = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  const handleSubmit = async () => {
+    setSaving(true);
+    try {
+      await onSave(form);
+      onClose();
+    } catch (_) {
+      // keep open on error
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="od-overlay" onClick={onClose}>
@@ -336,40 +358,220 @@ function UpdateDeliveryModal({ order, onClose, onSave }) {
           />
           <SelectField
             label="Carrier"
-            value={form.carrier || "Select carrier"}
+            value={form.carrier}
             onChange={v => s("carrier", v)}
-            options={["FedEx", "UPS", "DHL", "USPS", "Other"]}
+            options={["FedEx", "UPS", "DHL", "USPS", "Aramex", "Other"]}
           />
           <div>
             <label className="od-lbl">Tracking Number</label>
-            <input value={form.trackingNo}
+            <input
+              value={form.trackingNo}
               onChange={e => s("trackingNo", e.target.value)}
-              placeholder="FDX1234567890"
-              className="od-inp" />
+              placeholder="e.g. FDX1234567890"
+              className="od-inp"
+            />
           </div>
           <div>
-            <label className="od-lbl">Estimated Delivery</label>
-            <div className="od-date-wrap">
-              <input value={form.estimatedDelivery}
-                onChange={e => s("estimatedDelivery", e.target.value)}
-                placeholder="DD/MM/YYYY"
-                className="od-date-inp" />
-              <span className="od-date-icon">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="3" y="4" width="18" height="18" rx="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-              </span>
-            </div>
+            <label className="od-lbl">Estimated Delivery Date (Calendar)</label>
+            <input
+              type="date"
+              value={form.estimatedDelivery ? form.estimatedDelivery.slice(0, 10) : ""}
+              onChange={e => s("estimatedDelivery", e.target.value)}
+              className="od-inp"
+            />
           </div>
         </div>
         <div className="od-modal-foot">
-          <button className="od-btn-cancel" onClick={onClose}>Cancel</button>
-          <button className="od-btn-save" onClick={() => { onSave(form); onClose(); }}>
-            <Check size={15} /> Update Delivery
+          <button className="od-btn-cancel" onClick={onClose} disabled={saving}>Cancel</button>
+          <button className="od-btn-save" onClick={handleSubmit} disabled={saving}>
+            <Check size={15} /> {saving ? "Updating..." : "Update Delivery"}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Thermal Receipt Slip Component ── */
+function ThermalReceiptCard({
+  order,
+  subtotal,
+  effectiveCouponDiscount,
+  productSubtotalAfterCoupon,
+  shippingCharge,
+  codFee,
+  referralDiscount,
+  pointsUsed,
+  tax,
+  total,
+}) {
+  const handlePrintOrPDF = () => {
+    const slip = document.getElementById("thermal-slip-view");
+    if (!slip) return;
+    const printWindow = window.open("", "_blank", "width=380,height=650");
+    if (!printWindow) {
+      alert("Please allow popups to print / download thermal slip");
+      return;
+    }
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>${order.id} - Thermal Bill</title>
+          <style>
+            @page {
+              size: 80mm auto;
+              margin: 4mm;
+            }
+            body {
+              font-family: 'Courier New', Courier, monospace;
+              width: 74mm;
+              margin: 0 auto;
+              padding: 6px 2px;
+              color: #000;
+              font-size: 11px;
+              line-height: 1.35;
+              background: #fff;
+            }
+            .center { text-align: center; }
+            .right { text-align: right; }
+            .bold { font-weight: bold; }
+            .dashed { border-top: 1px dashed #000; margin: 6px 0; }
+            .double { border-top: 2px solid #000; margin: 6px 0; }
+            .row { display: flex; justify-content: space-between; margin: 2px 0; }
+            .item-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            @media print {
+              body { width: 100%; margin: 0; }
+            }
+          </style>
+        </head>
+        <body>
+          ${slip.innerHTML}
+          <script>
+            window.onload = function() {
+              window.print();
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  return (
+    <div className="od-card" style={{ marginTop: 20 }}>
+      <div className="od-card-hdr">
+        <div className="od-card-hdr-left">
+          <FileText size={17} color="#6b7280" />
+          <span className="od-card-hdr-title">Thermal Printer Bill / Receipt (80mm POS)</span>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            onClick={handlePrintOrPDF}
+            className="od-edit-btn"
+            style={{ background: "#f97316", color: "#fff", borderColor: "#f97316", fontWeight: 600 }}
+          >
+            <Printer size={13} /> Print Slip (80mm)
+          </button>
+          <button
+            onClick={handlePrintOrPDF}
+            className="od-edit-btn"
+            style={{ fontWeight: 600 }}
+          >
+            <Download size={13} /> Download as PDF
+          </button>
+        </div>
+      </div>
+      <div className="od-card-body" style={{ display: "flex", justifyContent: "center", background: "#f8fafc", padding: "20px 0" }}>
+        {/* Visual 80mm POS Thermal Slip */}
+        <div
+          id="thermal-slip-view"
+          style={{
+            width: "300px",
+            background: "#fff",
+            border: "1px solid #e2e8f0",
+            borderRadius: "4px",
+            padding: "16px 14px",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.06)",
+            fontFamily: "'Courier New', Courier, monospace",
+            fontSize: "12px",
+            color: "#111",
+            lineHeight: 1.4,
+          }}
+        >
+          <div style={{ textAlign: "center", marginBottom: 8 }}>
+            <div style={{ fontSize: 16, fontWeight: "bold", letterSpacing: "1px" }}>NAASHYOL</div>
+            <div style={{ fontSize: 10, color: "#666" }}>Global Premium Marketplace</div>
+            <div style={{ fontSize: 10, color: "#666" }}>Dubai, United Arab Emirates</div>
+            <div style={{ fontSize: 10, color: "#666" }}>TRN / Tax ID: 100293847200003</div>
+          </div>
+          <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+            <span>Order #: {order.id}</span>
+            <span>{order.date}</span>
+          </div>
+          <div style={{ fontSize: 11 }}>Customer: {order.customer}</div>
+          <div style={{ fontSize: 11 }}>Pay Mode: {(order.paymentMethod || "Card").toUpperCase()} ({(order.payment || "paid").toUpperCase()})</div>
+          <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold", fontSize: 11, marginBottom: 4 }}>
+            <span style={{ width: "140px" }}>ITEM</span>
+            <span style={{ width: "40px", textAlign: "center" }}>QTY</span>
+            <span style={{ width: "70px", textAlign: "right" }}>PRICE</span>
+          </div>
+          <div style={{ borderTop: "1px dashed #aaa", margin: "4px 0" }} />
+          {(order.products || []).map((p, idx) => (
+            <div key={idx} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, margin: "3px 0" }}>
+              <span style={{ width: "140px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
+              <span style={{ width: "40px", textAlign: "center" }}>x{p.qty}</span>
+              <span style={{ width: "70px", textAlign: "right" }}>AED {(p.price * p.qty).toFixed(2)}</span>
+            </div>
+          ))}
+          <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+            <span>Subtotal:</span>
+            <span>AED {subtotal.toFixed(2)}</span>
+          </div>
+          {effectiveCouponDiscount > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#16a34a" }}>
+              <span>Coupon Discount:</span>
+              <span>-AED {effectiveCouponDiscount.toFixed(2)}</span>
+            </div>
+          )}
+          {(referralDiscount > 0 || pointsUsed > 0) && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#ea580c" }}>
+              <span>Referral Discount:</span>
+              <span>-AED {(referralDiscount || pointsUsed).toFixed(2)}</span>
+            </div>
+          )}
+          {shippingCharge > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+              <span>Shipping Fee:</span>
+              <span>+AED {shippingCharge.toFixed(2)}</span>
+            </div>
+          )}
+          {codFee > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+              <span>COD Fee:</span>
+              <span>+AED {codFee.toFixed(2)}</span>
+            </div>
+          )}
+          {tax > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+              <span>Tax (VAT 5%):</span>
+              <span>AED {tax.toFixed(2)}</span>
+            </div>
+          )}
+          <div style={{ borderTop: "2px solid #000", margin: "6px 0" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: "bold" }}>
+            <span>TOTAL AMOUNT:</span>
+            <span>AED {total.toFixed(2)}</span>
+          </div>
+          <div style={{ borderTop: "1px dashed #000", margin: "8px 0" }} />
+          <div style={{ textAlign: "center", fontSize: 10, marginTop: 6, color: "#555" }}>
+            <div>Thank you for choosing Naashyol!</div>
+            <div>www.naashyol.com</div>
+            <div style={{ letterSpacing: "2px", fontWeight: "bold", marginTop: 4 }}>* * * * * * * * * * * * *</div>
+          </div>
         </div>
       </div>
     </div>
@@ -379,7 +581,7 @@ function UpdateDeliveryModal({ order, onClose, onSave }) {
 /* ══════════════════════════════════════
    ORDER DETAIL PAGE
 ══════════════════════════════════════ */
-export default function OrderDetail({ order: orderProp, onBack }) {
+export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder }) {
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -447,12 +649,40 @@ export default function OrderDetail({ order: orderProp, onBack }) {
     }
   }, [id, orderProp]);
 
-  const handleSave = (data) => {
-    setOrder(prev => ({
-      ...prev,
-      delivery: data.status.toLowerCase(),
-      tracking: { ...prev.tracking, ...data },
-    }));
+  const handleSave = async (data) => {
+    const rawId = order._id || orderProp?._id || id;
+    try {
+      if (onUpdateOrder) {
+        await onUpdateOrder(orderProp?.id || order.id || rawId, data);
+      } else if (rawId) {
+        await ordersAPI.updateStatus(rawId, {
+          orderStatus: data.status.toLowerCase(),
+          status: data.status.toLowerCase(),
+          carrier: data.carrier,
+          trackingNo: data.trackingNo,
+          trackingNumber: data.trackingNo,
+          estimatedDelivery: data.estimatedDelivery,
+        });
+        toast.success("Delivery status updated successfully!");
+      }
+      setOrder(prev => ({
+        ...prev,
+        delivery: data.status.toLowerCase(),
+        orderStatus: data.status.toLowerCase(),
+        carrier: data.carrier,
+        trackingNumber: data.trackingNo,
+        tracking: {
+          ...prev.tracking,
+          status: data.status,
+          carrier: data.carrier,
+          trackingNo: data.trackingNo,
+          estimatedDelivery: data.estimatedDelivery,
+        },
+      }));
+    } catch (err) {
+      toast.error("Failed to update status: " + (err.message || "Unknown error"));
+      throw err;
+    }
   };
 
   // ── Pricing logic (same as client OrderSuccessPage → formatOrder) ──
@@ -509,8 +739,9 @@ export default function OrderDetail({ order: orderProp, onBack }) {
         {/* ── 2-COL GRID ── */}
         <div className="od-grid">
 
-          {/* ── LEFT — Order Items ── */}
-          <div className="od-card">
+          {/* ── LEFT col ── */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="od-card">
             <div className="od-card-hdr">
               <div className="od-card-hdr-left">
                 <Package size={17} color="#6b7280" />
@@ -543,6 +774,21 @@ export default function OrderDetail({ order: orderProp, onBack }) {
               )}
             </div>
           </div>
+
+          {/* ── LEFT — Thermal Printer Bill (80mm POS) ── */}
+          <ThermalReceiptCard
+            order={order}
+            subtotal={subtotal}
+            effectiveCouponDiscount={effectiveCouponDiscount}
+            productSubtotalAfterCoupon={productSubtotalAfterCoupon}
+            shippingCharge={shippingCharge}
+            codFee={codFee}
+            referralDiscount={referralDiscount}
+            pointsUsed={pointsUsed}
+            tax={tax}
+            total={total}
+          />
+        </div>
 
           {/* ── RIGHT col ── */}
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

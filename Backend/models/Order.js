@@ -13,6 +13,7 @@ const orderSchema = new mongoose.Schema(
     items: [
       {
         productId: mongoose.Schema.Types.ObjectId,
+        variantId: mongoose.Schema.Types.ObjectId,
         sku: String,
         title: String,
         image: String,
@@ -72,7 +73,7 @@ const orderSchema = new mongoose.Schema(
 
     orderStatus: {
       type: String,
-      enum: ["pending", "confirmed", "shipped", "delivered", "cancelled", "return_requested", "returned", "refunded"],
+      enum: ["pending", "confirmed", "shipped", "delivered", "cancelled", "return_requested", "returned", "refunded", "replaced", "exchange"],
       default: "pending",
       index: true,
     },
@@ -122,6 +123,10 @@ const orderSchema = new mongoose.Schema(
       type: String,
       index: true,
     },
+
+    carrier: { type: String, default: "" },
+    trackingNumber: { type: String, default: "" },
+    estimatedDelivery: { type: Date },
 
     paymentId: String,
 

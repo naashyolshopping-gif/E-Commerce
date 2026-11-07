@@ -150,11 +150,50 @@ export default function VendorDashboard() {
 
   const [vendors, setVendors] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
   const [openMenu, setOpenMenu] = useState(null);
   const [detailId, setDetailId] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
-  const [form, setForm] = useState({ storeName: "", ownerName: "", email: "", phone: "", license: "", address: "" });
+  const [form, setForm] = useState({ storeName: "", ownerName: "", email: "", phone: "", license: "", taxId: "", address: "" });
+  const [editForm, setEditForm] = useState({ id: "", storeName: "", ownerName: "", email: "", phone: "", license: "", taxId: "", address: "" });
+  const [formErrors, setFormErrors] = useState({});
+  const [editErrors, setEditErrors] = useState({});
+
+  const validateVendorData = (data) => {
+    const errors = {};
+    if (!data.storeName || !data.storeName.trim()) {
+      errors.storeName = "Store name is required.";
+    } else if (data.storeName.trim().length < 2) {
+      errors.storeName = "Store name must be at least 2 characters.";
+    }
+
+    if (!data.ownerName || !data.ownerName.trim()) {
+      errors.ownerName = "Owner name is required.";
+    } else if (data.ownerName.trim().length < 2) {
+      errors.ownerName = "Owner name must be at least 2 characters.";
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!data.email || !data.email.trim()) {
+      errors.email = "Email address is required.";
+    } else if (!emailRegex.test(data.email.trim())) {
+      errors.email = "Please enter a valid email address.";
+    }
+
+    if (data.phone && data.phone.trim()) {
+      const cleanPhone = data.phone.trim().replace(/[\s\-()]/g, "");
+      if (cleanPhone.length < 7 || !/^[+]?\d+$/.test(cleanPhone)) {
+        errors.phone = "Please enter a valid phone number (at least 7 digits).";
+      }
+    }
+
+    if (data.taxId && data.taxId.trim() && data.taxId.trim().length < 3) {
+      errors.taxId = "Tax ID must be at least 3 characters.";
+    }
+
+    return errors;
+  };
 
   const loadVendors = () => {
     vendorsAPI.getAll()
@@ -164,12 +203,14 @@ export default function VendorDashboard() {
           const mapped = data.map((v) => ({
             id: v._id,
             name: v.storeName || "Supplier",
-            owner: v.owner?.name || v.ownerName || "Vendor Manager",
+            owner: v.owner?.name || v.ownerName || "Vendor",
             email: v.email || v.owner?.email || "vendor@supplier.com",
             products: v.productCount ?? v.productsCount ?? 0,
             status: v.approvalStatus === "approved" ? "verified" : (v.approvalStatus === "rejected" ? "suspended" : "unverified"),
             sales: v.totalSales ?? v.totalRevenue ?? 0,
             phone: v.phone || "N/A",
+            license: v.license || "",
+            taxId: v.taxId || "",
             address: v.address || "N/A",
           }));
           setVendors(mapped);
@@ -203,21 +244,56 @@ export default function VendorDashboard() {
   };
 
   const handleAdd = async () => {
-    if (!form.storeName || !form.ownerName || !form.email) return;
+    const errs = validateVendorData(form);
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      toast.error(Object.values(errs)[0]);
+      return;
+    }
+    setFormErrors({});
     try {
       await vendorsAPI.create({
-        storeName: form.storeName,
-        ownerName: form.ownerName,
-        email: form.email,
-        phone: form.phone,
-        address: form.address,
+        storeName: form.storeName.trim(),
+        ownerName: form.ownerName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        license: form.license.trim(),
+        taxId: form.taxId.trim(),
+        address: form.address.trim(),
       });
       toast.success("Vendor created successfully!");
-      setForm({ storeName: "", ownerName: "", email: "", phone: "", license: "", address: "" });
+      setForm({ storeName: "", ownerName: "", email: "", phone: "", license: "", taxId: "", address: "" });
       setShowAdd(false);
       loadVendors();
     } catch (err) {
-      toast.error("Failed to add vendor: " + err.message);
+      toast.error(err.response?.data?.message || err.message || "Failed to add vendor");
+    }
+  };
+
+  const handleEditSave = async () => {
+    if (!editForm.id) return;
+    const errs = validateVendorData(editForm);
+    if (Object.keys(errs).length > 0) {
+      setEditErrors(errs);
+      toast.error(Object.values(errs)[0]);
+      return;
+    }
+    setEditErrors({});
+    try {
+      await vendorsAPI.update(editForm.id, {
+        storeName: editForm.storeName.trim(),
+        ownerName: editForm.ownerName.trim(),
+        email: editForm.email.trim(),
+        phone: editForm.phone.trim(),
+        license: editForm.license.trim(),
+        taxId: editForm.taxId.trim(),
+        address: editForm.address.trim(),
+      });
+      toast.success("Vendor updated successfully!");
+      setShowEdit(false);
+      loadVendors();
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || "Failed to update vendor");
     }
   };
 
@@ -283,7 +359,7 @@ export default function VendorDashboard() {
           <button onClick={exportVendors} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: "10px 20px", cursor: "pointer", fontWeight: 500, fontSize: 14, display: "flex", alignItems: "center", gap: 8 }}>
             ↓ Export
           </button>
-          <button onClick={() => setShowAdd(true)} style={{ background: AMBER, color: "#fff", border: "none", borderRadius: 10, padding: "10px 20px", cursor: "pointer", fontWeight: 700, fontSize: 15 }}>
+          <button onClick={() => { setFormErrors({}); setShowAdd(true); }} style={{ background: AMBER, color: "#fff", border: "none", borderRadius: 10, padding: "10px 20px", cursor: "pointer", fontWeight: 700, fontSize: 15 }}>
             + Add Vendor
           </button>
         </div>
@@ -400,6 +476,26 @@ export default function VendorDashboard() {
   navigate(`/vendorsdetails/${v.id}`, { state: { vendor: v } });
 }}
 />
+                     <MenuItem
+  icon="✏️"
+  label="Edit Vendor"
+  onClick={(e) => {
+    e.stopPropagation();
+    setOpenMenu(null);
+    setEditErrors({});
+    setEditForm({
+      id: v.id,
+      storeName: v.name,
+      ownerName: v.owner,
+      email: v.email,
+      phone: v.phone !== "N/A" ? v.phone : "",
+      license: v.license || "",
+      taxId: v.taxId || "",
+      address: v.address !== "N/A" ? v.address : "",
+    });
+    setShowEdit(true);
+  }}
+/>
                       {v.status === "verified"
                         ? <MenuItem icon="✓" label="Unverify Vendor" onClick={(e) => { e.stopPropagation(); handleAction("unverify", v.id); }} />
                         : <MenuItem icon="✓" label="Verify Vendor" onClick={(e) => { e.stopPropagation(); handleAction("verify", v.id); }} />}
@@ -435,35 +531,120 @@ export default function VendorDashboard() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginBottom: 18 }}>
               <div>
                 <label style={lbl}>Store Name *</label>
-                <input value={form.storeName} onChange={e => setForm({ ...form, storeName: e.target.value })}
+                <input
+                  value={form.storeName}
+                  onChange={e => {
+                    setForm({ ...form, storeName: e.target.value });
+                    if (formErrors.storeName) setFormErrors({ ...formErrors, storeName: "" });
+                  }}
                   placeholder="Enter store name"
-                  style={{ ...inp, borderColor: form.storeName ? AMBER : "#e5e7eb", boxShadow: form.storeName ? `0 0 0 3px rgba(217,119,6,0.12)` : "none" }} />
+                  style={{
+                    ...inp,
+                    borderColor: formErrors.storeName ? "#ef4444" : (form.storeName ? AMBER : "#e5e7eb"),
+                    boxShadow: formErrors.storeName ? "0 0 0 3px rgba(239,68,68,0.12)" : (form.storeName ? "0 0 0 3px rgba(217,119,6,0.12)" : "none"),
+                  }}
+                />
+                {formErrors.storeName && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{formErrors.storeName}</span>
+                )}
               </div>
               <div>
                 <label style={lbl}>Owner Name *</label>
-                <input value={form.ownerName} onChange={e => setForm({ ...form, ownerName: e.target.value })}
-                  placeholder="Enter owner name" style={inp} />
+                <input
+                  value={form.ownerName}
+                  onChange={e => {
+                    setForm({ ...form, ownerName: e.target.value });
+                    if (formErrors.ownerName) setFormErrors({ ...formErrors, ownerName: "" });
+                  }}
+                  placeholder="Enter owner name"
+                  style={{
+                    ...inp,
+                    borderColor: formErrors.ownerName ? "#ef4444" : "#e5e7eb",
+                    boxShadow: formErrors.ownerName ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {formErrors.ownerName && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{formErrors.ownerName}</span>
+                )}
               </div>
               <div>
                 <label style={lbl}>Email Address *</label>
-                <input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}
-                  placeholder="Enter email" style={inp} />
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={e => {
+                    setForm({ ...form, email: e.target.value });
+                    if (formErrors.email) setFormErrors({ ...formErrors, email: "" });
+                  }}
+                  placeholder="Enter email"
+                  style={{
+                    ...inp,
+                    borderColor: formErrors.email ? "#ef4444" : "#e5e7eb",
+                    boxShadow: formErrors.email ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {formErrors.email && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{formErrors.email}</span>
+                )}
               </div>
               <div>
                 <label style={lbl}>Phone Number</label>
-                <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}
-                  placeholder="Enter phone number" style={inp} />
+                <input
+                  value={form.phone}
+                  onChange={e => {
+                    setForm({ ...form, phone: e.target.value });
+                    if (formErrors.phone) setFormErrors({ ...formErrors, phone: "" });
+                  }}
+                  placeholder="Enter phone number (e.g. +971 50 123 4567)"
+                  style={{
+                    ...inp,
+                    borderColor: formErrors.phone ? "#ef4444" : "#e5e7eb",
+                    boxShadow: formErrors.phone ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {formErrors.phone && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{formErrors.phone}</span>
+                )}
               </div>
             </div>
-            <div style={{ marginBottom: 18 }}>
-              <label style={lbl}>Business License Number</label>
-              <input value={form.license} onChange={e => setForm({ ...form, license: e.target.value })}
-                placeholder="Enter license number" style={inp} />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginBottom: 18 }}>
+              <div>
+                <label style={lbl}>Business License Number</label>
+                <input
+                  value={form.license}
+                  onChange={e => setForm({ ...form, license: e.target.value })}
+                  placeholder="Enter license number"
+                  style={inp}
+                />
+              </div>
+              <div>
+                <label style={lbl}>Tax ID</label>
+                <input
+                  value={form.taxId}
+                  onChange={e => {
+                    setForm({ ...form, taxId: e.target.value });
+                    if (formErrors.taxId) setFormErrors({ ...formErrors, taxId: "" });
+                  }}
+                  placeholder="Enter Tax ID (e.g., TAX-12345)"
+                  style={{
+                    ...inp,
+                    borderColor: formErrors.taxId ? "#ef4444" : "#e5e7eb",
+                    boxShadow: formErrors.taxId ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {formErrors.taxId && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{formErrors.taxId}</span>
+                )}
+              </div>
             </div>
             <div style={{ marginBottom: 28 }}>
               <label style={lbl}>Business Address</label>
-              <input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })}
-                placeholder="Enter business address" style={inp} />
+              <input
+                value={form.address}
+                onChange={e => setForm({ ...form, address: e.target.value })}
+                placeholder="Enter business address"
+                style={inp}
+              />
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
               <button onClick={() => setShowAdd(false)}
@@ -474,9 +655,157 @@ export default function VendorDashboard() {
                 style={{
                   padding: "11px 28px", background: AMBER, color: "#fff", border: "none",
                   borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 15,
-                  opacity: (!form.storeName || !form.ownerName || !form.email) ? 0.55 : 1
+                  opacity: (!form.storeName || !form.ownerName || !form.email) ? 0.7 : 1
                 }}>
                 Add Vendor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Vendor Modal */}
+      {showEdit && (
+        <div style={overlay} onClick={() => setShowEdit(false)}>
+          <div style={modalBox} onClick={e => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#111" }}>Edit Vendor</h2>
+                <p style={{ margin: "6px 0 0", color: "#9ca3af", fontSize: 14 }}>Update vendor information and store profile</p>
+              </div>
+              <button onClick={() => setShowEdit(false)} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", color: "#9ca3af" }}>✕</button>
+            </div>
+            <div style={{ borderTop: "1px solid #f3f4f6", margin: "20px 0" }} />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginBottom: 18 }}>
+              <div>
+                <label style={lbl}>Store Name *</label>
+                <input
+                  value={editForm.storeName}
+                  onChange={e => {
+                    setEditForm({ ...editForm, storeName: e.target.value });
+                    if (editErrors.storeName) setEditErrors({ ...editErrors, storeName: "" });
+                  }}
+                  placeholder="Enter store name"
+                  style={{
+                    ...inp,
+                    borderColor: editErrors.storeName ? "#ef4444" : (editForm.storeName ? AMBER : "#e5e7eb"),
+                    boxShadow: editErrors.storeName ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {editErrors.storeName && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{editErrors.storeName}</span>
+                )}
+              </div>
+              <div>
+                <label style={lbl}>Owner Name *</label>
+                <input
+                  value={editForm.ownerName}
+                  onChange={e => {
+                    setEditForm({ ...editForm, ownerName: e.target.value });
+                    if (editErrors.ownerName) setEditErrors({ ...editErrors, ownerName: "" });
+                  }}
+                  placeholder="Enter owner name"
+                  style={{
+                    ...inp,
+                    borderColor: editErrors.ownerName ? "#ef4444" : "#e5e7eb",
+                    boxShadow: editErrors.ownerName ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {editErrors.ownerName && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{editErrors.ownerName}</span>
+                )}
+              </div>
+              <div>
+                <label style={lbl}>Email Address *</label>
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={e => {
+                    setEditForm({ ...editForm, email: e.target.value });
+                    if (editErrors.email) setEditErrors({ ...editErrors, email: "" });
+                  }}
+                  placeholder="Enter email"
+                  style={{
+                    ...inp,
+                    borderColor: editErrors.email ? "#ef4444" : "#e5e7eb",
+                    boxShadow: editErrors.email ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {editErrors.email && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{editErrors.email}</span>
+                )}
+              </div>
+              <div>
+                <label style={lbl}>Phone Number</label>
+                <input
+                  value={editForm.phone}
+                  onChange={e => {
+                    setEditForm({ ...editForm, phone: e.target.value });
+                    if (editErrors.phone) setEditErrors({ ...editErrors, phone: "" });
+                  }}
+                  placeholder="Enter phone number"
+                  style={{
+                    ...inp,
+                    borderColor: editErrors.phone ? "#ef4444" : "#e5e7eb",
+                    boxShadow: editErrors.phone ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {editErrors.phone && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{editErrors.phone}</span>
+                )}
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginBottom: 18 }}>
+              <div>
+                <label style={lbl}>Business License Number</label>
+                <input
+                  value={editForm.license}
+                  onChange={e => setEditForm({ ...editForm, license: e.target.value })}
+                  placeholder="Enter license number"
+                  style={inp}
+                />
+              </div>
+              <div>
+                <label style={lbl}>Tax ID</label>
+                <input
+                  value={editForm.taxId}
+                  onChange={e => {
+                    setEditForm({ ...editForm, taxId: e.target.value });
+                    if (editErrors.taxId) setEditErrors({ ...editErrors, taxId: "" });
+                  }}
+                  placeholder="Enter Tax ID"
+                  style={{
+                    ...inp,
+                    borderColor: editErrors.taxId ? "#ef4444" : "#e5e7eb",
+                    boxShadow: editErrors.taxId ? "0 0 0 3px rgba(239,68,68,0.12)" : "none",
+                  }}
+                />
+                {editErrors.taxId && (
+                  <span style={{ color: "#ef4444", fontSize: 12, marginTop: 4, display: "block" }}>{editErrors.taxId}</span>
+                )}
+              </div>
+            </div>
+            <div style={{ marginBottom: 28 }}>
+              <label style={lbl}>Business Address</label>
+              <input
+                value={editForm.address}
+                onChange={e => setEditForm({ ...editForm, address: e.target.value })}
+                placeholder="Enter business address"
+                style={inp}
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
+              <button onClick={() => setShowEdit(false)}
+                style={{ padding: "11px 28px", border: "1px solid #e5e7eb", borderRadius: 10, background: "#fff", cursor: "pointer", fontWeight: 600, fontSize: 15 }}>
+                Cancel
+              </button>
+              <button onClick={handleEditSave}
+                style={{
+                  padding: "11px 28px", background: AMBER, color: "#fff", border: "none",
+                  borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 15,
+                  opacity: (!editForm.storeName || !editForm.ownerName || !editForm.email) ? 0.7 : 1
+                }}>
+                Save Changes
               </button>
             </div>
           </div>

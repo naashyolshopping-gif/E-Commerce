@@ -1,5 +1,5 @@
-// const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : "http://localhost:5000/api";
-const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : "https://naashyol-backend.onrender.com/api";
+// const BASE_URL = "http://localhost:5000/api";
+const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL.replace(/\/$/, "")}/api` : "https://naashyol-backend.onrender.com/api";
 
 /** Retrieve stored JWT */
 export const getToken = () => localStorage.getItem("token") || localStorage.getItem("adminToken");
@@ -121,17 +121,30 @@ export const productsAPI = {
   create: (data) => request("POST", "/products", data),
   update: (id, data) => request("PUT", `/products/${id}`, data),
   delete: (id) => request("DELETE", `/products/${id}`),
+  generateVariants: (data) => request("POST", "/products/generate-variants", data),
+  getVariants: (id) => request("GET", `/products/${id}/variants`),
+  updateVariant: (id, variantId, data) => request("PUT", `/products/${id}/variants/${variantId}`, data),
+  toggleVariantStatus: (id, variantId) => request("PATCH", `/products/${id}/variants/${variantId}/status`),
 };
 
 // ─────────────────────────────────────────────
 //  Categories
 // ─────────────────────────────────────────────
 export const categoriesAPI = {
-  getAll: () => request("GET", "/categories"),
+  getAll: (params) => {
+    let url = "/categories";
+    if (params) {
+      const q = new URLSearchParams(params).toString();
+      if (q) url += `?${q}`;
+    }
+    return request("GET", url);
+  },
   create: (data) => request("POST", "/categories", data),
   update: (id, data) => request("PUT", `/categories/${id}`, data),
   delete: (id) => request("DELETE", `/categories/${id}`),
   toggleStatus: (id) => request("PATCH", `/categories/status/${id}`),
+  getAttributes: (id) => request("GET", `/categories/${id}/attributes`),
+  updateAttributes: (id, attributes) => request("PUT", `/categories/${id}/attributes`, { attributes }),
 };
 
 // ─────────────────────────────────────────────
@@ -150,7 +163,10 @@ export const ordersAPI = {
   getAll: () => request("GET", "/orders/admin"),
   getById: (id) => request("GET", `/orders/${id}`),
   getByUser: (userId) => request("GET", `/orders/user/${userId}`),
-  updateStatus: (id, orderStatus) => request("PUT", `/orders/${id}/status`, { orderStatus }),
+  updateStatus: (id, payload) => {
+    const body = typeof payload === "string" ? { orderStatus: payload } : payload;
+    return request("PUT", `/orders/${id}/status`, body);
+  },
   cancel: (id) => request("PATCH", `/orders/${id}/cancel`),
 };
 
@@ -188,6 +204,7 @@ export const vendorsAPI = {
   getAll: () => request("GET", "/vendor"),
   getById: (id) => request("GET", `/vendor/${id}`),
   create: (data) => request("POST", "/vendor", data),
+  update: (id, data) => request("PUT", `/vendor/${id}`, data),
   updateStatus: (id, approvalStatus) => request("PUT", `/vendor/${id}/status`, { approvalStatus }),
   delete: (id) => request("DELETE", `/vendor/${id}`),
 };
@@ -286,7 +303,8 @@ export const supportAPI = {
   getAll: () => request("GET", "/support-tickets"),
   getMyTickets: () => request("GET", "/support-tickets/my-tickets"),
   create: (data) => request("POST", "/support-tickets", data),
-  reply: (id, message, status) => request("PUT", `/support-tickets/${id}/reply`, { message, status }),
+  reply: (id, message, status, image) => request("PUT", `/support-tickets/${id}/reply`, { message, status, image }),
+  updateStatus: (id, status) => request("PUT", `/support-tickets/${id}/status`, { status }),
 };
 
 // ─────────────────────────────────────────────
@@ -295,6 +313,7 @@ export const supportAPI = {
 export const returnsAPI = {
   getAll: () => request("GET", "/returns/admin"),
   updateStatus: (id, data) => request("PUT", `/returns/${id}/status`, data),
+  create: (data) => request("POST", "/returns", data),
 };
 
 // ─────────────────────────────────────────────

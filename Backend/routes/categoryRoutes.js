@@ -7,6 +7,8 @@ import {
   deleteCategory,
   toggleCategoryStatus,
   searchCategories,
+  getCategoryAttributes,
+  updateCategoryAttributes,
 } from "../controllers/categoryController.js";
 
 const router = express.Router();
@@ -14,6 +16,8 @@ const router = express.Router();
 router.post("/", createCategory);
 router.get("/", getCategories);
 router.get("/search", searchCategories);
+router.get("/:id/attributes", getCategoryAttributes);
+router.put("/:id/attributes", updateCategoryAttributes);
 router.get("/:id", getCategoryById);
 router.put("/:id", updateCategory);
 router.delete("/:id", deleteCategory);

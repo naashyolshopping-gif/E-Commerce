@@ -1,6 +1,13 @@
 import React, { useState, useRef, useEffect } from "react";
 import { categoriesAPI, uploadAPI } from "../services/api";
 
+const getImageUrl = (img) => {
+  if (!img) return "";
+  if (img.startsWith("http://") || img.startsWith("https://") || img.startsWith("data:")) return img;
+  const baseUrl = "https://naashyol-backend.onrender.com";
+  return `${baseUrl}${img.startsWith("/") ? "" : "/"}${img}`;
+};
+
 function useOutsideClick(ref, callback) {
   useEffect(() => {
     function h(e) {
@@ -253,13 +260,21 @@ function ParentRow({
 
           {item.image ? (
             <img
-              src={item.image}
+              src={getImageUrl(item.image)}
               alt=""
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+                if (e.currentTarget.nextElementSibling) e.currentTarget.nextElementSibling.style.display = 'inline-block';
+              }}
               className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0"
             />
-          ) : (
-            <span className="text-2xl flex-shrink-0">{item.emoji || "📦"}</span>
-          )}
+          ) : null}
+          <span
+            className="text-2xl flex-shrink-0"
+            style={{ display: item.image ? 'none' : 'inline-block' }}
+          >
+            {item.emoji || "📦"}
+          </span>
 
           <div>
             <div className="flex items-center gap-2">
@@ -321,13 +336,21 @@ function ChildRow({ item, parentName, onEdit, onToggleStatus, onDelete }) {
           <div className="w-2 h-2 rounded-full bg-gray-300" />
           {item.image ? (
             <img
-              src={item.image}
+              src={getImageUrl(item.image)}
               alt=""
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+                if (e.currentTarget.nextElementSibling) e.currentTarget.nextElementSibling.style.display = 'inline-block';
+              }}
               className="w-7 h-7 rounded-md object-cover border border-gray-200 shrink-0"
             />
-          ) : (
-            <span className="text-xl flex-shrink-0">{item.emoji || "📁"}</span>
-          )}
+          ) : null}
+          <span
+            className="text-xl flex-shrink-0"
+            style={{ display: item.image ? 'none' : 'inline-block' }}
+          >
+            {item.emoji || "📁"}
+          </span>
           <div>
             <p className="font-medium text-gray-800 text-sm">{item.name}</p>
             <div className="mt-0.5">
@@ -363,7 +386,23 @@ function MobileCard({ item, isChild, parentName, onEdit, onToggleStatus, onAddSu
     <div className={`border-b border-gray-100 px-4 py-3.5 ${isChild ? "bg-gray-50/80 pl-8" : "bg-white"}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
-          <span className="text-2xl flex-shrink-0">{item.emoji || (isChild ? "📁" : "📦")}</span>
+          {item.image ? (
+            <img
+              src={getImageUrl(item.image)}
+              alt=""
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+                if (e.currentTarget.nextElementSibling) e.currentTarget.nextElementSibling.style.display = 'inline-block';
+              }}
+              className="w-8 h-8 rounded-lg object-cover border border-gray-200 shrink-0"
+            />
+          ) : null}
+          <span
+            className="text-2xl flex-shrink-0"
+            style={{ display: item.image ? 'none' : 'inline-block' }}
+          >
+            {item.emoji || (isChild ? "📁" : "📦")}
+          </span>
           <div className="min-w-0">
             <p className="font-semibold text-gray-900 text-sm leading-tight">{item.name}</p>
             <div className="mt-1">
@@ -436,6 +475,9 @@ function ParentCategoryDropdown({ categories, value, onChange }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useOutsideClick(ref, () => setOpen(false));
+  const activeCategories = (categories || []).filter(
+    (c) => c.status === "active" || (c.status !== "inactive" && c.status !== "disabled" && c.isActive !== false)
+  );
   const selected = value === "" ? null : categories.find((c) => String(c.id) === String(value));
 
   return (
@@ -484,7 +526,7 @@ function ParentCategoryDropdown({ categories, value, onChange }) {
             <span>None (Create as Top-Level Parent)</span>
           </button>
           <div className="border-t border-gray-100 mx-3" />
-          {categories.map((cat) => {
+          {activeCategories.map((cat) => {
             const sel = String(value) === String(cat.id);
             return (
               <button
@@ -735,7 +777,7 @@ function CategoryFormFields({ form, setForm, parentDropdown }) {
         {form.image && (
           <div className="mt-2 flex items-center gap-3">
             <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-200">
-              <img src={form.image} alt="Preview" className="w-full h-full object-cover" />
+              <img src={getImageUrl(form.image)} alt="Preview" className="w-full h-full object-cover" />
             </div>
             <button
               type="button"
@@ -747,6 +789,78 @@ function CategoryFormFields({ form, setForm, parentDropdown }) {
           </div>
         )}
       </FormInput>
+
+      {/* Dynamic Attribute Definitions for this category */}
+      {!form.parent && (
+        <div className="mt-2 pt-3 border-t border-gray-100">
+          <div className="flex items-center justify-between mb-2">
+            <label className="text-xs font-bold text-gray-700">
+              Default Product Attributes (e.g. Colour, Size, RAM)
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const cur = form.attributes || [];
+                setForm(f => ({
+                  ...f,
+                  attributes: [
+                    ...cur,
+                    { name: "", slug: "", inputType: "select", values: [], isVariant: true }
+                  ]
+                }));
+              }}
+              className="text-xs font-semibold text-orange-600 bg-orange-50 px-2.5 py-1 rounded-lg border border-orange-200 hover:bg-orange-100 cursor-pointer"
+            >
+              + Add Attribute
+            </button>
+          </div>
+
+          {(form.attributes || []).map((attr, aIdx) => (
+            <div key={aIdx} className="mb-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg">
+              <div className="flex items-center gap-2 mb-2">
+                <input
+                  type="text"
+                  placeholder="Attribute Name (e.g. Colour)"
+                  value={attr.name || ""}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    const slug = name.toLowerCase().replace(/\s+/g, "-");
+                    const updated = [...(form.attributes || [])];
+                    updated[aIdx] = { ...updated[aIdx], name, slug };
+                    setForm(f => ({ ...f, attributes: updated }));
+                  }}
+                  className="flex-1 text-xs border border-gray-200 rounded px-2 py-1 bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updated = (form.attributes || []).filter((_, i) => i !== aIdx);
+                    setForm(f => ({ ...f, attributes: updated }));
+                  }}
+                  className="text-red-500 hover:text-red-700 text-xs px-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Default comma-separated values (e.g. Black, Blue, Silver)"
+                  value={Array.isArray(attr.values) ? attr.values.join(", ") : (attr.values || "")}
+                  onChange={(e) => {
+                    const vals = e.target.value.split(",").map(v => v.trim()).filter(Boolean);
+                    const updated = [...(form.attributes || [])];
+                    updated[aIdx] = { ...updated[aIdx], values: vals };
+                    setForm(f => ({ ...f, attributes: updated }));
+                  }}
+                  className="w-full text-xs border border-gray-200 rounded px-2 py-1 bg-white"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </>
   );
 }
@@ -783,6 +897,7 @@ function EditCategoryModal({ onClose, item, categories, onRefresh, showToastMsg 
     image: item.image || "",
     parent: item.parentId || "",
     status: item.status === "active" ? "Active" : "Inactive",
+    attributes: Array.isArray(item.attributes) ? item.attributes : [],
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -798,6 +913,7 @@ function EditCategoryModal({ onClose, item, categories, onRefresh, showToastMsg 
         image: form.image,
         parentCategory: form.parent || null,
         isActive: form.status === "Active",
+        attributes: form.attributes || [],
       });
       showToastMsg(`${isSubcategory ? "Subcategory" : "Category"} updated successfully`);
       onRefresh();
@@ -850,6 +966,7 @@ function AddCategoryModal({ onClose, categories, defaultParentId = "", onRefresh
     emoji: defaultParentId ? "📁" : "📦",
     image: "",
     status: "Active",
+    attributes: [],
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -881,6 +998,7 @@ function AddCategoryModal({ onClose, categories, defaultParentId = "", onRefresh
         image: form.image,
         parentCategory: form.parent || null,
         isActive: form.status === "Active",
+        attributes: form.attributes || [],
       });
       showToastMsg(`${form.parent ? "Subcategory" : "Category"} created successfully`);
       onRefresh();
@@ -953,7 +1071,7 @@ export default function CategoriesPage() {
 
   const loadCategories = () => {
     categoriesAPI
-      .getAll()
+      .getAll({ all: "true" })
       .then((data) => {
         const raw = Array.isArray(data) ? data : data?.data || [];
         const mapped = raw.map((c) => ({
@@ -966,6 +1084,7 @@ export default function CategoriesPage() {
           products: c.productCount || 0,
           status: c.isActive !== false ? "active" : "inactive",
           emoji: c.icon || "📂",
+          attributes: c.attributes || [],
           children: (c.subCategories || []).map((sc, i) => ({
             id: sc._id || `${c._id}-sub-${i}`,
             parentId: c._id,

@@ -25,6 +25,19 @@ const couponSchema = new mongoose.Schema(
       default: "Promotional",
     },
 
+    applicableType: {
+      type: String,
+      enum: ["all", "products"],
+      default: "all",
+    },
+
+    applicableProducts: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Product",
+      },
+    ],
+
     earnedBy: String,
     details: String,
 

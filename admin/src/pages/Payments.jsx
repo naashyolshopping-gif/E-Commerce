@@ -385,38 +385,54 @@ export default function Payments() {
 
                     {/* Actions: Quick Status Change */}
                     <td className="px-3 sm:px-4 lg:px-5 py-3 sm:py-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        {item.status !== "Paid" && (
-                          <button
-                            disabled={updatingId === item._id}
-                            onClick={() => handleStatusChange(item._id, "Paid")}
-                            className="px-2.5 py-1 text-xs font-medium text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded-md transition-colors"
-                            title="Mark payment as Paid"
-                          >
-                            Mark Paid
-                          </button>
-                        )}
-                        {item.status === "Paid" && (
-                          <button
-                            disabled={updatingId === item._id}
-                            onClick={() => handleStatusChange(item._id, "Refunded")}
-                            className="px-2.5 py-1 text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-md transition-colors"
-                            title="Mark payment as Refunded"
-                          >
-                            Refund
-                          </button>
-                        )}
-                        {item.status !== "Pending" && item.status !== "Paid" && (
-                          <button
-                            disabled={updatingId === item._id}
-                            onClick={() => handleStatusChange(item._id, "Pending")}
-                            className="px-2.5 py-1 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition-colors"
-                            title="Mark payment as Pending"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
+                      {(() => {
+                        const m = (item.paymentMethod || "").toLowerCase();
+                        const isOnline = m.includes("stripe") || m.includes("card") || m.includes("online");
+                        if (isOnline) {
+                          return (
+                            <span
+                              className="text-[11px] text-gray-400 italic bg-gray-100 px-2 py-1 rounded"
+                              title="Online / Stripe payments are verified automatically by the gateway"
+                            >
+                              Auto (Stripe)
+                            </span>
+                          );
+                        }
+                        return (
+                          <div className="inline-flex items-center gap-1.5">
+                            {item.status !== "Paid" && (
+                              <button
+                                disabled={updatingId === item._id}
+                                onClick={() => handleStatusChange(item._id, "Paid")}
+                                className="px-2.5 py-1 text-xs font-medium text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded-md transition-colors"
+                                title="Mark payment as Paid"
+                              >
+                                Mark Paid
+                              </button>
+                            )}
+                            {item.status === "Paid" && (
+                              <button
+                                disabled={updatingId === item._id}
+                                onClick={() => handleStatusChange(item._id, "Refunded")}
+                                className="px-2.5 py-1 text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-md transition-colors"
+                                title="Mark payment as Refunded"
+                              >
+                                Refund
+                              </button>
+                            )}
+                            {item.status !== "Pending" && item.status !== "Paid" && (
+                              <button
+                                disabled={updatingId === item._id}
+                                onClick={() => handleStatusChange(item._id, "Pending")}
+                                className="px-2.5 py-1 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition-colors"
+                                title="Mark payment as Pending"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))

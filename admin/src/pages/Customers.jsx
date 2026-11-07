@@ -174,7 +174,8 @@ const threeDotCSS = `
 
 function Avatar({ initials, size = "md" }) {
   const sizes = { sm: "w-8 h-8 text-xs", md: "w-10 h-10 text-sm", lg: "w-16 h-16 text-xl" };
-  return <div className={`${sizes[size]} rounded-full bg-orange-500 flex items-center justify-center text-white font-bold shrink-0`}>{initials}</div>;
+  const safeInitials = (typeof initials === "string" ? initials : "U").slice(0, 2);
+  return <div className={`${sizes[size]} rounded-full bg-orange-500 flex items-center justify-center text-white font-bold shrink-0`}>{safeInitials}</div>;
 }
 
 function ShieldVerified() {
@@ -465,12 +466,14 @@ export default function CustomersPage() {
 
         if (Array.isArray(customerData)) {
           const mapped = userCustomers.map((u) => {
-            const initials = (u.name || "U")
-              .split(" ")
+            const initials = (u.name || u.email || "CU")
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean)
               .map((n) => n[0])
               .join("")
               .toUpperCase()
-              .slice(0, 2);
+              .slice(0, 2) || "CU";
 
             const stats = customerOrderStats[u._id?.toString()] || {
               orderCount: 0,
@@ -531,7 +534,14 @@ export default function CustomersPage() {
   }, []);
 
   const filtered = customers.filter((c) => {
-    const matchSearch = c.name.toLowerCase().includes(search.toLowerCase()) || c.email.toLowerCase().includes(search.toLowerCase());
+    if (!c) return false;
+    const q = (search || "").trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      String(c.name || "").toLowerCase().includes(q) ||
+      String(c.email || "").toLowerCase().includes(q) ||
+      String(c.phone || "").toLowerCase().includes(q) ||
+      String(c.country || "").toLowerCase().includes(q);
     const statusMap = { "Active": "enabled", "Disabled": "disabled", "Banned": "banned" };
     const matchStatus = statusFilter === "All Status" || c.status === statusMap[statusFilter];
     return matchSearch && matchStatus;
@@ -662,16 +672,16 @@ export default function CustomersPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-5 py-4"><p className="text-sm text-gray-700">{c.email}</p><p className="text-xs text-gray-400">{c.phone}</p></td>
+                      <td className="px-5 py-4"><p className="text-sm text-gray-700">{c.email || "No email"}</p><p className="text-xs text-gray-400">{c.phone || "No phone"}</p></td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2">
                           <Toggle checked={c.status === "enabled"} onChange={() => handleToggle(c.id)} />
                           <StatusBadge status={c.status} />
                         </div>
                       </td>
-                      <td className="px-5 py-4"><p className="text-sm font-medium text-gray-800">{c.orders} orders</p><p className="text-xs text-gray-400">Last: {c.lastOrder}</p></td>
-                      <td className="px-5 py-4"><p className="text-sm font-semibold text-gray-800">AED {c.totalSpent.toLocaleString()}</p></td>
-                      <td className="px-5 py-4"><p className="text-sm text-gray-600">{c.country}</p></td>
+                      <td className="px-5 py-4"><p className="text-sm font-medium text-gray-800">{c.orders || 0} orders</p><p className="text-xs text-gray-400">Last: {c.lastOrder || "N/A"}</p></td>
+                      <td className="px-5 py-4"><p className="text-sm font-semibold text-gray-800">AED {(Number(c.totalSpent) || 0).toLocaleString()}</p></td>
+                      <td className="px-5 py-4"><p className="text-sm text-gray-600">{c.country || "—"}</p></td>
                       <td className="px-5 py-4">
                         <ActionMenu customer={c} onView={() => setViewCustomer(c)} onEdit={() => setEditCustomer(c)} onBan={() => handleBan(c.id)} onDelete={() => handleDelete(c.id)} />
                       </td>
@@ -699,16 +709,16 @@ export default function CustomersPage() {
                           <span className="font-semibold text-gray-900 text-sm">{c.name}</span>
                           {c.verified && <VerifiedBadge small />}
                         </div>
-                        <p className="text-xs text-gray-400">{c.email}</p>
+                        <p className="text-xs text-gray-400">{c.email || c.phone || "No contact"}</p>
                       </div>
                     </div>
                     <ActionMenu customer={c} onView={() => setViewCustomer(c)} onEdit={() => setEditCustomer(c)} onBan={() => handleBan(c.id)} onDelete={() => handleDelete(c.id)} />
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2 items-center">
                     <StatusBadge status={c.status} />
-                    <span className="text-xs text-gray-500">{c.orders} orders</span>
-                    <span className="text-xs font-semibold text-gray-700">AED {c.totalSpent.toLocaleString()}</span>
-                    <span className="text-xs text-gray-400">{c.country}</span>
+                    <span className="text-xs text-gray-500">{c.orders || 0} orders</span>
+                    <span className="text-xs font-semibold text-gray-700">AED {(Number(c.totalSpent) || 0).toLocaleString()}</span>
+                    <span className="text-xs text-gray-400">{c.country || "—"}</span>
                   </div>
                 </div>
               ))}

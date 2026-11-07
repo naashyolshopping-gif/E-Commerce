@@ -8,6 +8,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
   
   return (
     <Sonner
+      position="top-right"
+      richColors
+      closeButton
+      toastOptions={{
+        closeButton: true,
+      }}
       theme={theme}
       className="toaster group"
       style={

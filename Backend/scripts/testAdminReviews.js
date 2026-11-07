@@ -1,6 +1,8 @@
 async function testAdminReviews() {
-  const adminRes = await fetch("http://localhost:5000/api/reviews/admin", {
-    headers: { Origin: "http://localhost:5173" },
+  // const adminRes = await fetch("http://localhost:5000/api/reviews/admin", {
+  const adminRes = await fetch("https://naashyol-backend.onrender.com/api/reviews/admin", {
+    // headers: { Origin: "http://localhost:5173" },
+    headers: { Origin: "https://naashyol-frontend-client1.vercel.app" },
   });
   console.log("Admin reviews status:", adminRes.status);
   const adminData = await adminRes.json();

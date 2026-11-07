@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Star, Heart, ShoppingCart, Eye } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Star, Heart, ShoppingCart, Eye, Share2, Zap } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
@@ -48,10 +49,12 @@ export function ProductCard({
   showQuickView = false,
   variant = "default",
 }: ProductCardProps) {
-  const { addItem } = useCart();
+  const router = useRouter();
+  const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
   const [showQuickViewModal, setShowQuickViewModal] = useState(false);
   const [isAddingToCart, setIsAddingToCart] = useState(false);
+  const [isBuyingNow, setIsBuyingNow] = useState(false);
   const [isLiking, setIsLiking] = useState(false);
 
   const productId = product?.id || (product as any)?._id || "";
@@ -64,6 +67,73 @@ export function ProductCard({
   const discountPercentage = hasDiscount
     ? Math.round(((origPriceNum - priceNum) / origPriceNum) * 100)
     : 0;
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const productUrl = typeof window !== "undefined"
+      ? `${window.location.origin}/products/${productId}`
+      : `/products/${productId}`;
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: product.name,
+          text: `Check out ${product.name} on Nashyol!`,
+          url: productUrl,
+        });
+        toast.success("Shared successfully!", { id: `share-${productId}` });
+        return;
+      } catch (err: any) {
+        if (err.name === "AbortError") return;
+      }
+    }
+
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(productUrl);
+        toast.success("Product link copied to clipboard!", { id: `share-${productId}` });
+      } catch (_) {
+        toast.error("Failed to copy link", { id: `share-err-${productId}` });
+      }
+    }
+  };
+
+  const handleBuyNow = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!inStock) {
+      toast.error("Product out of stock");
+      return;
+    }
+
+    closeDrawer();
+    setIsBuyingNow(true);
+    try {
+      const sku = product.defaultVariant?.sku || product.sku || "";
+      await addItem(
+        productId,
+        sku,
+        1,
+        {
+          id: productId,
+          sku: sku,
+          name: product.name,
+          price: product.price,
+          image: product.image,
+        },
+        false
+      );
+      closeDrawer();
+      router.push("/checkout");
+    } catch (err: any) {
+      toast.error("Failed to proceed to checkout: " + (err.message || "Error"));
+    } finally {
+      setIsBuyingNow(false);
+    }
+  };
 
 
   // Handle add to cart with animation and feedback
@@ -256,14 +326,38 @@ export function ProductCard({
                 >
                   <ShoppingCart className="size-4 sm:size-5" />
                 </button>
+
+                {/* Share Button */}
+                <button
+                  onClick={handleShare}
+                  className="p-2 sm:p-3 bg-background/90 dark:bg-card text-foreground rounded-full backdrop-blur-sm hover:bg-blue-600 hover:text-white transition-all duration-300 transform hover:scale-110 active:scale-95 touch-manipulation border border-white/10"
+                  style={{
+                    WebkitTapHighlightColor: 'rgba(37, 99, 235, 0.2)',
+                    touchAction: 'manipulation',
+                  }}
+                  title="Share product"
+                  aria-label="Share product"
+                >
+                  <Share2 className="size-4 sm:size-5" />
+                </button>
               </div>
 
-              {/* Discount Badge */}
-              {hasDiscount && inStock && (
-                <div className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 bg-red-500 text-inverse text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-lg">
-                  -{discountPercentage}%
-                </div>
-              )}
+              {/* Top-Right: Discount Badge & Share Button */}
+              <div className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-10 flex flex-col items-end gap-1.5 pointer-events-auto">
+                {hasDiscount && inStock && (
+                  <div className="bg-red-500 text-inverse text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-lg">
+                    -{discountPercentage}%
+                  </div>
+                )}
+                <button
+                  onClick={handleShare}
+                  className="p-1.5 sm:p-2 rounded-full bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white shadow-md transition-all duration-300 transform hover:scale-110 active:scale-95 border border-white/10"
+                  title="Share product"
+                  aria-label="Share product"
+                >
+                  <Share2 className="size-3.5 sm:size-4" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -290,45 +384,44 @@ export function ProductCard({
             {/* Price Section */}
             <div className="flex items-end justify-between pt-1 sm:pt-2 mt-auto">
               <div className="flex flex-col gap-0.5 sm:gap-1">
-                <span className="text-lg sm:text-2xl font-bold text-[var(--primary-color)]">
-                  ${priceNum.toFixed(2)}
+                <span className="text-base sm:text-xl font-bold text-[var(--primary-color)]">
+                  AED {priceNum.toFixed(2)}
                 </span>
                 {hasDiscount && (
-                  <span className="text-xs sm:text-sm text-muted-foreground dark:text-muted-foreground line-through">
-                    ${origPriceNum.toFixed(2)}
+                  <span className="text-[11px] sm:text-xs text-muted-foreground line-through">
+                    AED {origPriceNum.toFixed(2)}
                   </span>
                 )}
               </div>
               {hasDiscount && (
                 <div className="bg-green-50 dark:bg-green-900/20 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg">
                   <span className="text-[10px] sm:text-xs font-bold text-green-600 dark:text-green-400">
-                    SAVE ${(origPriceNum - priceNum).toFixed(2)}
+                    SAVE AED {(origPriceNum - priceNum).toFixed(2)}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Add to Cart Button (Mobile/Visible) */}
-            <Button
-              onClick={handleAddToCart}
-              disabled={!inStock || isAddingToCart}
-              className={`w-full mt-2 sm:mt-3 transition-all duration-300 h-8 sm:h-10 text-xs sm:text-sm active:scale-95 touch-manipulation border-0 ${
-                !inStock
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse"
-              } ${isAddingToCart ? "opacity-70" : ""}`}
-              style={{
-                WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
-                touchAction: 'manipulation',
-              }}
-            >
-              <ShoppingCart className="size-3 sm:size-4 mr-1 sm:mr-2" />
-              {!inStock
-                ? "Out of Stock"
-                : isAddingToCart
-                ? "Adding..."
-                : "Add to Cart"}
-            </Button>
+            {/* Action Buttons: Add to Cart & Buy Now */}
+            <div className="grid grid-cols-2 gap-2 mt-2 sm:mt-3">
+              <Button
+                onClick={handleAddToCart}
+                disabled={!inStock || isAddingToCart}
+                variant="outline"
+                className="w-full h-8 sm:h-9 text-[11px] sm:text-xs font-semibold border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 px-1"
+              >
+                <ShoppingCart className="size-3 mr-1 shrink-0" />
+                <span className="truncate">{!inStock ? "Out of Stock" : isAddingToCart ? "Adding..." : "Add to Cart"}</span>
+              </Button>
+              <Button
+                onClick={handleBuyNow}
+                disabled={!inStock || isBuyingNow}
+                className="w-full h-8 sm:h-9 text-[11px] sm:text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-sm px-1 border-0"
+              >
+                <Zap className="size-3 mr-1 shrink-0 fill-white" />
+                <span className="truncate">{isBuyingNow ? "Opening..." : "Buy Now"}</span>
+              </Button>
+            </div>
           </div>
         </div>
       </Link>

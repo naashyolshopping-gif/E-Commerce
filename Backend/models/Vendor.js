@@ -37,6 +37,31 @@ const vendorSchema = new mongoose.Schema(
       default: "",
     },
 
+    ownerName: {
+      type: String,
+      default: "",
+    },
+
+    license: {
+      type: String,
+      default: "",
+    },
+
+    taxId: {
+      type: String,
+      default: "",
+    },
+
+    paymentMethod: {
+      type: String,
+      default: "Bank Transfer",
+    },
+
+    bankAccount: {
+      type: String,
+      default: "",
+    },
+
     approvalStatus: {
       type: String,
       enum: ["pending", "approved", "rejected"],

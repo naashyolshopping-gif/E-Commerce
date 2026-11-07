@@ -109,7 +109,40 @@ export default function AdminUsers() {
       a.email.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const currentUser = (() => {
+    try {
+      const cached = localStorage.getItem("adminUser") || localStorage.getItem("user");
+      return cached ? JSON.parse(cached) : null;
+    } catch (_) {
+      return null;
+    }
+  })();
+
+  const isSuperAdmin = currentUser?.role === "superadmin";
+
   const superAdminsCount = adminList.filter((a) => a.role === "Super Admin").length;
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="bg-gray-100 min-h-screen p-8 flex items-center justify-center">
+        <div className="bg-white border border-gray-200 rounded-2xl p-8 max-w-md w-full text-center shadow-sm">
+          <div className="w-14 h-14 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold">
+            ✕
+          </div>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">Access Denied</h2>
+          <p className="text-gray-600 text-sm mb-6">
+            Only Super Administrators have permission to view and manage Admin Users.
+          </p>
+          <a
+            href="/dashboard"
+            className="inline-block bg-orange-500 hover:bg-orange-600 text-white font-semibold px-6 py-2.5 rounded-xl transition-colors text-sm"
+          >
+            Back to Dashboard
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-gray-100 min-h-screen p-4 md:p-8">

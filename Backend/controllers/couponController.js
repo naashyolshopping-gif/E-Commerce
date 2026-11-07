@@ -52,7 +52,7 @@ export const validateCoupon = asyncHandler(async (req, res) => {
 // ── Get All Coupons (Admin or Active for users) ──
 export const getCoupons = asyncHandler(async (req, res) => {
   if (req.user && (req.user.role === "admin" || req.user.role === "superadmin")) {
-    const coupons = await Coupon.find().sort({ createdAt: -1 });
+    const coupons = await Coupon.find().populate("applicableProducts", "title name image price").sort({ createdAt: -1 });
     return res.json(coupons);
   }
   const rawCoupons = await Coupon.find({
@@ -62,7 +62,7 @@ export const getCoupons = asyncHandler(async (req, res) => {
       { expiryDate: null },
       { expiryDate: { $exists: false } },
     ],
-  }).sort({ createdAt: -1 });
+  }).populate("applicableProducts", "title name image price").sort({ createdAt: -1 });
 
   // If regular customer user, filter out coupons already fully used by this user
   if (req.user) {
@@ -92,6 +92,8 @@ export const createCoupon = asyncHandler(async (req, res) => {
     expiryDate,
     usageLimit,
     maxUsesPerUser,
+    applicableType,
+    applicableProducts,
   } = req.body;
   if (!code || !discountValue) {
     return res.status(400).json({ message: "Coupon code and discount value are required" });
@@ -111,9 +113,12 @@ export const createCoupon = asyncHandler(async (req, res) => {
     expiryDate: expiryDate ? new Date(expiryDate) : undefined,
     usageLimit: usageLimit ? Number(usageLimit) : undefined,
     maxUsesPerUser: maxUsesPerUser != null ? Number(maxUsesPerUser) : 1,
+    applicableType: applicableType || "all",
+    applicableProducts: Array.isArray(applicableProducts) ? applicableProducts : [],
   });
 
-  res.status(201).json(coupon);
+  const populated = await Coupon.findById(coupon._id).populate("applicableProducts", "title name image price");
+  res.status(201).json(populated || coupon);
 });
 
 // ── Delete Coupon (Admin) ──
