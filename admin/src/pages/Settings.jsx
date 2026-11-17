@@ -208,14 +208,14 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // General Settings (Item 51)
+  // General Settings
   const [platformName, setPlatformName] = useState("NAASHYOL");
   const [supportEmail, setSupportEmail] = useState("support@naashyol.com");
   const [language, setLanguage] = useState("English");
   const [timezone, setTimezone] = useState("Asia/Dubai (GST +04:00)");
   const [maintenance, setMaintenance] = useState(false);
 
-  // Single VAT / Tax Rate Configuration (Item 52)
+  // Single VAT / Tax Rate Configuration
   const [taxRate, setTaxRate] = useState("5");
 
   // Cash on Delivery & Shipping Rules
@@ -224,8 +224,18 @@ export default function SettingsPage() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState("10");
   const [freeShippingThreshold, setFreeShippingThreshold] = useState("100");
+  const [deliveryLocations, setDeliveryLocations] = useState([
+    "Dubai",
+    "Abu Dhabi",
+    "Sharjah",
+    "Ajman",
+    "Ras Al Khaimah",
+    "Fujairah",
+    "Umm Al Quwain",
+  ]);
+  const [newLocationInput, setNewLocationInput] = useState("");
 
-  // Security & GDPR (Item 56)
+  // Security & GDPR
   const [twoFA, setTwoFA] = useState(false);
   const [gdpr, setGdpr] = useState(true);
   const [passExpiry, setPassExpiry] = useState("90");
@@ -248,7 +258,9 @@ export default function SettingsPage() {
       .then((res) => {
         if (!res) return;
         if (res.platformName !== undefined) setPlatformName(res.platformName);
-        if (res.supportEmail !== undefined) setSupportEmail(res.supportEmail);
+        if (res.supportEmail !== undefined || res.footerEmail !== undefined) {
+          setSupportEmail(res.supportEmail || res.footerEmail || "");
+        }
         if (res.language !== undefined) setLanguage(res.language);
         if (res.timezone !== undefined) setTimezone(res.timezone);
         if (res.maintenance !== undefined) setMaintenance(Boolean(res.maintenance));
@@ -258,6 +270,9 @@ export default function SettingsPage() {
         if (res.shippingOn !== undefined) setShippingOn(res.shippingOn !== false);
         if (res.shippingCharge !== undefined) setShippingCharge(String(res.shippingCharge));
         if (res.freeShippingThreshold !== undefined) setFreeShippingThreshold(String(res.freeShippingThreshold));
+        if (Array.isArray(res.deliveryLocations) && res.deliveryLocations.length > 0) {
+          setDeliveryLocations(res.deliveryLocations);
+        }
         if (res.twoFA !== undefined) setTwoFA(Boolean(res.twoFA));
         if (res.gdpr !== undefined) setGdpr(res.gdpr !== false);
         if (res.passExpiry !== undefined) setPassExpiry(String(res.passExpiry));
@@ -274,6 +289,7 @@ export default function SettingsPage() {
       await settingsAPI.update({
         platformName,
         supportEmail,
+        footerEmail: supportEmail,
         language: "English",
         currency: "AED",
         timezone,
@@ -284,6 +300,7 @@ export default function SettingsPage() {
         shippingOn,
         shippingCharge: Number(shippingCharge) || 0,
         freeShippingThreshold: Number(freeShippingThreshold) || 0,
+        deliveryLocations,
         twoFA,
         gdpr,
         passExpiry: Number(passExpiry) || 90,
@@ -314,17 +331,17 @@ export default function SettingsPage() {
           </OrangeBtn>
         </div>
 
-        {/* 1. General Settings (Item 51) */}
+        {/* 1. General Settings */}
         <Card>
           <div style={{ fontWeight: 700, fontSize: 19, color: "#0f172a", marginBottom: 20 }}>
-            General Settings (Item 51)
+            General Settings
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
             <InputField label="Platform Name" value={platformName} onChange={setPlatformName} />
             <InputField label="Support Email" value={supportEmail} onChange={setSupportEmail} />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20, marginBottom: 20 }}>
-            {/* Currency is fixed strictly to AED for UAE market (Item 51) */}
+            {/* Currency is fixed strictly to AED for UAE market */}
             <div>
               <div style={{ fontSize: 14, color: "#6b7280", marginBottom: 6, fontWeight: 500 }}>Currency (Fixed)</div>
               <div
@@ -348,7 +365,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* Language English Only (Item 51) */}
+            {/* Language English Only */}
             <CustomSelect
               label="Language"
               value="English (Only)"
@@ -357,7 +374,7 @@ export default function SettingsPage() {
               disabled={true}
             />
 
-            {/* Timezone Change (Item 51) */}
+            {/* Timezone Change */}
             <CustomSelect
               label="System Timezone"
               value={timezone}
@@ -366,7 +383,7 @@ export default function SettingsPage() {
             />
           </div>
 
-          {/* Maintenance Mode Toggle with User Side Sync (Item 51) */}
+          {/* Maintenance Mode Toggle with User Side Sync */}
           <div
             style={{
               display: "flex",
@@ -391,10 +408,10 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        {/* 2. Simplified Tax Configuration (Item 52) */}
+        {/* 2. Simplified Tax Configuration */}
         <Card>
           <div style={{ fontWeight: 700, fontSize: 19, color: "#0f172a", marginBottom: 8 }}>
-            Tax Configuration (Item 52)
+            Tax Configuration
           </div>
           <p style={{ fontSize: 13, color: "#64748b", marginBottom: 20 }}>
             Simplified single tax rate applied uniformly across all orders (e.g. Standard UAE 5% VAT rate).
@@ -516,13 +533,114 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
+
+            {/* Delivery Locations Manager */}
+            <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid #f1f5f9" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14, color: "#0f172a" }}>Store Delivery Locations / Cities</div>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>
+                    Only these locations will be shown in the storefront header delivery dropdown
+                  </div>
+                </div>
+              </div>
+
+              {/* Tags */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
+                {deliveryLocations.map((loc, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      background: "#fff7ed",
+                      color: "#c2410c",
+                      border: "1px solid #ffedd5",
+                      padding: "4px 10px",
+                      borderRadius: 20,
+                      fontSize: 12,
+                      fontWeight: 600,
+                    }}
+                  >
+                    📍 {loc}
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryLocations(deliveryLocations.filter((_, i) => i !== idx))}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#ea580c",
+                        cursor: "pointer",
+                        fontWeight: 700,
+                        fontSize: 14,
+                        lineHeight: 1,
+                        padding: 0,
+                      }}
+                      title={`Remove ${loc}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              {/* Add Location Input */}
+              <div style={{ display: "flex", gap: 8, maxWidth: 400 }}>
+                <input
+                  type="text"
+                  placeholder="Enter city / location name (e.g. Dubai, Abu Dhabi)"
+                  value={newLocationInput}
+                  onChange={(e) => setNewLocationInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const val = newLocationInput.trim();
+                      if (val && !deliveryLocations.includes(val)) {
+                        setDeliveryLocations([...deliveryLocations, val]);
+                        setNewLocationInput("");
+                      }
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    borderRadius: 8,
+                    border: "1px solid #d1d5db",
+                    padding: "8px 12px",
+                    fontSize: 13,
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = newLocationInput.trim();
+                    if (val && !deliveryLocations.includes(val)) {
+                      setDeliveryLocations([...deliveryLocations, val]);
+                      setNewLocationInput("");
+                    }
+                  }}
+                  style={{
+                    background: "#f97316",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "8px 14px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  + Add
+                </button>
+              </div>
+            </div>
           </div>
         </Card>
 
-        {/* 4. Security & GDPR (Item 56) */}
+        {/* 4. Security & GDPR */}
         <Card>
           <div style={{ fontWeight: 700, fontSize: 19, color: "#0f172a", marginBottom: 8 }}>
-            Security & Privacy (Item 56)
+            Security & Privacy
           </div>
           <p style={{ fontSize: 13, color: "#64748b", marginBottom: 20 }}>
             Configure session policies, two-factor authentication, and data privacy features.
@@ -541,7 +659,7 @@ export default function SettingsPage() {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0" }}>
             <div>
               <div style={{ fontSize: 15, fontWeight: 600, color: "#0f172a" }}>Data Privacy & Compliance (GDPR)</div>
-              <div style={{ fontSize: 13, color: "#64748b" }}>Enable consent cookies and user data export requests</div>
+              <div style={{ fontSize: 13, color: "#64748b" }}>Enable personal data export (JSON) in user profile (Account deletion remains permanently available)</div>
             </div>
             <Toggle checked={gdpr} onChange={setGdpr} />
           </div>

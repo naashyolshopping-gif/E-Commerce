@@ -7,6 +7,7 @@ import { logTransaction } from "./transactionController.js";
 import { getStoredReferralSettings } from "./referralController.js";
 import { body, validationResult } from "express-validator";
 import { generateToken } from "../utils/generateToken.js";
+import { notifyCustomerRegistered, sendRealtimeNotification } from "../services/realtimeService.js";
 
 export const register = asyncHandler(async (req, res) => {
 
@@ -106,6 +107,16 @@ export const register = asyncHandler(async (req, res) => {
 
   const token = generateToken(user._id);
 
+  // Real-time synchronization event for new customer registration
+  notifyCustomerRegistered(user);
+  sendRealtimeNotification({
+    isAdmin: true,
+    title: "New Customer Registered",
+    message: `${user.name} (${user.email}) just registered an account.`,
+    type: "customer",
+    link: "/customers",
+  }).catch(() => {});
+
   res.status(201).json({
     _id: user._id,
     name: user.name,
@@ -139,7 +150,7 @@ export const login = asyncHandler(async (req, res) => {
   const user = await User.findOne({ email }).select("+password");
 
   if (!user) {
-    return res.status(401).json({ message: "Invalid email or password" });
+    return res.status(404).json({ message: "User does not exist, please create an account", userNotFound: true });
   }
 
   if (user.isBlocked) {
@@ -152,6 +163,27 @@ export const login = asyncHandler(async (req, res) => {
 
   if (!match) {
     return res.status(401).json({ message: "Invalid email or password" });
+  }
+
+  // Check if 2FA is enforced in Settings or user has 2FA enabled
+  const Setting = (await import("../models/Setting.js")).default;
+  const twoFASetting = await Setting.findOne({ key: "twoFA" }).lean();
+  const is2FAEnforced = twoFASetting?.value === true;
+
+  if ((is2FAEnforced || user.twoFactorEnabled) && (user.role === "admin" || user.role === "superadmin")) {
+    const twoFACode = Math.floor(100000 + Math.random() * 900000).toString();
+    user.otp = twoFACode;
+    user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+    await user.save();
+
+    console.log(`[2FA Security] Generated verification code for ${user.email}: ${twoFACode}`);
+
+    return res.json({
+      requires2FA: true,
+      email: user.email,
+      message: "Two-factor authentication code required. Please enter your 6-digit verification code.",
+      previewCode: process.env.NODE_ENV !== "production" ? twoFACode : undefined,
+    });
   }
 
   if (!user.referralCode) {
@@ -174,6 +206,48 @@ export const login = asyncHandler(async (req, res) => {
     token,
   });
 
+});
+
+export const verify2FA = asyncHandler(async (req, res) => {
+  const { email, code } = req.body;
+  if (!email || !code) {
+    res.status(400);
+    throw new Error("Email and 2FA code are required");
+  }
+
+  const user = await User.findOne({ email }).select("+otp +password");
+  if (!user) {
+    res.status(404);
+    throw new Error("User not found");
+  }
+
+  if (!user.otp || !user.otpExpiry || new Date() > user.otpExpiry) {
+    res.status(400);
+    throw new Error("2FA code has expired. Please sign in again to receive a new code.");
+  }
+
+  if (user.otp.toString().trim() !== code.toString().trim()) {
+    res.status(401);
+    throw new Error("Invalid 2FA verification code. Please check and try again.");
+  }
+
+  // Clear OTP on successful verification
+  user.otp = undefined;
+  user.otpExpiry = undefined;
+  await user.save();
+
+  const token = generateToken(user._id);
+
+  res.json({
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone || "",
+    avatar: user.avatar || "",
+    role: user.role,
+    referralCode: user.referralCode,
+    token,
+  });
 });
 
 
@@ -225,6 +299,7 @@ export const updateMe = asyncHandler(async (req, res) => {
 });
 
 export const deleteMe = asyncHandler(async (req, res) => {
+  // Account deletion is permanently available to users regardless of GDPR toggle
   const { password } = req.body;
   if (!password) {
     res.status(400);
@@ -246,6 +321,63 @@ export const deleteMe = asyncHandler(async (req, res) => {
     }
   }
 
+  const Address = (await import("../models/Address.js")).default;
+  const Cart = (await import("../models/Cart.js")).default;
+  const Wishlist = (await import("../models/Wishlist.js")).default;
+  const Notification = (await import("../models/Notification.js")).default;
+
+  await Promise.all([
+    Address.deleteMany({ user: user._id }),
+    Cart.deleteMany({ user: user._id }),
+    Wishlist.deleteMany({ user: user._id }),
+    Notification.deleteMany({ user: user._id }),
+  ]);
+
   await User.findByIdAndDelete(user._id);
-  res.json({ message: "Account deleted permanently" });
+  res.json({ message: "Account and associated personal data deleted permanently" });
+});
+
+export const exportMyData = asyncHandler(async (req, res) => {
+  const Setting = (await import("../models/Setting.js")).default;
+  const gdprSetting = await Setting.findOne({ key: "gdpr" }).lean();
+  if (gdprSetting && gdprSetting.value === false) {
+    res.status(403);
+    throw new Error("Data export feature is currently disabled by administrator (GDPR setting is off)");
+  }
+
+  const userId = req.user._id;
+  const user = await User.findById(userId).lean();
+  if (!user) {
+    res.status(404);
+    throw new Error("User not found");
+  }
+
+  const Address = (await import("../models/Address.js")).default;
+  const Order = (await import("../models/Order.js")).default;
+  const Review = (await import("../models/Review.js")).default;
+  const Cart = (await import("../models/Cart.js")).default;
+  const Wishlist = (await import("../models/Wishlist.js")).default;
+
+  const [addresses, orders, reviews, cart, wishlist] = await Promise.all([
+    Address.find({ user: userId }).lean(),
+    Order.find({ user: userId }).select("-__v").lean(),
+    Review.find({ user: userId }).lean(),
+    Cart.findOne({ user: userId }).lean(),
+    Wishlist.findOne({ user: userId }).populate("products", "title sellingPrice").lean(),
+  ]);
+
+  delete user.password;
+  delete user.otp;
+  delete user.__v;
+
+  res.json({
+    compliance: "GDPR Article 20 - Data Portability Export",
+    exportTimestamp: new Date().toISOString(),
+    profile: user,
+    addresses: addresses || [],
+    orders: orders || [],
+    reviews: reviews || [],
+    cartItemsCount: cart?.items?.length || 0,
+    wishlistItemsCount: wishlist?.products?.length || 0,
+  });
 });

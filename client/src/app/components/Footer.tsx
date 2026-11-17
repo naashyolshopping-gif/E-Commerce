@@ -51,7 +51,7 @@ export function Footer() {
             setUnreadSupportCount(res.unreadCount);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
 
     checkUnread();
@@ -73,6 +73,7 @@ export function Footer() {
         if (res) {
           setFooterSettings((prev: any) => ({
             ...prev,
+            platformName: res.platformName || "NAASHYOL",
             logo: res.footerLogo || res.storeLogo || prev.logo,
             about: res.footerAbout || prev.about,
             facebook: res.footerFacebook || res.socialFacebook || prev.facebook,
@@ -81,26 +82,28 @@ export function Footer() {
             youtube: res.footerYoutube || res.socialYoutube || prev.youtube,
             address: res.footerAddress || res.storeAddress || prev.address,
             phone: res.footerPhone || res.storePhone || prev.phone,
-            email: res.footerEmail || res.storeEmail || prev.email,
+            email: res.supportEmail || res.footerEmail || res.storeEmail || prev.email,
             credit: res.footerCredit || "Designed and Developed by SciPy Technologies",
           }));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const handleSubscribe = async () => {
-    if (!email.trim()) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
       toast.error("Please enter your email address");
       return;
     }
-    if (!email.includes("@")) {
-      toast.error("Please enter a valid email address");
+    const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      toast.error("Please enter a valid email address (e.g. name@example.com)");
       return;
     }
     setSubmitting(true);
     try {
-      const res = await homePageApi.subscribeNewsletter(email.trim());
+      const res = await homePageApi.subscribeNewsletter(cleanEmail);
       toast.success(res.message || "Thank you for subscribing!");
       setEmail("");
     } catch (err: any) {
@@ -111,22 +114,22 @@ export function Footer() {
   };
 
   return (
-    <footer className="glass-navbar border-t border-border mt-auto">
+    <footer className="glass-navbar border-t border-border mt-auto w-full overflow-hidden">
       {/* Newsletter Section */}
       <div className="gradient-bg-orange relative overflow-hidden">
         <div className="absolute inset-0 bg-inverse/10" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 relative z-10">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 relative z-10">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 md:gap-8 items-center">
             <div>
-              <h3 className="text-2xl font-bold text-inverse mb-2">
+              <h3 className="text-xl sm:text-2xl font-bold text-inverse mb-1 sm:mb-2">
                 📧 Subscribe to Our Newsletter
               </h3>
-              <p className="text-inverse/90">
+              <p className="text-xs sm:text-sm md:text-base text-inverse/90">
                 Get the latest deals and exclusive offers delivered to your
                 inbox
               </p>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 w-full">
               <Input
                 type="email"
                 placeholder="Enter your email"
@@ -137,11 +140,11 @@ export function Footer() {
                     handleSubscribe();
                   }
                 }}
-                className="glass-input bg-background/90 h-12 border-white/30"
+                className="glass-input bg-background/90 h-10 sm:h-12 border-white/30 text-xs sm:text-sm"
               />
               <Button
                 onClick={handleSubscribe}
-                className="glass-button text-inverse px-8 h-12 transition-all hover:scale-105 border border-white/20"
+                className="glass-button text-inverse px-6 sm:px-8 h-10 sm:h-12 transition-all hover:scale-105 border border-white/20 text-xs sm:text-sm font-semibold w-full sm:w-auto"
               >
                 Subscribe
               </Button>
@@ -151,39 +154,39 @@ export function Footer() {
       </div>
 
       {/* Main Footer Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
           {/* About */}
           <div>
-            <Link href="/" className="flex items-center mb-4">
+            <Link href="/" className="flex items-center mb-3 sm:mb-4">
               {footerSettings.logo ? (
                 <img
                   src={footerSettings.logo}
                   alt="NAASHYOL"
-                  className="h-10 w-auto object-contain dark:brightness-0 dark:invert"
+                  className="h-8 sm:h-10 w-auto object-contain dark:brightness-0 dark:invert"
                   onError={(e) => {
                     e.currentTarget.style.display = "none";
                   }}
                 />
               ) : (
-                <span className="text-2xl font-black tracking-tight text-foreground font-mono">
+                <span className="text-xl sm:text-2xl font-black tracking-tight text-foreground font-mono">
                   NAA<span className="text-orange-500">SHYOL</span>
                 </span>
               )}
             </Link>
-            <p className="text-sm mb-4 text-muted-foreground leading-relaxed">
+            <p className="text-xs sm:text-sm mb-4 text-muted-foreground leading-relaxed">
               {footerSettings.about}
             </p>
-            <div className="flex gap-3">
+            <div className="flex gap-2.5 sm:gap-3">
               {footerSettings.facebook && (
                 <a
                   href={footerSettings.facebook}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Facebook"
-                  className="size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
+                  className="size-8 sm:size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
                 >
-                  <Facebook className="size-4" />
+                  <Facebook className="size-3.5 sm:size-4" />
                 </a>
               )}
               {footerSettings.twitter && (
@@ -192,9 +195,9 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Twitter / X"
-                  className="size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
+                  className="size-8 sm:size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
                 >
-                  <Twitter className="size-4" />
+                  <Twitter className="size-3.5 sm:size-4" />
                 </a>
               )}
               {footerSettings.instagram && (
@@ -203,9 +206,9 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Instagram"
-                  className="size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
+                  className="size-8 sm:size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
                 >
-                  <Instagram className="size-4" />
+                  <Instagram className="size-3.5 sm:size-4" />
                 </a>
               )}
               {footerSettings.youtube && (
@@ -214,9 +217,9 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="YouTube"
-                  className="size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
+                  className="size-8 sm:size-9 glass-card rounded-full flex items-center justify-center hover:bg-orange-500 hover:text-white transition-all hover:scale-110 text-muted-foreground"
                 >
-                  <Youtube className="size-4" />
+                  <Youtube className="size-3.5 sm:size-4" />
                 </a>
               )}
             </div>
@@ -255,7 +258,7 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/rewards"
+                <Link href="/account?tab=rewards"
                   className="text-muted-foreground hover:text-primary transition-colors"
                 >
                   Rewards Program
@@ -334,23 +337,23 @@ export function Footer() {
       <Separator className="bg-border" />
 
       {/* Bottom Footer */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-          <div className="flex flex-col sm:flex-row items-center gap-2">
-            <p>© {currentYear} NAASHYOL. All rights reserved.</p>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-3 sm:gap-4 text-xs sm:text-sm text-muted-foreground text-center md:text-left">
+          <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2">
+            <p>© {currentYear} {footerSettings.platformName || "NAASHYOL"}. All rights reserved.</p>
             <span className="hidden sm:inline text-muted-foreground/40">•</span>
             <p className="font-medium text-xs sm:text-sm text-stone-600 dark:text-stone-400">
               {footerSettings.credit || "Designed and Developed by SciPy Technologies"}
             </p>
           </div>
-          <div className="flex gap-6">
-            <Link href="/privacy-policy" className="hover:text-primary transition-colors">
+          <div className="flex flex-wrap justify-center gap-4 sm:gap-6">
+            <Link href="/privacy-policy" className="hover:text-primary transition-colors py-1">
               Privacy
             </Link>
-            <Link href="/terms-conditions" className="hover:text-primary transition-colors">
+            <Link href="/terms-conditions" className="hover:text-primary transition-colors py-1">
               Terms
             </Link>
-            <Link href="/help-center" className="hover:text-primary transition-colors inline-flex items-center gap-1">
+            <Link href="/help-center" className="hover:text-primary transition-colors inline-flex items-center gap-1 py-1">
               <span>Help</span>
               {unreadSupportCount > 0 && (
                 <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 text-[9px] font-bold bg-orange-500 text-white rounded-full animate-pulse">

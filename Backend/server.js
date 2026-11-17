@@ -66,6 +66,27 @@ async function startServer() {
     const count = await Category.countDocuments();
     console.log("✅ Categories count on startup:", count);
 
+    // Ensure all subcategories of active parents are activated per category sync requirements
+    try {
+      const activeParents = await Category.find({ isActive: true });
+      for (const parent of activeParents) {
+        let modified = false;
+        if (Array.isArray(parent.subCategories)) {
+          parent.subCategories.forEach((sc) => {
+            if (sc.isActive !== true) {
+              sc.isActive = true;
+              modified = true;
+            }
+          });
+        }
+        if (modified) {
+          await parent.save();
+        }
+      }
+    } catch (e) {
+      console.warn("Category sync notice:", e.message);
+    }
+
     const listenWithRetry = (retries = 3) => {
       const httpServer = http.createServer(app);
       initSocket(httpServer);

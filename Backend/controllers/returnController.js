@@ -8,6 +8,7 @@ import Inventory from "../models/Inventory.js";
 import { calculateStatus } from "./inventoryController.js";
 import { sendNotification } from "./notificationController.js";
 import { emitToAdmin } from "../utils/socket.js";
+import { notifyReturnRequested, notifyRefundUpdated } from "../services/realtimeService.js";
 
 // Helper to auto-seed returns from real orders if collection is empty
 const seedDefaultReturnsIfEmpty = async () => {
@@ -213,20 +214,91 @@ export const createReturn = asyncHandler(async (req, res) => {
 
   // Update order returnStatus and returnId
   try {
-    order.returnStatus = returnTag || "pending";
     order.returnId = returnReq._id;
+    order.returnStatus = isForceReturn ? "approved" : (returnTag || "pending");
     if (isForceReturn) {
-      order.orderStatus = "returned";
+      order.isForceReturn = true;
+      order.forceReturnType = type || "Force Return";
+      order.forceReturnReason = reason || adminNotes || "Force action initiated by administrator";
+      order.forceReturnAdminNotes = adminNotes || "";
+      order.forceReturnDate = requestDate ? new Date(requestDate) : new Date();
+      order.forceReturnInitiatedBy = req.user?.name || "Administrator";
+
+      const actType = (type || "").toLowerCase();
+      if (actType.includes("exchange")) {
+        order.orderStatus = "exchange";
+      } else if (actType.includes("refund")) {
+        order.orderStatus = "refunded";
+      } else {
+        order.orderStatus = "returned";
+      }
     }
     await order.save();
+
+    // Restock returned items to inventory and warehouse
+    if (isForceReturn && Array.isArray(processedItems) && processedItems.length > 0) {
+      try {
+        const Product = (await import("../models/Product.js")).default;
+        const Inventory = (await import("../models/Inventory.js")).default;
+        const Warehouse = (await import("../models/Warehouse.js")).default;
+        for (const item of processedItems) {
+          const qty = Number(item.quantity) || 1;
+          const prod = await Product.findById(item.productId);
+          if (prod && prod.variants && prod.variants.length > 0) {
+            prod.variants[0].currentStock = (prod.variants[0].currentStock || 0) + qty;
+            await prod.save();
+          }
+          const inv = await Inventory.findOne({
+            $or: [
+              ...(prod ? [{ product: prod._id }, { title: prod.title }] : []),
+              { _id: item.productId }
+            ]
+          });
+          if (inv) {
+            inv.currentStock = (inv.currentStock || 0) + qty;
+            await inv.save();
+            if (inv.warehouse) {
+              await Warehouse.findOneAndUpdate(
+                { $or: [{ name: inv.warehouse }, { code: inv.warehouse }] },
+                { $inc: { currentOccupancy: qty } }
+              );
+            }
+          }
+        }
+      } catch (restockErr) {
+        console.warn("Restock on force return notice:", restockErr);
+      }
+    }
+
+    // Emit real-time order update so client orders page and admin reflect it instantly
+    try {
+      const { notifyOrderUpdated } = await import("../services/realtimeService.js");
+      notifyOrderUpdated(order);
+    } catch (_) {}
+
+    // Send customer notification
+    try {
+      const { sendNotification } = await import("./notificationController.js");
+      await sendNotification({
+        user: order.user?._id || order.user,
+        title: `Order #${order.orderNumber || order._id} - Admin Return Initiated`,
+        message: `An administrator has initiated a ${order.forceReturnType || "Force Return"} for your order. Reason: ${order.forceReturnReason}`,
+        type: "order_status",
+        link: "/orders",
+        metadata: { orderId: order._id, reason: order.forceReturnReason, isForceReturn: true }
+      });
+    } catch (_) {}
   } catch (ordErr) {
-    console.warn("Failed to set order returnStatus on createReturn:", ordErr.message);
+    console.error("Failed to set order returnStatus on createReturn:", ordErr);
   }
 
   const populated = await Return.findById(returnReq._id)
     .populate("userId", "name email phone")
     .populate("orderId")
     .populate("items.productId", "title images price SKU");
+
+  // Real-time synchronization event for return request
+  notifyReturnRequested(populated);
 
   res.status(201).json(populated);
 });
@@ -362,6 +434,9 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     .populate("userId", "name email phone")
     .populate("orderId")
     .populate("items.productId", "title images price SKU");
+
+  // Real-time synchronization event for return/refund status update
+  notifyRefundUpdated(updated);
 
   res.json(updated);
 });

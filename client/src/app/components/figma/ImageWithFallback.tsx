@@ -13,7 +13,7 @@ export function ImageWithFallback(props: React.ImgHTMLAttributes<HTMLImageElemen
 
   const { src, alt, style, className, ...rest } = props
   let effectiveSrc = typeof src === "string" ? src.trim() : src;
-  const BACKEND_BASE = "https://naashyol-backend.onrender.com";
+  const BACKEND_BASE = (process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
   if (typeof effectiveSrc === "string" && (effectiveSrc.startsWith("/uploads/") || effectiveSrc.startsWith("uploads/"))) {
     effectiveSrc = `${BACKEND_BASE}/${effectiveSrc.replace(/^\/+/, '')}`;
   }

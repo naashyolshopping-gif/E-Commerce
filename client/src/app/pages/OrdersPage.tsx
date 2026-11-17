@@ -2,12 +2,14 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Package,
   Eye,
   Truck,
   RotateCcw,
   Download,
+  Printer,
   MapPin,
   Calendar,
   CreditCard,
@@ -16,6 +18,7 @@ import {
   XCircle,
   AlertTriangle,
   AlertCircle,
+  CheckCircle2,
   Tag,
   Gift,
 } from "lucide-react";
@@ -36,6 +39,7 @@ import { jsPDF } from "jspdf";
 import { useAuth } from "../contexts/AuthContext";
 import { ordersApi, paymentsApi } from "../../services/api";
 import { StripePaymentModal } from "../components/StripePaymentModal";
+import { useRealtimeCustomerOrders } from "../contexts/SocketContext";
 
 interface OrdersPageProps {
   hideHero?: boolean;
@@ -56,6 +60,24 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   const [orderToCancel, setOrderToCancel] = useState<any>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState("Changed my mind");
+
+  // Thermal & Tax Invoice Modal state per Issue 8
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [orderForInvoice, setOrderForInvoice] = useState<any>(null);
+
+  const handleOpenInvoiceModal = (order: any) => {
+    setOrderForInvoice(order);
+    setInvoiceModalOpen(true);
+  };
+
+  const handlePrintThermalReceipt = () => {
+    if (typeof window === "undefined") return;
+    document.body.classList.add("printing-thermal");
+    window.print();
+    setTimeout(() => {
+      document.body.classList.remove("printing-thermal");
+    }, 1000);
+  };
 
   // Stripe Modal state for Pay Later
   const [stripeModalOpen, setStripeModalOpen] = useState(false);
@@ -89,7 +111,13 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
 
         const retStatus = (order.returnStatus && order.returnStatus !== "none") ? order.returnStatus : null;
         let displayStatus = formatStatus(order.orderStatus);
-        if (retStatus === "pending") displayStatus = "Return Requested";
+        if (order.isForceReturn) {
+          displayStatus = order.forceReturnType?.toLowerCase().includes("exchange")
+            ? "Force Exchange (Admin)"
+            : (order.forceReturnType?.toLowerCase().includes("refund")
+              ? "Force Refund (Admin)"
+              : "Force Return (Admin)");
+        } else if (retStatus === "pending") displayStatus = "Return Requested";
         else if (retStatus === "approved") displayStatus = "Return Approved";
         else if (retStatus === "refunded") displayStatus = "Refunded";
         else if (retStatus === "rejected") displayStatus = "Return Rejected";
@@ -103,8 +131,15 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
           dateTime: order.createdAt,
           status: displayStatus,
           orderStatus: order.orderStatus,
+          cancelledBy: order.cancelledBy || (order.orderStatus === "cancelled" ? "user" : "admin"),
           cancellationReason: order.cancellationReason || order.rejectionReason || order.returnRejectionReason || "",
           returnStatus: retStatus,
+          isForceReturn: Boolean(order.isForceReturn),
+          forceReturnType: order.forceReturnType || "Force Return",
+          forceReturnReason: order.forceReturnReason || "",
+          forceReturnAdminNotes: order.forceReturnAdminNotes || "",
+          forceReturnDate: order.forceReturnDate || null,
+          forceReturnInitiatedBy: order.forceReturnInitiatedBy || "Administrator",
           returnId: order.returnId,
           refundAmount: order.refundAmount,
           refundMethod: order.refundMethod,
@@ -154,6 +189,27 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
     fetchOrders();
   }, [authLoading, user, router, fetchOrders]);
 
+  useRealtimeCustomerOrders({
+    onCreated: (newOrder) => {
+      const id = `client_ord_new_${newOrder.orderNumber || newOrder._id}`;
+      toast.success(`Order #${newOrder.orderNumber || ""} placed!`, { id });
+      fetchOrders();
+    },
+    onStatusChanged: (updated) => {
+      const id = `client_ord_stat_${updated.orderNumber || updated._id}_${updated.orderStatus}`;
+      toast.info(`Order #${updated.orderNumber || ""} is now ${updated.orderStatus}`, { id });
+      fetchOrders();
+    },
+    onCancelled: (cancelled) => {
+      const id = `client_ord_canc_${cancelled.orderNumber || cancelled._id}`;
+      toast.error(`Order #${cancelled.orderNumber || ""} was cancelled.`, { id });
+      fetchOrders();
+    },
+    onRefundUpdated: () => {
+      fetchOrders();
+    },
+  });
+
   useEffect(() => {
     if (selectedOrder) {
       const updatedOrder = orders.find((o) => o.id === selectedOrder.id);
@@ -169,6 +225,10 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
 
   const getStatusColor = (status: string) => {
     switch (status) {
+      case "Force Return (Admin)":
+      case "Force Refund (Admin)":
+      case "Force Exchange (Admin)":
+        return "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700 font-semibold";
       case "Delivered":
         return "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800";
       case "In Transit":
@@ -234,27 +294,58 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
 
   const canOrderPayNow = (ord: any) => {
     if (!ord) return false;
-    const pStatus = (ord.paymentStatus || "").toLowerCase();
-    const isPaid = pStatus === "paid" || pStatus === "completed" || pStatus === "refunded";
+    const pStatus = String(ord.paymentStatus || "").toLowerCase();
+    const isPaid =
+      pStatus === "paid" ||
+      pStatus === "completed" ||
+      pStatus === "refunded" ||
+      pStatus === "success";
     if (isPaid) return false;
 
-    const oStatus = (ord.orderStatus || ord.status || "").toLowerCase();
-    const isTerminated =
-      oStatus === "cancelled" ||
-      oStatus === "refunded" ||
-      oStatus === "returned" ||
-      oStatus === "refund";
-    if (isTerminated) return false;
+    // Never show Pay Now if already paid or non-pending
+    if (pStatus && !["pending", "unpaid", "failed"].includes(pStatus)) {
+      return false;
+    }
 
-    const retStatus = (ord.returnStatus || "").toLowerCase();
-    const isReturnActive =
-      retStatus === "refunded" ||
-      retStatus === "returned" ||
-      retStatus === "approved" ||
-      retStatus === "pending";
-    if (isReturnActive) return false;
+    const oStatus = String(ord.orderStatus || ord.status || "").toLowerCase();
+    if (
+      oStatus.includes("cancel") ||
+      oStatus.includes("refund") ||
+      oStatus.includes("return") ||
+      oStatus.includes("delivered")
+    ) {
+      return false;
+    }
+
+    const retStatus = String(ord.returnStatus || "").toLowerCase();
+    if (
+      retStatus &&
+      retStatus !== "none" &&
+      (retStatus.includes("refund") ||
+        retStatus.includes("return") ||
+        retStatus.includes("approved") ||
+        retStatus.includes("pending"))
+    ) {
+      return false;
+    }
 
     return true;
+  };
+
+  // Provision for cancelling order within 1 day (24h) per Issue 25
+  const isWithinOneDay = (createdAt: string | Date) => {
+    if (!createdAt) return false;
+    const createdTime = new Date(createdAt).getTime();
+    const now = Date.now();
+    return now - createdTime <= 24 * 60 * 60 * 1000;
+  };
+
+  const canCancelOrder = (ord: any) => {
+    if (!ord || ord.isForceReturn) return false;
+    const oStatus = (ord.orderStatus || ord.status || "").toLowerCase();
+    const validStatus = ["pending", "processing", "placed", "confirmed"].includes(oStatus);
+    const withinOneDay = isWithinOneDay(ord.dateTime || ord.createdAt);
+    return validStatus && withinOneDay;
   };
 
   const handleViewDetails = (order: any) => {
@@ -272,85 +363,238 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   };
 
   const handleDownloadInvoice = (order: any) => {
-    const pdf = new jsPDF();
+    // A5 Size format (148mm x 210mm) per user requirement
+    const pdf = new jsPDF({ unit: "mm", format: "a5" });
     const pageWidth = pdf.internal.pageSize.getWidth();
-    let y = 22;
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const margin = 10;
+    const contentWidth = pageWidth - margin * 2;
+    let y = margin;
 
-    pdf.setTextColor(249, 115, 22);
-    pdf.setFontSize(22);
-    pdf.setFont("helvetica", "bold");
-    pdf.text("Global Premium", 20, y);
-    pdf.setTextColor(40, 40, 40);
-    pdf.setFontSize(11);
-    pdf.setFont("helvetica", "normal");
-    pdf.text("Customer Invoice", 20, y + 8);
-    pdf.text(`Invoice: ${order.invoiceNumber || "INV-" + (order.orderNumber ? order.orderNumber.replace("ORD-", "") : "")}`, pageWidth - 20, y, { align: "right" });
-    pdf.text(`Order: ${order.orderNumber}`, pageWidth - 20, y + 7, { align: "right" });
-    pdf.text(`Date: ${order.date}`, pageWidth - 20, y + 14, { align: "right" });
-    pdf.text(`Status: ${order.status}`, pageWidth - 20, y + 21, { align: "right" });
+    // Outer Border (Amazon / Flipkart standard invoice style)
+    pdf.setDrawColor(200, 200, 200);
+    pdf.setLineWidth(0.3);
+    pdf.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
-    y += 35;
-    pdf.setDrawColor(249, 115, 22);
-    pdf.line(20, y, pageWidth - 20, y);
-    y += 15;
+    // Header Top Bar
+    pdf.setFillColor(248, 249, 250);
+    pdf.rect(margin, margin, contentWidth, 10, "F");
     pdf.setFont("helvetica", "bold");
-    pdf.text("Shipping Address", 20, y);
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(50, 50, 50);
+    pdf.text("TAX INVOICE / BILL OF SUPPLY (A5 FORMAT)", pageWidth / 2, y + 6.5, { align: "center" });
+
+    y += 14;
+
+    // Company & Seller Header (Left)
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(13);
+    pdf.setTextColor(249, 115, 22); // Naashyol Orange
+    pdf.text("NAASHYOL GLOBAL PREMIUM", margin + 3, y);
+
     pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(80, 80, 80);
+    y += 4;
+    pdf.text("Sold By: Naashyol Marketplace LLC", margin + 3, y);
+    y += 3.5;
+    pdf.text("Business Bay, Dubai, United Arab Emirates", margin + 3, y);
+    y += 3.5;
+    pdf.text("TRN / Tax Registration No: 100482910300003", margin + 3, y);
+    y += 3.5;
+    pdf.text("Website: www.naashyol.com | Email: support@naashyol.com", margin + 3, y);
+
+    // Invoice Meta (Right side)
+    const rightX = pageWidth - margin - 3;
+    let metaY = y - 14;
+    const invCode = order.invoiceNumber || `INV-${String(order.orderNumber).replace("ORD-", "")}`;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7.5);
+    pdf.text(`Invoice No: ${invCode}`, rightX, metaY, { align: "right" });
+    metaY += 3.8;
+    pdf.setFont("helvetica", "normal");
+    pdf.text(`Invoice Date: ${order.date || new Date().toLocaleDateString()}`, rightX, metaY, { align: "right" });
+    metaY += 3.8;
+    pdf.setFont("helvetica", "bold");
+    pdf.text(`Order No: ${order.orderNumber}`, rightX, metaY, { align: "right" });
+    metaY += 3.8;
+    pdf.setFont("helvetica", "normal");
+    pdf.text(`Order Date: ${order.date || "N/A"}`, rightX, metaY, { align: "right" });
+    metaY += 3.8;
+    pdf.text(`Payment: ${(order.paymentMethod || "Card").toUpperCase()} (${(order.paymentStatus || "Paid").toUpperCase()})`, rightX, metaY, { align: "right" });
+
     y += 7;
-    const address = order.shippingAddress;
-    pdf.text(address.name || "", 20, y);
-    pdf.text(address.address || "", 20, y + 6);
-    pdf.text(`${address.city || ""}, ${address.state || ""} ${address.zip || ""}`, 20, y + 12);
-    pdf.text(`Payment: ${order.paymentMethod || "Not specified"}`, pageWidth - 20, y, { align: "right" });
+    pdf.setDrawColor(220, 220, 220);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 5;
 
-    y += 28;
-    pdf.setFillColor(255, 247, 237);
-    pdf.rect(20, y - 6, pageWidth - 40, 10, "F");
+    // Billing & Shipping Addresses (Side by Side)
     pdf.setFont("helvetica", "bold");
-    pdf.text("Product", 24, y);
-    pdf.text("Qty", 125, y);
-    pdf.text("Unit Price", 145, y);
-    pdf.text("Amount", pageWidth - 24, y, { align: "right" });
-    y += 12;
-    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(40, 40, 40);
+    pdf.text("Billing Address:", margin + 3, y);
+    pdf.text("Shipping Address:", margin + contentWidth / 2 + 2, y);
 
-    order.items.forEach((item: any) => {
-      const name = pdf.splitTextToSize(item.name || "Product", 92)[0];
-      pdf.text(name, 24, y);
-      pdf.text(String(item.quantity), 125, y);
-      pdf.text(`AED ${Number(item.price).toFixed(2)}`, 145, y);
-      pdf.text(`AED ${(Number(item.price) * item.quantity).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-      y += 9;
+    y += 3.8;
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7);
+    pdf.setTextColor(80, 80, 80);
+    const address = order.shippingAddress || {};
+    const addrName = address.name || order.user?.name || "Valued Customer";
+    const addrPhone = address.phone || order.user?.phone || "N/A";
+    const addrStreet = address.address || address.street || "Dubai";
+    const addrCity = `${address.city || "Dubai"}, ${address.state || "Dubai"} ${address.zip || address.pincode || ""}`.trim();
+
+    pdf.text(addrName, margin + 3, y);
+    pdf.text(addrName, margin + contentWidth / 2 + 2, y);
+    y += 3.5;
+    pdf.text(`Phone: ${addrPhone}`, margin + 3, y);
+    pdf.text(`Phone: ${addrPhone}`, margin + contentWidth / 2 + 2, y);
+    y += 3.5;
+    pdf.text(addrStreet, margin + 3, y);
+    pdf.text(addrStreet, margin + contentWidth / 2 + 2, y);
+    y += 3.5;
+    pdf.text(`${addrCity}, UAE`, margin + 3, y);
+    pdf.text(`${addrCity}, UAE`, margin + contentWidth / 2 + 2, y);
+
+    y += 6;
+    pdf.line(margin, y, pageWidth - margin, y);
+
+    // Items Table Header
+    y += 4;
+    pdf.setFillColor(245, 245, 245);
+    pdf.rect(margin, y - 3.5, contentWidth, 7, "F");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(40, 40, 40);
+
+    pdf.text("#", margin + 2, y + 1);
+    pdf.text("Description / Product Name", margin + 8, y + 1);
+    pdf.text("Qty", margin + 68, y + 1);
+    pdf.text("Unit Price", margin + 78, y + 1);
+    pdf.text("Tax (5%)", margin + 98, y + 1);
+    pdf.text("Total (AED)", pageWidth - margin - 3, y + 1, { align: "right" });
+
+    y += 6.5;
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7);
+    pdf.setTextColor(60, 60, 60);
+
+    let subtotalItems = 0;
+    (order.items || []).forEach((item: any, idx: number) => {
+      const itemPrice = Number(item.price) || 0;
+      const itemQty = Number(item.quantity) || 1;
+      const lineTotal = itemPrice * itemQty;
+      subtotalItems += lineTotal;
+      const taxAmount = (lineTotal * 0.05).toFixed(2);
+
+      const splitName = pdf.splitTextToSize(item.name || "Product", 58);
+      pdf.text(String(idx + 1), margin + 2, y);
+      pdf.text(splitName[0] || "", margin + 8, y);
+      pdf.text(String(itemQty), margin + 68, y);
+      pdf.text(`AED ${itemPrice.toFixed(2)}`, margin + 78, y);
+      pdf.text(`AED ${taxAmount}`, margin + 98, y);
+      pdf.text(`AED ${lineTotal.toFixed(2)}`, pageWidth - margin - 3, y, { align: "right" });
+
+      y += 5;
+      if (item.attributes && item.attributes.length > 0) {
+        const attrStr = item.attributes.map((a: any) => `${a.name}: ${a.value}`).join(" | ");
+        pdf.setFontSize(6.5);
+        pdf.setTextColor(120, 120, 120);
+        pdf.text(attrStr, margin + 8, y);
+        pdf.setFontSize(7);
+        pdf.setTextColor(60, 60, 60);
+        y += 4;
+      }
     });
 
-    pdf.setDrawColor(210, 210, 210);
-    pdf.line(20, y, pageWidth - 20, y);
-    y += 14;
+    y += 3;
+    pdf.setDrawColor(220, 220, 220);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 5;
+
+    // Financial Calculation Summary Box (Right aligned)
+    const summaryLabelX = pageWidth - margin - 56;
+    const summaryValX = pageWidth - margin - 3;
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7.5);
+
+    pdf.text("Items Subtotal:", summaryLabelX, y);
+    pdf.text(`AED ${Number(order.productAmount ?? subtotalItems).toFixed(2)}`, summaryValX, y, { align: "right" });
+    y += 4;
+
+    if (order.shippingCharge > 0) {
+      pdf.text("Shipping & Handling:", summaryLabelX, y);
+      pdf.text(`AED ${Number(order.shippingCharge).toFixed(2)}`, summaryValX, y, { align: "right" });
+      y += 4;
+    }
+
+    if (order.codCharge > 0) {
+      pdf.text("Cash on Delivery Fee:", summaryLabelX, y);
+      pdf.text(`AED ${Number(order.codCharge).toFixed(2)}`, summaryValX, y, { align: "right" });
+      y += 4;
+    }
+
+    if (order.discountAmount > 0) {
+      pdf.setTextColor(22, 163, 74);
+      pdf.text("Coupon Discount:", summaryLabelX, y);
+      pdf.text(`-AED ${Number(order.discountAmount).toFixed(2)}`, summaryValX, y, { align: "right" });
+      pdf.setTextColor(60, 60, 60);
+      y += 4;
+    }
+
+    if (order.referralDiscount > 0) {
+      pdf.setTextColor(234, 88, 12);
+      pdf.text("Referral Discount:", summaryLabelX, y);
+      pdf.text(`-AED ${Number(order.referralDiscount).toFixed(2)}`, summaryValX, y, { align: "right" });
+      pdf.setTextColor(60, 60, 60);
+      y += 4;
+    }
+
+    const estimatedTax = (Number(order.total || 0) * 0.05).toFixed(2);
+    pdf.text("Estimated VAT (5%):", summaryLabelX, y);
+    pdf.text(`AED ${estimatedTax}`, summaryValX, y, { align: "right" });
+    y += 5;
+
+    // Grand Total Highlight Bar
+    pdf.setFillColor(255, 247, 237);
+    pdf.rect(summaryLabelX - 3, y - 3.8, 59, 7.5, "F");
+    pdf.setDrawColor(249, 115, 22);
+    pdf.rect(summaryLabelX - 3, y - 3.8, 59, 7.5, "S");
     pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(10);
-    pdf.text(`Products Subtotal: AED ${Number(order.productAmount ?? order.total).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-    if (order.shippingCharge) {
-      y += 7;
-      pdf.text(`Shipping Charge: AED ${Number(order.shippingCharge).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-    }
-    if (order.codCharge) {
-      y += 7;
-      pdf.text(`COD Fee: AED ${Number(order.codCharge).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-    }
-    if (order.discountAmount) {
-      y += 7;
-      pdf.text(`Coupon Discount: -AED ${Number(order.discountAmount).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-    }
-    if (order.referralDiscount) {
-      y += 7;
-      pdf.text(`Referral Points Discount: -AED ${Number(order.referralDiscount).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-    }
-    y += 10;
-    pdf.setFontSize(14);
-    pdf.text(`Total Amount Paid: AED ${Number(order.total).toFixed(2)}`, pageWidth - 24, y, { align: "right" });
-    const invCode = order.invoiceNumber || `INV-${String(order.orderNumber).replace("ORD-", "")}`;
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(194, 65, 12);
+    pdf.text("TOTAL AMOUNT:", summaryLabelX, y + 1.2);
+    pdf.text(`AED ${Number(order.total).toFixed(2)}`, summaryValX, y + 1.2, { align: "right" });
+
+    // Footer & Signature Area
+    const bottomY = pageHeight - margin - 25;
+    pdf.setDrawColor(220, 220, 220);
+    pdf.line(margin, bottomY, pageWidth - margin, bottomY);
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(60, 60, 60);
+    pdf.text("Declaration & Return Policy:", margin + 4, bottomY + 6);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text("We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.", margin + 4, bottomY + 11);
+    pdf.text("Items are eligible for return / replacement within policy window from delivery date via the account portal.", margin + 4, bottomY + 15);
+    pdf.text("This is a computer-generated invoice. No physical signature is required.", margin + 4, bottomY + 19);
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(40, 40, 40);
+    pdf.text("Authorized Signatory", rightX, bottomY + 12, { align: "right" });
+    pdf.setFont("helvetica", "italic");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(120, 120, 120);
+    pdf.text("For NAASHYOL MARKETPLACE LLC", rightX, bottomY + 17, { align: "right" });
+
     pdf.save(`invoice-${String(invCode).replace(/[^a-z0-9_-]/gi, "-")}.pdf`);
-    toast.success("Invoice PDF downloaded", { description: `${invCode} (${order.orderNumber})` });
+    toast.success("Standard Tax Invoice downloaded", { description: `${invCode} (${order.orderNumber})` });
   };
 
   const handleOrderPlaced = (order: any) => {
@@ -412,7 +656,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   };
 
   return (
-    <div className={hideHero ? "w-full space-y-6" : "min-h-screen bg-gradient-to-br from-orange-50 via-white to-orange-50 dark:bg-transparent dark:from-transparent dark:via-transparent dark:to-transparent pb-24 md:pb-0"}>
+    <div className={hideHero ? "w-full space-y-6" : "min-h-screen bg-gradient-to-br from-orange-50 via-white to-orange-50 dark:bg-transparent dark:from-transparent dark:via-transparent dark:to-transparent pb-36 md:pb-12"}>
       {/* Hero Header */}
       {!hideHero && (
         <div className="relative overflow-hidden">
@@ -438,28 +682,38 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
       )}
 
       <div className={hideHero ? "w-full" : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8"}>
-        {/* Status Filter Tabs */}
+        {/* Status Filter Tabs - Sleek, Touch-scrollable, perfectly visible */}
         {orders.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 border-b border-border scrollbar-none">
-            {[
-              { id: "all", label: `All Orders (${orders.length})` },
-              { id: "paid", label: `Paid (${orders.filter(o => (o.paymentStatus || "").toLowerCase() === "paid").length})` },
-              { id: "pending", label: `Pending / Unpaid (${orders.filter(o => (o.paymentStatus || "").toLowerCase() !== "paid" && (o.orderStatus || "").toLowerCase() !== "cancelled").length})` },
-              { id: "delivered", label: `Delivered (${orders.filter(o => (o.orderStatus || "").toLowerCase() === "delivered").length})` },
-              { id: "cancelled", label: `Cancelled (${orders.filter(o => (o.orderStatus || "").toLowerCase() === "cancelled").length})` },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap transition-all ${
-                  activeTab === tab.id
-                    ? "bg-[var(--primary-color)] text-white shadow-md"
-                    : "bg-card text-muted-foreground hover:text-foreground hover:bg-muted border border-border"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="overflow-x-auto no-scrollbar pb-2 mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
+            <div className="flex items-center gap-2 min-w-max">
+              {[
+                { id: "all", label: "All Orders", count: orders.length },
+                { id: "paid", label: "Paid", count: orders.filter(o => (o.paymentStatus || "").toLowerCase() === "paid").length },
+                { id: "pending", label: "Unpaid / COD", count: orders.filter(o => (o.paymentStatus || "").toLowerCase() !== "paid" && (o.orderStatus || "").toLowerCase() !== "cancelled").length },
+                { id: "delivered", label: "Delivered", count: orders.filter(o => (o.orderStatus || "").toLowerCase() === "delivered").length },
+                { id: "cancelled", label: "Cancelled", count: orders.filter(o => (o.orderStatus || "").toLowerCase() === "cancelled").length },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id as any)}
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                      isActive
+                        ? "bg-[var(--primary-color)] text-white shadow-md shadow-[var(--primary-color)]/25"
+                        : "bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border/70"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className={`text-[10px] sm:text-xs px-1.5 py-0.5 rounded-full font-bold ${
+                      isActive ? "bg-white/20 text-white" : "bg-muted text-foreground"
+                    }`}>
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -491,61 +745,70 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
               key={order.id}
               className="glass-card p-6 hover:shadow-xl transition-all duration-300"
             >
-              {/* Order Header */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-2">
-                    <h3 className="font-bold text-lg text-foreground">
+              {/* Order Header - Responsive & un-congested */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 mb-3 border-b border-border/40 gap-2.5">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-base sm:text-lg text-foreground tracking-tight">
                       Order {order.id}
                     </h3>
                     <Badge
                       variant="outline"
-                      className={getStatusColor(order.status)}
+                      className={`text-[10px] sm:text-xs px-2 py-0.5 ${getStatusColor(order.status)}`}
                     >
                       {order.status}
                     </Badge>
                     <Badge
                       variant="outline"
-                      className={getPaymentStatusBadge(order.paymentStatus, order.paymentMethod).class}
+                      className={`text-[10px] sm:text-xs px-2 py-0.5 ${getPaymentStatusBadge(order.paymentStatus, order.paymentMethod).class}`}
                     >
                       💳 {getPaymentStatusBadge(order.paymentStatus, order.paymentMethod).label}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-3 text-xs sm:text-sm text-muted-foreground">
                     <span className="flex items-center gap-1">
-                      <Calendar className="size-4" />
+                      <Calendar className="size-3.5 sm:size-4" />
                       {order.date}
                     </span>
                     <span>•</span>
-                    <span>{order.items.length} items</span>
+                    <span>{order.items.length} {order.items.length === 1 ? "item" : "items"}</span>
                   </div>
                 </div>
-                <div className="text-left md:text-right">
-                  <p className="text-sm text-muted-foreground">
-                    Total Amount
-                  </p>
-                  <p className="text-2xl font-bold text-[var(--primary-color)]">
+                <div className="flex items-center justify-between sm:flex-col sm:items-end pt-1 sm:pt-0">
+                  <span className="text-[11px] sm:text-xs text-muted-foreground">Total Amount</span>
+                  <span className="text-lg sm:text-2xl font-black text-[var(--primary-color)]">
                     AED {order.total.toFixed(2)}
-                  </p>
+                  </span>
                 </div>
               </div>
 
-              {/* Cancellation / Rejection alert banner */}
-              {(order.status === "Cancelled" || order.status === "Return Rejected" || order.cancellationReason) && order.cancellationReason && (
-                <div className="mt-3 mb-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs sm:text-sm text-rose-800 dark:text-rose-300 flex items-start gap-2.5">
-                  <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                  <div className="flex-1">
-                    <span className="font-semibold">
-                      {order.status === "Return Rejected" ? "Return Rejection Reason: " : "Admin Cancellation / Rejection Reason: "}
-                    </span>
-                    <span>{order.cancellationReason}</span>
+              {/* Cancellation / Rejection alert banner (Never show for Approved Returns or Refunded orders per Issue 47) */}
+              {(order.status === "Cancelled" || order.status === "Return Rejected") &&
+                order.status !== "Refunded" &&
+                order.status !== "Returned" &&
+                order.returnStatus !== "approved" &&
+                order.returnStatus !== "refunded" &&
+                order.cancellationReason && (
+                <div className="mt-3 mb-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs sm:text-sm text-rose-800 dark:text-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                    <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                    <div className="flex-1 break-words">
+                      <span className="font-semibold">
+                        {order.status === "Return Rejected"
+                          ? "Return Rejection Reason: "
+                          : order.cancelledBy === "user"
+                          ? "Cancelled by User: "
+                          : "Cancelled by Admin: "}
+                      </span>
+                      <span>{order.cancellationReason}</span>
+                    </div>
                   </div>
                   {order.status === "Return Rejected" && (
                     <Button
                       size="sm"
                       variant="destructive"
                       onClick={() => router.push(`/returns-refunds?track=${encodeURIComponent(order.orderNumber)}`)}
-                      className="h-7 text-xs px-2.5 shrink-0"
+                      className="h-8 text-xs px-3 self-end sm:self-auto shrink-0 font-semibold cursor-pointer"
                     >
                       Dispute
                     </Button>
@@ -553,94 +816,130 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                 </div>
               )}
 
-              {/* Order Items matching screenshot */}
-              <div className="space-y-3 mb-6 mt-4">
-                {order.items.map((item: any, idx: number) => (
-                  <div key={idx} className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="size-14 sm:size-16 rounded-xl bg-white dark:bg-gray-900 border border-border p-1 shrink-0 flex items-center justify-center overflow-hidden shadow-sm">
-                        {item.image ? (
-                          <img
-                            src={item.image}
-                            alt={item.name}
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <Package className="size-6 text-muted-foreground" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-medium text-sm sm:text-base text-foreground line-clamp-2">
-                          {item.name} <span className="text-xs text-muted-foreground font-normal">x{item.quantity}</span>
-                        </p>
-                        {item.attributes && item.attributes.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {item.attributes.map((a: any) => (
-                              <span key={a.name} className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
-                                {a.name}: {a.value}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <span className="text-sm sm:text-base font-medium text-muted-foreground shrink-0">
-                      AED {(item.price * item.quantity).toFixed(2)}
+              {/* Force Return Initiated by Administrator Banner */}
+              {order.isForceReturn && (
+                <div className="mt-3 mb-2 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 text-xs sm:text-sm text-amber-900 dark:text-amber-200 shadow-sm space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+                    <RotateCcw className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>Force Return Initiated by Administrator</span>
+                    <span className="ml-auto text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                      Admin Action
                     </span>
                   </div>
-                ))}
+                  {order.forceReturnReason && (
+                    <div className="text-xs sm:text-sm pl-6 flex items-start gap-1">
+                      <span className="font-semibold text-amber-950 dark:text-amber-100 shrink-0">Admin Reason:</span>
+                      <span className="text-amber-900 dark:text-amber-200">{order.forceReturnReason}</span>
+                    </div>
+                  )}
+                  {order.forceReturnAdminNotes && (
+                    <div className="text-xs sm:text-sm pl-6 flex items-start gap-1 text-amber-800 dark:text-amber-300">
+                      <span className="font-semibold shrink-0">Admin Notes:</span>
+                      <span>{order.forceReturnAdminNotes}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Return Approved Banner per Issue 47 (Customer Initiated) */}
+              {!order.isForceReturn && order.returnStatus === "approved" && (
+                <div className="mt-3 mb-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 flex items-start gap-2.5">
+                  <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                  <div className="flex-1">
+                    <span className="font-semibold">Return Approved: </span>
+                    <span>{order.returnApprovalReason || order.adminNotes || "Your return request has been approved. The pickup and refund/replacement is in progress."}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Order Items with clickable link to product per Issue 26 */}
+              <div className="space-y-3 mb-6 mt-4">
+                {order.items.map((item: any, idx: number) => {
+                  const prodLink = `/products/${item.productId || (typeof item.product === "object" ? item.product?._id : item.product) || item.id}`;
+                  return (
+                    <div key={idx} className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Link
+                          href={prodLink}
+                          className="size-14 sm:size-16 rounded-xl bg-white dark:bg-gray-900 border border-border p-1 shrink-0 flex items-center justify-center overflow-hidden shadow-sm hover:ring-2 hover:ring-[var(--primary-color)] transition-all cursor-pointer"
+                          title="View product details"
+                        >
+                          {item.image ? (
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <Package className="size-6 text-muted-foreground" />
+                          )}
+                        </Link>
+                        <div className="min-w-0">
+                          <Link
+                            href={prodLink}
+                            className="font-medium text-sm sm:text-base text-foreground hover:text-[var(--primary-color)] transition-colors line-clamp-2"
+                          >
+                            {item.name} <span className="text-xs text-muted-foreground font-normal">x{item.quantity}</span>
+                          </Link>
+                          {item.attributes && item.attributes.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {item.attributes.map((a: any) => (
+                                <span key={a.name} className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+                                  {a.name}: {a.value}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-sm sm:text-base font-medium text-muted-foreground shrink-0">
+                        AED {(item.price * item.quantity).toFixed(2)}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Action Buttons matching screenshot */}
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+              {/* Action Buttons with responsive grid per Issues 41, 50, 7, 8, 25 */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:flex md:flex-wrap items-center gap-2 w-full">
                 <Button
                   variant="outline"
                   onClick={() => handleViewDetails(order)}
-                  className="flex-1 min-w-[120px] h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm"
+                  className="h-9 sm:h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm text-foreground px-2 sm:px-3 truncate flex items-center justify-center gap-1.5"
                 >
-                  <Eye className="size-4 mr-2" />
-                  Details
+                  <Eye className="size-3.5 sm:size-4 shrink-0" />
+                  <span className="truncate">Details</span>
                 </Button>
 
                 <Button
                   variant="outline"
-                  onClick={() => handleDownloadInvoice(order)}
-                  className="flex-1 min-w-[120px] h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm"
+                  onClick={() => handleOpenInvoiceModal(order)}
+                  className="h-9 sm:h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm text-foreground px-2 sm:px-3 truncate flex items-center justify-center gap-1.5"
                 >
-                  <Download className="size-4 mr-2" />
-                  Invoice
+                  <Download className="size-3.5 sm:size-4 shrink-0 text-[var(--primary-color)]" />
+                  <span className="truncate">Invoice</span>
                 </Button>
 
-                {["pending", "processing", "placed", "confirmed"].includes((order.status || "").toLowerCase()) && (
+                {canCancelOrder(order) && (
                   <Button
                     variant="outline"
                     onClick={() => handleCancelOrder(order)}
-                    className="flex-1 min-w-[120px] h-10 border-red-500/30 text-red-500 hover:bg-red-500/10 font-medium text-xs sm:text-sm"
+                    className="h-9 sm:h-10 border-red-500/30 text-red-500 hover:bg-red-500/10 font-medium text-xs sm:text-sm px-2 sm:px-3 truncate flex items-center justify-center gap-1.5"
+                    title="Eligible for cancellation within 24 hours of placement"
                   >
-                    <XCircle className="size-4 mr-2" />
-                    Cancel Order
+                    <XCircle className="size-3.5 sm:size-4 shrink-0" />
+                    <span className="truncate">Cancel</span>
                   </Button>
                 )}
 
-                {order.trackingNumber && (
-                  <Button
-                    variant="outline"
-                    onClick={() => handleTrackOrder(order.orderNumber)}
-                    className="flex-1 min-w-[120px] h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm"
-                  >
-                    <Truck className="size-4 mr-2" />
-                    Track
-                  </Button>
-                )}
-
-                {order.status === "Delivered" && !order.returnStatus && (
+                {order.status === "Delivered" && !order.returnStatus && !order.isForceReturn && (
                   <Button
                     variant="outline"
                     onClick={() => handleReturnRequest(order)}
-                    className="flex-1 min-w-[120px] h-10 border-orange-500/30 text-orange-500 hover:bg-orange-500/10 font-medium text-xs sm:text-sm"
+                    className="h-9 sm:h-10 border-orange-500/30 text-orange-500 hover:bg-orange-500/10 font-medium text-xs sm:text-sm px-2 sm:px-3 truncate flex items-center justify-center gap-1.5"
                   >
-                    <RotateCcw className="size-4 mr-2" />
-                    Return
+                    <RotateCcw className="size-3.5 sm:size-4 shrink-0" />
+                    <span className="truncate">Return</span>
                   </Button>
                 )}
 
@@ -648,30 +947,31 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                   <Button
                     variant="outline"
                     onClick={() => router.push(`/returns-refunds?track=${encodeURIComponent(order.orderNumber)}`)}
-                    className="flex-1 min-w-[120px] h-10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 font-medium text-xs sm:text-sm"
+                    className="h-9 sm:h-10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 font-medium text-xs sm:text-sm px-2 sm:px-3 truncate flex items-center justify-center gap-1.5"
                   >
-                    <RotateCcw className="size-4 mr-2" />
-                    Track Return
+                    <RotateCcw className="size-3.5 sm:size-4 shrink-0" />
+                    <span className="truncate">Track Return</span>
                   </Button>
                 )}
 
                 {canOrderPayNow(order) && (
                   <Button
                     onClick={() => handlePayNow(order.rawId)}
-                    className="flex-1 min-w-[120px] h-10 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-medium text-xs sm:text-sm shadow-md"
+                    className="h-9 sm:h-10 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-medium text-xs sm:text-sm px-2 sm:px-3 shadow-md truncate flex items-center justify-center gap-1.5"
                   >
-                    <CreditCard className="size-4 mr-2" />
-                    Pay Now
+                    <CreditCard className="size-3.5 sm:size-4 shrink-0" />
+                    <span className="truncate">Pay Now</span>
                   </Button>
                 )}
 
+                {/* Single unified Track Order button */}
                 <Button
                   variant="outline"
-                  onClick={() => handleOrderPlaced(order)}
-                  className="flex-1 min-w-[120px] h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm"
+                  onClick={() => handleTrackOrder(order.orderNumber)}
+                  className="h-9 sm:h-10 border-border bg-card/50 hover:bg-muted font-medium text-xs sm:text-sm text-foreground px-2 sm:px-3 truncate flex items-center justify-center gap-1.5"
                 >
-                  <Box className="size-4 mr-2" />
-                  Order Placed
+                  <Truck className="size-3.5 sm:size-4 shrink-0 text-[var(--primary-color)]" />
+                  <span className="truncate">Track Order</span>
                 </Button>
               </div>
             </div>
@@ -736,7 +1036,13 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                 <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs sm:text-sm text-rose-800 dark:text-rose-300 flex items-start gap-2.5">
                   <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                   <div>
-                    <span className="font-semibold">Reason for Cancellation / Rejection: </span>
+                    <span className="font-semibold">
+                      {selectedOrder.status === "Return Rejected"
+                        ? "Return Rejection Reason: "
+                        : selectedOrder.cancelledBy === "user"
+                        ? "Cancelled by User: "
+                        : "Cancelled by Admin: "}
+                    </span>
                     <span>{selectedOrder.cancellationReason}</span>
                   </div>
                 </div>
@@ -958,19 +1264,56 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
               )}
 
               {/* Return & Refund Info if return exists */}
-              {selectedOrder.returnStatus && (
+              {(selectedOrder.returnStatus || selectedOrder.isForceReturn) && (
                 <>
                   <Separator />
-                  <div className="p-4 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl space-y-2">
+                  <div className={`p-4 rounded-xl space-y-2 border ${
+                    selectedOrder.isForceReturn
+                      ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/60"
+                      : "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/40"
+                  }`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <RotateCcw className="size-5 text-amber-600 dark:text-amber-400" />
-                        <h4 className="font-semibold text-foreground">Return & Refund Status</h4>
+                        <h4 className="font-semibold text-foreground">
+                          {selectedOrder.isForceReturn ? "Force Return (Admin Initiated)" : "Return & Refund Status"}
+                        </h4>
                       </div>
-                      <Badge variant="outline" className={getReturnBadge(selectedOrder.returnStatus).class}>
-                        {getReturnBadge(selectedOrder.returnStatus).label}
+                      <Badge variant="outline" className={
+                        selectedOrder.isForceReturn
+                          ? "bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700 font-semibold"
+                          : getReturnBadge(selectedOrder.returnStatus).class
+                      }>
+                        {selectedOrder.isForceReturn ? (selectedOrder.forceReturnType || "Force Return") : getReturnBadge(selectedOrder.returnStatus).label}
                       </Badge>
                     </div>
+
+                    {selectedOrder.isForceReturn && (
+                      <div className="p-3 rounded-lg bg-amber-100/60 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 space-y-1.5">
+                        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                          <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" />
+                          This return action was initiated directly by the administrator.
+                        </p>
+                        {selectedOrder.forceReturnReason && (
+                          <p className="text-xs text-amber-950 dark:text-amber-100">
+                            <span className="font-semibold">Admin Reason: </span>
+                            {selectedOrder.forceReturnReason}
+                          </p>
+                        )}
+                        {selectedOrder.forceReturnAdminNotes && (
+                          <p className="text-xs text-amber-800 dark:text-amber-300">
+                            <span className="font-semibold">Admin Notes: </span>
+                            {selectedOrder.forceReturnAdminNotes}
+                          </p>
+                        )}
+                        {selectedOrder.forceReturnDate && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                            Action Date: {new Date(selectedOrder.forceReturnDate).toLocaleDateString()}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {Number(selectedOrder.refundAmount) > 0 && (
                       <p className="text-sm text-muted-foreground">
                         Refund Amount: <span className="font-semibold text-foreground">AED {Number(selectedOrder.refundAmount).toFixed(2)}</span>
@@ -1077,6 +1420,132 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
           onClose={() => setOrderPlacedModalOpen(false)}
           orderData={demoOrderData}
         />
+      )}
+
+      {/* Thermal & Tax Invoice Modal per Issue 8 */}
+      {orderForInvoice && (
+        <Dialog open={invoiceModalOpen} onOpenChange={setInvoiceModalOpen}>
+          <DialogContent className="max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 bg-card rounded-3xl border border-border shadow-2xl">
+            <DialogHeader>
+              <div>
+                <DialogTitle className="text-lg font-bold text-foreground">Order Invoice & Receipt</DialogTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Order {orderForInvoice.orderNumber}</p>
+              </div>
+            </DialogHeader>
+
+            {/* Actions: Download PDF or Print 80mm */}
+            <div className="flex gap-2.5 my-3">
+              <Button
+                type="button"
+                onClick={() => handleDownloadInvoice(orderForInvoice)}
+                className="flex-1 bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold text-xs h-10 rounded-xl"
+              >
+                <Download className="size-3.5 mr-1.5" />
+                Tax Invoice (PDF)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handlePrintThermalReceipt}
+                className="flex-1 border-border font-bold text-xs h-10 rounded-xl hover:bg-muted"
+              >
+                <Printer className="size-3.5 mr-1.5 text-[var(--primary-color)]" />
+                Print 80mm Receipt
+              </Button>
+            </div>
+
+            {/* 80mm Thermal Receipt Preview & Printable Target */}
+            <div
+              id="thermal-receipt-printable"
+              className="p-4 bg-white text-black rounded-2xl border border-gray-300 font-mono text-[11px] leading-relaxed shadow-inner"
+            >
+              <div className="text-center pb-2 border-b border-dashed border-gray-400">
+                <h3 className="font-bold text-sm tracking-widest uppercase">GLOBAL PREMIUM</h3>
+                <p className="text-[10px] text-gray-600">Nashyol E-Commerce LLC</p>
+                <p className="text-[10px] text-gray-600">Dubai, United Arab Emirates</p>
+                <p className="text-[9px] text-gray-500">TRN / VAT: 100482910300003</p>
+              </div>
+
+              <div className="py-2 border-b border-dashed border-gray-400 text-[10px] space-y-0.5">
+                <div className="flex justify-between">
+                  <span>Order:</span>
+                  <span className="font-bold">{orderForInvoice.orderNumber}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Date:</span>
+                  <span>{orderForInvoice.date}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Payment:</span>
+                  <span className="uppercase">{orderForInvoice.paymentMethod || "COD"} ({orderForInvoice.paymentStatus || "Pending"})</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Customer:</span>
+                  <span className="truncate max-w-[160px]">{orderForInvoice.shippingAddress?.name || "Customer"}</span>
+                </div>
+              </div>
+
+              {/* Items Table */}
+              <div className="py-2 border-b border-dashed border-gray-400">
+                <div className="flex justify-between font-bold border-b border-gray-300 pb-1 mb-1 text-[10px]">
+                  <span>Item</span>
+                  <span>Qty</span>
+                  <span>Total</span>
+                </div>
+                {orderForInvoice.items.map((it: any, idx: number) => (
+                  <div key={idx} className="flex justify-between py-0.5 text-[10px]">
+                    <span className="truncate max-w-[150px]">{it.name}</span>
+                    <span>x{it.quantity}</span>
+                    <span className="font-semibold">AED {(Number(it.price) * Number(it.quantity)).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Financial Totals */}
+              <div className="py-2 border-b border-dashed border-gray-400 space-y-0.5 text-[10px]">
+                <div className="flex justify-between">
+                  <span>Subtotal:</span>
+                  <span>AED {Number(orderForInvoice.productAmount ?? orderForInvoice.total).toFixed(2)}</span>
+                </div>
+                {orderForInvoice.shippingCharge > 0 && (
+                  <div className="flex justify-between">
+                    <span>Shipping:</span>
+                    <span>AED {Number(orderForInvoice.shippingCharge).toFixed(2)}</span>
+                  </div>
+                )}
+                {orderForInvoice.codCharge > 0 && (
+                  <div className="flex justify-between">
+                    <span>COD Fee:</span>
+                    <span>AED {Number(orderForInvoice.codCharge).toFixed(2)}</span>
+                  </div>
+                )}
+                {orderForInvoice.discountAmount > 0 && (
+                  <div className="flex justify-between text-green-700">
+                    <span>Discount:</span>
+                    <span>-AED {Number(orderForInvoice.discountAmount).toFixed(2)}</span>
+                  </div>
+                )}
+                {orderForInvoice.referralDiscount > 0 && (
+                  <div className="flex justify-between text-green-700">
+                    <span>Points:</span>
+                    <span>-AED {Number(orderForInvoice.referralDiscount).toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-bold text-xs pt-1 border-t border-gray-300">
+                  <span>GRAND TOTAL:</span>
+                  <span>AED {Number(orderForInvoice.total).toFixed(2)}</span>
+                </div>
+              </div>
+
+              {/* Thermal Barcode representation & Footer */}
+              <div className="text-center pt-2 space-y-1">
+                <div className="font-mono tracking-widest text-base font-bold">*{orderForInvoice.orderNumber}*</div>
+                <p className="text-[9px] text-gray-500">Thank you for shopping with Nashyol!</p>
+                <p className="text-[8px] text-gray-400">Retain this receipt for any return/warranty claims.</p>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       <StripePaymentModal

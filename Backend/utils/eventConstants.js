@@ -1,0 +1,54 @@
+// Centralized Socket.IO Event Constants and Room Definitions
+export const EVENTS = {
+  // Orders
+  ORDER_CREATED: "order:created",
+  ORDER_UPDATED: "order:updated",
+  ORDER_CANCELLED: "order:cancelled",
+  ORDER_STATUS_CHANGED: "order:status-changed",
+  ORDER_RETURN_REQUESTED: "order:return-requested",
+  ORDER_REFUND_UPDATED: "order:refund-updated",
+
+  // Products
+  PRODUCT_CREATED: "product:created",
+  PRODUCT_UPDATED: "product:updated",
+  PRODUCT_DELETED: "product:deleted",
+  PRODUCT_AVAILABILITY_CHANGED: "product:availability-changed",
+
+  // Inventory
+  INVENTORY_UPDATED: "inventory:updated",
+  INVENTORY_LOW_STOCK: "inventory:low-stock",
+  INVENTORY_OUT_OF_STOCK: "inventory:out-of-stock",
+
+  // Customers
+  CUSTOMER_REGISTERED: "customer:registered",
+  CUSTOMER_UPDATED: "customer:updated",
+
+  // Reviews
+  REVIEW_CREATED: "review:created",
+  REVIEW_UPDATED: "review:updated",
+  REVIEW_DELETED: "review:deleted",
+
+  // Notifications
+  NOTIFICATION_NEW: "notification:new",
+  NOTIFICATION_READ: "notification:read",
+
+  // Legacy event aliases for backward compatibility
+  LEGACY_NEW_ORDER: "new_order",
+  LEGACY_ORDER_UPDATED: "order_updated",
+  LEGACY_RETURN_DISPUTED: "return_disputed",
+  LEGACY_NEW_NOTIFICATION: "new_notification",
+  LEGACY_ADMIN_NOTIFICATION: "admin_notification",
+};
+
+export const ROOMS = {
+  ADMINS: "admins",
+  LEGACY_ADMIN_ROOM: "admin_room",
+  customer: (customerId) => `customer:${customerId}`,
+  order: (orderId) => `order:${orderId}`,
+  product: (productId) => `product:${productId}`,
+};
+
+export default {
+  EVENTS,
+  ROOMS,
+};

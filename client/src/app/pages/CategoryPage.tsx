@@ -11,7 +11,9 @@ import {
   SlidersHorizontal,
   ShoppingBag,
   ChevronRight,
+  Search,
 } from "lucide-react";
+import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Label } from "../components/ui/label";
@@ -91,8 +93,9 @@ const categoryMeta: Record<
 
 // ─── Inner Page Component ─────────────────────────────────────────────────────
 
-import { productsApi } from "@/services/api";
+import { productsApi, bannersApi } from "@/services/api";
 import { shareProduct } from "@/services/share";
+import { ShareModal } from "../components/ShareModal";
 import { useEffect } from "react";
 import { useCategorySubcategories } from "@/services/categorySubcategories";
 
@@ -107,8 +110,8 @@ function mapBackendProduct(p: any) {
     price: p.offerPrice || v.sellingPrice || p.price || 0,
     originalPrice: p.offerPrice ? p.price : undefined,
     image: v.image || p.images?.[0] || "https://placehold.co/400x400?text=No+Image",
-    rating: 4.8,
-    reviewsCount: p.reviews?.length || 12,
+    rating: typeof p.rating === "number" ? p.rating : 0,
+    reviewsCount: typeof p.reviewsCount === "number" ? p.reviewsCount : (p.reviews?.length || 0),
     badge: p.offerPrice ? "Sale" : p.featured ? "Featured" : undefined,
     inStock: (v.currentStock ?? 1) > 0,
   };
@@ -139,8 +142,25 @@ function CategoryPageInner() {
   const SUBCAT_LIMIT = 8;
   const router = useRouter();
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState("");
   const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
+  const [categoryBanners, setCategoryBanners] = useState<any[]>([]);
+  const [shareItem, setShareItem] = useState<any>(null);
+
+  useEffect(() => {
+    bannersApi.list().then((list) => {
+      if (Array.isArray(list)) {
+        setCategoryBanners(
+          list.filter(
+            (b) =>
+              b.isActive !== false &&
+              (b.position === "Category Page" || (b as any).placement === "Category Page")
+          )
+        );
+      }
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -184,6 +204,17 @@ function CategoryPageInner() {
   const filteredAndSortedProducts = useMemo(() => {
     let result = [...products];
 
+    // Search query filter
+    if (categorySearch.trim()) {
+      const q = categorySearch.trim().toLowerCase();
+      result = result.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.subcategory?.toLowerCase().includes(q) ||
+          p.category?.toLowerCase().includes(q)
+      );
+    }
+
     // 1. Price Range
     if (selectedPriceRange) {
       const [min, max] = selectedPriceRange.split("-").map(Number);
@@ -222,7 +253,7 @@ function CategoryPageInner() {
     }
 
     return result;
-  }, [products, selectedPriceRange, selectedMinRating, inStockOnly, onSaleOnly, sortBy]);
+  }, [products, selectedPriceRange, selectedMinRating, inStockOnly, onSaleOnly, sortBy, categorySearch]);
 
   const activeFilterCount = (selectedPriceRange ? 1 : 0) + (selectedMinRating !== null ? 1 : 0) + (inStockOnly ? 1 : 0) + (onSaleOnly ? 1 : 0);
 
@@ -414,8 +445,8 @@ function CategoryPageInner() {
                           </div>
                         )}
                       </div>
-                      <p className={`text-[10px] sm:text-xs text-center font-medium line-clamp-2 leading-tight transition-colors
-                        ${isActive ? "text-[var(--primary-color)] font-bold" : "text-muted group-hover:text-inverse"}`}
+                      <p className={`text-[11px] sm:text-xs text-center font-semibold line-clamp-2 leading-tight transition-colors mt-1
+                        ${isActive ? "text-[var(--primary-color)] font-bold" : "text-foreground group-hover:text-[var(--primary-color)]"}`}
                       >
                         {cat.name}
                       </p>
@@ -441,7 +472,29 @@ function CategoryPageInner() {
               </p>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap">
+              {/* Category Search Bar Per Issue 21 */}
+              <div className="relative flex-1 sm:w-56 min-w-[150px]">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+                <Input
+                  type="text"
+                  placeholder="Search products..."
+                  value={categorySearch}
+                  onChange={(e) => setCategorySearch(e.target.value)}
+                  className="pl-9 pr-7 h-9 text-xs sm:text-sm bg-card border-border rounded-xl"
+                />
+                {categorySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCategorySearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs"
+                    aria-label="Clear search"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
               {/* Filter Sheet */}
               <Sheet open={isFilterSheetOpen} onOpenChange={setIsFilterSheetOpen}>
                 <SheetTrigger asChild>
@@ -487,6 +540,40 @@ function CategoryPageInner() {
               </Select>
             </div>
           </div>
+
+          {/* Category Placement Card Banner per Issue 33 */}
+          {categoryBanners.length > 0 && (
+            <div className="mb-6 rounded-3xl overflow-hidden border border-border shadow-md bg-card">
+              <div className="relative aspect-[21/9] sm:aspect-[4/1] w-full overflow-hidden">
+                <ImageWithFallback
+                  src={categoryBanners[0].image}
+                  alt={categoryBanners[0].title || "Special Promotion"}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/40 to-transparent flex items-center p-6 sm:p-8">
+                  <div className="max-w-md text-white">
+                    {categoryBanners[0].title && (
+                      <h3 className="text-xl sm:text-2xl font-black mb-1 drop-shadow-md">
+                        {categoryBanners[0].title}
+                      </h3>
+                    )}
+                    {categoryBanners[0].subtitle && (
+                      <p className="text-xs sm:text-sm text-white/90 mb-3 drop-shadow">
+                        {categoryBanners[0].subtitle}
+                      </p>
+                    )}
+                    {categoryBanners[0].link && (
+                      <Link href={categoryBanners[0].link}>
+                        <Button size="sm" className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold rounded-xl text-xs">
+                          {categoryBanners[0].linkText || "Shop Now"}
+                        </Button>
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Grid or Empty State */}
           {filteredAndSortedProducts.length === 0 ? (
@@ -537,14 +624,13 @@ function CategoryPageInner() {
                         Out of Stock
                       </Badge>
                     )}
-                    <div className="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
-                      <Button
-                        size="icon"
-                        variant="secondary"
-                        className={`opacity-100 transition-all size-7 shadow-sm ${
+                    <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        className={`size-6 sm:size-7 rounded-full flex items-center justify-center backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95 border shadow-sm ${
                           isInWishlist(product.id)
-                            ? "bg-red-500 text-white hover:bg-red-600 border-0"
-                            : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
+                            ? "bg-red-500 text-white border-red-500"
+                            : "bg-black/30 hover:bg-black/60 text-white border-white/20 hover:border-white/40"
                         }`}
                         onClick={(e) => {
                           e.preventDefault();
@@ -561,24 +647,29 @@ function CategoryPageInner() {
                           });
                         }}
                         title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+                        aria-label={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
                       >
                         <Heart
-                          className={`size-3.5 transition-all ${
+                          className={`size-3 sm:size-3.5 transition-all ${
                             isInWishlist(product.id)
                               ? "fill-white text-white"
-                              : "text-muted-foreground hover:text-red-500"
+                              : "text-white"
                           }`}
                         />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="secondary"
-                        className="opacity-100 transition-all size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
-                        onClick={(e) => shareProduct(e, product)}
+                      </button>
+                      <button
+                        type="button"
+                        className="size-6 sm:size-7 rounded-full flex items-center justify-center bg-black/30 hover:bg-black/60 text-white border border-white/20 hover:border-white/40 backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95 shadow-sm"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setShareItem(product);
+                        }}
                         title="Share product"
+                        aria-label="Share product"
                       >
-                        <Share2 className="size-3.5 text-muted-foreground hover:text-white" />
-                      </Button>
+                        <Share2 className="size-3 sm:size-3.5 text-white" />
+                      </button>
                     </div>
                     <ImageWithFallback
                       src={product.image}
@@ -677,6 +768,20 @@ function CategoryPageInner() {
         </div>
 
       </div>
+
+      {/* Social Share Sheet Modal per Issue 34 */}
+      <ShareModal
+        isOpen={Boolean(shareItem)}
+        onClose={() => setShareItem(null)}
+        title={shareItem?.name || "Product"}
+        url={
+          shareItem
+            ? `${typeof window !== "undefined" ? window.location.origin : ""}/products/${shareItem.id || shareItem._id}`
+            : ""
+        }
+        image={shareItem?.image}
+        description={`Check out ${shareItem?.name} on Global Premium - Nashyol!`}
+      />
     </div>
   );
 }

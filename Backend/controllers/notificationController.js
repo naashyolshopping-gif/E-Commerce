@@ -6,6 +6,7 @@ import Coupon from "../models/Coupon.js";
 import Review from "../models/Review.js";
 import SupportTicket from "../models/SupportTickets.js";
 import Order from "../models/Order.js";
+import { sendRealtimeNotification } from "../services/realtimeService.js";
 
 // @desc    Get user's notifications
 // @route   GET /api/notifications
@@ -34,8 +35,8 @@ export const markAsRead = asyncHandler(async (req, res) => {
 // @desc    Internal helper function to create notifications
 export const sendNotification = async (userId, title, message, type, link) => {
   try {
-    await Notification.create({
-      user: userId,
+    return await sendRealtimeNotification({
+      userId,
       title,
       message,
       type,

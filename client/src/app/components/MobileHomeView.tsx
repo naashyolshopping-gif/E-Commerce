@@ -142,7 +142,7 @@ export function MobileHomeView({
       price: typeof p.price === "number" ? p.price : 0,
       originalPrice: typeof p.originalPrice === "number" ? p.originalPrice : undefined,
       category: typeof p.category === "object" ? p.category?.name : (p.category || "General"),
-      rating: typeof p.rating === "number" ? p.rating : 4.8,
+      rating: typeof p.rating === "number" ? p.rating : 0,
       reviews: typeof p.reviews === "number" ? p.reviews : (p.reviewsCount || 0),
       badge: p.badge || (p.isFeatured ? "Featured" : undefined),
     }))
@@ -354,14 +354,14 @@ export function MobileHomeView({
         </div>
 
         {/* Carousel Indicators */}
-        <div className="flex justify-center gap-2 pb-6">
+        <div className="flex justify-center gap-1.5 pb-4">
           {heroSlides.map((_, index) => (
             <button
               key={index}
               onClick={() => setCurrentSlide(index)}
-              className={`h-2 rounded-full transition-all ${currentSlide === index
-                  ? "w-8 bg-background"
-                  : "w-2 bg-background/40 hover:bg-background/60"
+              className={`h-1 sm:h-1.5 rounded-full transition-all ${currentSlide === index
+                  ? "w-4 sm:w-6 bg-[var(--primary-color)]"
+                  : "w-1.5 sm:w-2 bg-background/50 hover:bg-background/80"
                 }`}
               aria-label={`Go to slide ${index + 1}`}
             />
@@ -611,8 +611,8 @@ export function MobileHomeView({
         </div>
       )}
 
-      {/* CTA Banner for Rewards */}
-      {rewardsSection?.isActive !== false && (
+      {/* CTA Banner for Rewards - only render if explicitly active from CMS admin */}
+      {Boolean(rewardsSection && rewardsSection.isActive === true) && (
         <div className="px-4 py-6 pb-24 bg-transparent">
           <Card className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse p-6 overflow-hidden relative">
             <div className="absolute top-0 right-0 w-32 h-32 bg-background/10 rounded-full -mr-16 -mt-16" />

@@ -15,8 +15,6 @@ const SECTION_TYPES = [
   { value: "category_products", label: "Category Products Grid (Dynamic)" },
   { value: "product_grid", label: "Product Grid (Dynamic)" },
   { value: "featured_products", label: "Featured Products (Dynamic)" },
-  { value: "rewards", label: "Rewards Program Card" },
-  { value: "newsletter", label: "Newsletter Section" },
   { value: "custom", label: "Custom Section" },
 ];
 
@@ -32,8 +30,13 @@ export default function HomePageSectionManager() {
   const fetchSections = async () => {
     setLoading(true);
     try {
-      const data = await cmsAPI.getHomePageSections();
-      setSections(Array.isArray(data) ? data : []);
+      const rawData = await cmsAPI.getHomePageSections();
+      const list = Array.isArray(rawData) ? rawData : [];
+      // Exclude top_bar_offers, rewards, and newsletter from CMS home page sections
+      const validSections = list.filter(
+        (s) => !["top_bar_offers", "rewards", "newsletter"].includes(s.sectionKey)
+      );
+      setSections(validSections);
     } catch (err) {
       console.error("Failed to fetch home page sections:", err);
       toast.error("Failed to load sections: " + err.message);
@@ -105,30 +108,13 @@ export default function HomePageSectionManager() {
     try {
       await cmsAPI.deleteHomePageSection(sec._id);
       toast.success("Section deleted");
+      setSections((prev) => prev.filter((s) => s._id !== sec._id));
       fetchSections();
     } catch (err) {
       toast.error("Failed to delete section: " + err.message);
     }
   };
 
-  const handleSeedDefaults = async () => {
-    if (
-      !window.confirm(
-        "This will reset all Home Page sections to match the default configuration. Any custom modifications will be replaced. Continue?"
-      )
-    ) {
-      return;
-    }
-    try {
-      await cmsAPI.seedHomePageSections();
-      toast.success("Default sections restored successfully!");
-      fetchSections();
-    } catch (err) {
-      toast.error("Failed to restore default sections: " + err.message);
-    }
-  };
-
-  // const previewUrl = "http://localhost:3000";
   const previewUrl =
     import.meta.env.VITE_CLIENT_URL || "https://naashyol-frontend-client1.vercel.app";
 
@@ -168,17 +154,6 @@ export default function HomePageSectionManager() {
             </svg>
             <span>Preview Home Page</span>
           </a>
-
-          <button
-            onClick={handleSeedDefaults}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold border border-orange-200 hover:border-orange-300 text-orange-600 hover:bg-orange-50 rounded-lg transition-colors bg-white"
-            title="Reset to default sections if needed"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span>Restore Defaults</span>
-          </button>
 
           <button
             onClick={() => setCreateModalOpen(true)}

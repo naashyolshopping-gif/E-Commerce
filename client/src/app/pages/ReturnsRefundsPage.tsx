@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { RotateCcw, Package, CheckCircle, XCircle, AlertCircle, Clock, Search, Truck, ArrowRight, DollarSign, Upload, X } from "lucide-react";
+import { RotateCcw, Package, CheckCircle, CheckCircle2, XCircle, AlertCircle, Clock, Search, Truck, ArrowRight, DollarSign, Upload, X } from "lucide-react";
 import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -254,16 +254,25 @@ export function ReturnsRefundsPage() {
     },
   ];
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string, dispute?: any) => {
+    if (dispute?.isDisputed) {
+      if (dispute.status === "approved") {
+        return <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white font-semibold">Dispute Approved</Badge>;
+      }
+      if (dispute.status === "rejected") {
+        return <Badge className="bg-rose-700 hover:bg-rose-700 text-white font-semibold">Dispute Rejected</Badge>;
+      }
+      return <Badge className="bg-amber-600 hover:bg-amber-600 text-white font-semibold">Dispute Under Review</Badge>;
+    }
     switch (status?.toLowerCase()) {
       case "approved":
-        return <Badge className="bg-blue-600 hover:bg-blue-600 text-white">Approved</Badge>;
+        return <Badge className="bg-blue-600 hover:bg-blue-600 text-white font-semibold">Approved</Badge>;
       case "refunded":
-        return <Badge className="bg-green-600 hover:bg-green-600 text-white">Refunded</Badge>;
+        return <Badge className="bg-green-600 hover:bg-green-600 text-white font-semibold">Refunded</Badge>;
       case "rejected":
-        return <Badge className="bg-red-600 hover:bg-red-600 text-white">Rejected</Badge>;
+        return <Badge className="bg-rose-600 hover:bg-rose-600 text-white font-semibold">Return Rejected</Badge>;
       default:
-        return <Badge className="bg-amber-500 hover:bg-amber-500 text-white">Pending Review</Badge>;
+        return <Badge className="bg-amber-500 hover:bg-amber-500 text-white font-semibold">Pending Review</Badge>;
     }
   };
 
@@ -352,7 +361,7 @@ export function ReturnsRefundsPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    {getStatusBadge(trackedReturn.status)}
+                    {getStatusBadge(trackedReturn.status, trackedReturn.dispute)}
                   </div>
                 </div>
 
@@ -494,6 +503,43 @@ export function ReturnsRefundsPage() {
                     </div>
                   </div>
                 )}
+
+                {/* Force Return Banner */}
+                {(trackedReturn.isForce || trackedReturn.tag?.includes("Force") || trackedReturn.type?.includes("Force")) ? (
+                  <div className="mt-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800">
+                    <div className="flex items-start gap-2.5">
+                      <RotateCcw className="size-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="flex-1 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <h5 className="font-semibold text-amber-900 dark:text-amber-200 text-sm">Force Return Initiated by Administrator</h5>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300">
+                            Admin Action
+                          </span>
+                        </div>
+                        <p className="text-xs text-amber-950 dark:text-amber-100">
+                          <b>Admin Reason:</b> {trackedReturn.reason || "Return initiated directly by administrator."}
+                        </p>
+                        {trackedReturn.adminNotes && (
+                          <p className="text-xs text-amber-800 dark:text-amber-300">
+                            <b>Admin Notes:</b> {trackedReturn.adminNotes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : trackedReturn.status === "approved" ? (
+                  <div className="mt-4 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <h5 className="font-semibold text-emerald-900 dark:text-emerald-300 text-sm">Return Request Approved</h5>
+                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">
+                          <b>Admin Note / Approval Instructions:</b> {trackedReturn.adminNotes || "Return request has been approved. Package will be collected by courier partner."}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             )}
           </div>
@@ -522,7 +568,7 @@ export function ReturnsRefundsPage() {
                       <span className="text-xs font-mono text-muted-foreground">
                         RET-{item._id?.slice(-5)?.toUpperCase()}
                       </span>
-                      {getStatusBadge(item.status)}
+                      {getStatusBadge(item.status, item.dispute)}
                     </div>
                     <h4 className="font-semibold text-foreground text-sm line-clamp-1 mb-1">
                       {item.items?.[0]?.productId?.title || "Returned Product"}
@@ -551,6 +597,28 @@ export function ReturnsRefundsPage() {
                         )}
                       </div>
                     )}
+                    {(item.isForce || item.tag?.includes("Force") || item.type?.includes("Force")) ? (
+                      <div className="mt-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 space-y-1">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                          <RotateCcw className="size-3 text-amber-600" />
+                          <span>Force Return (Admin Action)</span>
+                        </div>
+                        <p className="text-[11px] text-amber-950 dark:text-amber-100">
+                          <b>Reason:</b> {item.reason || "Return initiated by admin"}
+                        </p>
+                        {item.adminNotes && (
+                          <p className="text-[10px] text-amber-800 dark:text-amber-300">
+                            <b>Notes:</b> {item.adminNotes}
+                          </p>
+                        )}
+                      </div>
+                    ) : item.status === "approved" ? (
+                      <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                          <b>Approval Note:</b> {item.adminNotes || "Return approved by admin. Pickup will be arranged."}
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
                   <div className="border-t pt-3 mt-2 flex items-center justify-between text-xs">
                     <span className="font-medium text-orange-600">

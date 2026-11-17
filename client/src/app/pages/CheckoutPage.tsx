@@ -10,7 +10,7 @@ import { Label } from "../components/ui/label";
 import { Separator } from "../components/ui/separator";
 import { Checkbox } from "../components/ui/checkbox";
 import { Badge } from "../components/ui/badge";
-import { Package, Truck, CheckCircle2, Tag, Percent, Check, X } from "lucide-react";
+import { Package, Truck, CheckCircle2, Tag, Percent, Check, X, MapPin, Building2, Briefcase, Home } from "lucide-react";
 import { toast } from "sonner";
 import { PaymentGateway } from "../components/PaymentGateway";
 import { useCart } from "../contexts/CartContext";
@@ -31,6 +31,10 @@ export function CheckoutPage() {
   const [state, setState] = useState("");
   const [zip, setZip] = useState("");
   const [phone, setPhone] = useState("");
+  const [addressType, setAddressType] = useState<"Home" | "Office" | "Commercial" | "Other">("Home");
+  const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>("new");
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("card");
@@ -40,6 +44,7 @@ export function CheckoutPage() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState(10);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(100);
+  const [taxRate, setTaxRate] = useState(0);
 
   // Stripe Modal state
   const [stripeModalOpen, setStripeModalOpen] = useState(false);
@@ -68,7 +73,8 @@ export function CheckoutPage() {
   const couponDiscount = appliedCoupon ? appliedCoupon.discountAmount : 0;
   const effectiveCouponDiscount = Math.min(couponDiscount, subtotal);
   const productAfterCoupon = Math.max(0, subtotal - effectiveCouponDiscount);
-  const rawBeforeReferral = productAfterCoupon + shipping + codDeliveryCharge;
+  const tax = taxRate > 0 ? Math.round(((productAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
+  const rawBeforeReferral = productAfterCoupon + shipping + codDeliveryCharge + tax;
 
   const pointsToUse = useReferralPoints
     ? Math.min(availablePoints, Math.max(0, parseInt(customPointsInput || "0", 10) || 0))
@@ -129,6 +135,9 @@ export function CheckoutPage() {
         if (settings.freeShippingThreshold !== undefined) {
           setFreeShippingThreshold(Math.max(0, Number(settings.freeShippingThreshold) || 0));
         }
+        if (settings.taxRate !== undefined) {
+          setTaxRate(Math.max(0, Number(settings.taxRate) || 0));
+        }
       })
       .catch(() => undefined);
   }, []);
@@ -155,12 +164,14 @@ export function CheckoutPage() {
         setPhone(user.phone);
       }
 
-      // Fetch saved profile address
+      // Fetch saved profile addresses Per Issues 22 & 40
       addressesApi.list()
         .then((items: any) => {
           if (Array.isArray(items) && items.length > 0) {
+            setSavedAddresses(items);
             const saved = items.find((a: any) => a.isDefault) || items[0];
             if (saved && (saved.street || saved.city || saved.state || saved.pincode)) {
+              setSelectedAddressId(saved._id || "default");
               if (saved.fullName) {
                 const parts = saved.fullName.split(" ");
                 setFirstName(parts[0] || "");
@@ -171,10 +182,10 @@ export function CheckoutPage() {
               setCity(saved.city || "");
               setState(saved.state || "");
               setZip(saved.pincode || "");
+              if (saved.type) setAddressType(saved.type);
               return;
             }
           }
-          // If address details are not saved in profile, form remains empty
           setAddress("");
           setCity("");
           setState("");
@@ -193,6 +204,31 @@ export function CheckoutPage() {
       setZip("");
     }
   }, [user]);
+
+  const handleSelectSavedAddress = (addrId: string) => {
+    setSelectedAddressId(addrId);
+    if (addrId === "new") {
+      setAddress("");
+      setCity("");
+      setState("");
+      setZip("");
+      return;
+    }
+    const found = savedAddresses.find((a: any) => (a._id || a.id) === addrId);
+    if (found) {
+      if (found.fullName) {
+        const parts = found.fullName.split(" ");
+        setFirstName(parts[0] || "");
+        setLastName(parts.slice(1).join(" ") || "");
+      }
+      if (found.phone) setPhone(found.phone);
+      setAddress(found.street || "");
+      setCity(found.city || "");
+      setState(found.state || "");
+      setZip(found.pincode || "");
+      if (found.type) setAddressType(found.type);
+    }
+  };
 
   const validateShippingInfo = () => {
     if (!firstName.trim() || !lastName.trim()) {
@@ -230,6 +266,18 @@ export function CheckoutPage() {
 
     setIsProcessing(true);
     try {
+      if (user && saveAddressToProfile && selectedAddressId === "new") {
+        addressesApi.add({
+          fullName: `${firstName} ${lastName}`.trim(),
+          phone,
+          street: address,
+          city,
+          state,
+          pincode: zip,
+          type: addressType,
+        }).catch(() => {});
+      }
+
       const finalMethod = paymentData.method || paymentMethod || "card";
 
       if (finalMethod === "card") {
@@ -348,9 +396,55 @@ export function CheckoutPage() {
           <div className="lg:col-span-2 space-y-4">
             {/* Shipping Information */}
             <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card">
-              <div className="flex items-center gap-2.5 mb-3.5">
-                <Truck className="size-4 text-primary" />
-                <h2 className="text-lg font-bold text-foreground">Shipping Information</h2>
+              <div className="flex items-center justify-between gap-2.5 mb-4">
+                <div className="flex items-center gap-2.5">
+                  <Truck className="size-4 text-primary" />
+                  <h2 className="text-lg font-bold text-foreground">Shipping Information</h2>
+                </div>
+
+                {/* Saved Address Dropdown Per Issues 22 & 40 */}
+                {savedAddresses.length > 0 && (
+                  <select
+                    value={selectedAddressId}
+                    onChange={(e) => handleSelectSavedAddress(e.target.value)}
+                    className="text-xs bg-muted border border-border rounded-lg px-2.5 py-1.5 font-medium text-foreground cursor-pointer focus:ring-1 focus:ring-[var(--primary-color)]"
+                  >
+                    {savedAddresses.map((a: any) => (
+                      <option key={a._id || a.id} value={a._id || a.id}>
+                        {a.type || "Home"}: {a.street ? `${a.street.substring(0, 24)}...` : a.fullName}
+                      </option>
+                    ))}
+                    <option value="new">+ Enter New Address</option>
+                  </select>
+                )}
+              </div>
+
+              {/* 4 Provisions for Address Types Per Issue 22 (Home, Office, Commercial, Other) */}
+              <div className="mb-4">
+                <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 block">
+                  Address Type
+                </Label>
+                <div className="grid grid-cols-4 gap-2">
+                  {(["Home", "Office", "Commercial", "Other"] as const).map((type) => {
+                    const active = addressType === type;
+                    const Icon = type === "Home" ? Home : type === "Office" ? Briefcase : type === "Commercial" ? Building2 : MapPin;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setAddressType(type)}
+                        className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
+                          active
+                            ? "bg-[var(--primary-color)] text-white border-[var(--primary-color)] shadow-sm"
+                            : "bg-muted/50 hover:bg-muted text-foreground border-border/60"
+                        }`}
+                      >
+                        <Icon className="size-3.5" />
+                        <span>{type}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2.5">
@@ -387,6 +481,19 @@ export function CheckoutPage() {
                   <Input id="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Enter your phone number" className="h-9 text-xs rounded-lg border-border" />
                 </div>
               </div>
+
+              {user && selectedAddressId === "new" && (
+                <div className="mt-3.5 flex items-center space-x-2 pt-2 border-t border-border">
+                  <Checkbox
+                    id="save-addr"
+                    checked={saveAddressToProfile}
+                    onCheckedChange={(checked) => setSaveAddressToProfile(!!checked)}
+                  />
+                  <Label htmlFor="save-addr" className="text-xs text-muted-foreground cursor-pointer">
+                    Save this address to my profile for future orders
+                  </Label>
+                </div>
+              )}
             </Card>
 
             {/* Payment Method */}
@@ -399,18 +506,9 @@ export function CheckoutPage() {
                 codEnabled={codEnabled}
                 codCharge={hasGlobalCodCharge ? codCharge : items.reduce((sum, item) => sum + (item.deliveryCharge || 0) * item.quantity, 0)}
                 disabled={!termsAccepted}
+                termsAccepted={termsAccepted}
+                onTermsChange={setTermsAccepted}
               />
-
-              <div className="mt-3.5 flex items-center space-x-2">
-                <Checkbox
-                  id="terms"
-                  checked={termsAccepted}
-                  onCheckedChange={(checked) => setTermsAccepted(checked as boolean)}
-                />
-                <Label htmlFor="terms" className="text-xs text-muted-foreground">
-                  I agree to the <Link href="/terms" className="text-primary hover:underline">Terms & Conditions</Link> and <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link>
-                </Label>
-              </div>
             </Card>
           </div>
 
@@ -564,6 +662,12 @@ export function CheckoutPage() {
                   <div className="flex justify-between text-muted-foreground">
                     <span>Cash on Delivery fee</span>
                     <span className="font-semibold text-foreground">AED {codDeliveryCharge.toFixed(2)}</span>
+                  </div>
+                )}
+                {taxRate > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>VAT / Tax ({taxRate}%)</span>
+                    <span className="font-semibold text-foreground">AED {tax.toFixed(2)}</span>
                   </div>
                 )}
                 <div className="flex justify-between items-center pt-2.5 border-t border-border">

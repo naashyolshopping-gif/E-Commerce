@@ -18,17 +18,11 @@ import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
-import { productsApi, categoriesApi } from "@/services/api";
+import { productsApi, categoriesApi, bannersApi } from "@/services/api";
 import { shareProduct } from "@/services/share";
 
 function mapBackendProduct(p: any) {
   const v = p.variants?.[0] || {};
-  const revs = Array.isArray(p.reviews) ? p.reviews : [];
-  const avgRating =
-    revs.length > 0
-      ? revs.reduce((acc: number, r: any) => acc + (Number(r.rating) || 0), 0) / revs.length
-      : Number(p.rating) || 0;
-
   return {
     id: p._id,
     _id: p._id,
@@ -39,12 +33,12 @@ function mapBackendProduct(p: any) {
     price: p.offerPrice || v.sellingPrice || p.price || 0,
     originalPrice: p.offerPrice ? (v.sellingPrice || p.price) : undefined,
     image: v.image || p.images?.[0] || "https://placehold.co/400x400?text=No+Image",
-    rating: Number(avgRating.toFixed(1)),
-    reviewsCount: revs.length || Number(p.reviewsCount || 0),
+    rating: Number(p.rating) || 0,
+    reviewsCount: Number(p.numReviews || p.reviewsCount || (Array.isArray(p.reviews) ? p.reviews.length : 0)),
     badge: p.featured ? "Best Seller" : p.offerPrice ? "Sale" : undefined,
     featured: Boolean(p.featured),
     inStock: v.isActive !== false && (v.currentStock ?? 1) > 0,
-    salesCount: Number(p.salesCount || p.ordersCount || p.paidAmount || 0),
+    salesCount: Number(p.salesCount || p.purchasesCount || 0),
   };
 }
 
@@ -54,6 +48,7 @@ export function ProductsPage() {
   const router = useRouter();
   const [productList, setProductList] = useState<any[]>([]);
   const [dbCategories, setDbCategories] = useState<any[]>([]);
+  const [gridBanners, setGridBanners] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
@@ -63,8 +58,9 @@ export function ProductsPage() {
     Promise.all([
       productsApi.list({ limit: 100 }).catch(() => ({ products: [] })),
       categoriesApi.list(true).catch(() => []),
+      bannersApi.list().catch(() => []),
     ])
-      .then(([prodsRes, catsRes]) => {
+      .then(([prodsRes, catsRes, bannersRes]) => {
         const rawProds = Array.isArray(prodsRes)
           ? prodsRes
           : prodsRes?.products || [];
@@ -77,6 +73,16 @@ export function ProductsPage() {
           setDbCategories(
             rawCats.filter(
               (c: any) => c.isActive !== false && Array.isArray(c.subCategories) && c.subCategories.length > 0
+            )
+          );
+        }
+
+        if (Array.isArray(bannersRes)) {
+          setGridBanners(
+            bannersRes.filter(
+              (b: any) =>
+                b.isActive !== false &&
+                (b.position === "Product Grid" || b.placement === "Product Grid")
             )
           );
         }
@@ -97,27 +103,21 @@ export function ProductsPage() {
     );
   }, [productList, searchParam]);
 
-  // Most Purchased products (featured, best sellers, and sales)
+  // Most Purchased products: real 100% completed purchases across all products (no category/subcategory bias)
   const mostPurchasedProducts = useMemo(() => {
     return [...productList]
-      .sort((a, b) => {
-        if (a.featured && !b.featured) return -1;
-        if (!a.featured && b.featured) return 1;
-        if (b.salesCount !== a.salesCount) return b.salesCount - a.salesCount;
-        if (a.originalPrice && !b.originalPrice) return -1;
-        if (!a.originalPrice && b.originalPrice) return 1;
-        return (b.reviewsCount || 0) - (a.reviewsCount || 0);
-      })
+      .filter((p) => (p.salesCount || 0) > 0)
+      .sort((a, b) => (b.salesCount || 0) - (a.salesCount || 0))
       .slice(0, 8);
   }, [productList]);
 
-  // Most Rated products (sorted by reviews count and rating)
+  // Most Rated products: best ratings first in descending order (highest rated first, tie-break by reviews count)
   const mostRatedProducts = useMemo(() => {
     return [...productList]
+      .filter((p) => (p.rating || 0) > 0)
       .sort((a, b) => {
-        if (b.reviewsCount !== a.reviewsCount) return b.reviewsCount - a.reviewsCount;
         if (b.rating !== a.rating) return b.rating - a.rating;
-        return 0;
+        return (b.reviewsCount || 0) - (a.reviewsCount || 0);
       })
       .slice(0, 8);
   }, [productList]);
@@ -143,14 +143,13 @@ export function ProductsPage() {
               Out of Stock
             </Badge>
           )}
-          <div className="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
-            <Button
-              size="icon"
-              variant="secondary"
-              className={`opacity-100 transition-all size-7 shadow-sm ${
+          <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 flex flex-col gap-1.5">
+            <button
+              type="button"
+              className={`size-6 sm:size-7 rounded-full flex items-center justify-center backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95 border shadow-sm ${
                 isInWishlist(product.id)
-                  ? "bg-red-500 text-white hover:bg-red-600 border-0"
-                  : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
+                  ? "bg-red-500 text-white border-red-500"
+                  : "bg-black/30 hover:bg-black/60 text-white border-white/20 hover:border-white/40"
               }`}
               onClick={(e) => {
                 e.preventDefault();
@@ -167,24 +166,25 @@ export function ProductsPage() {
                 });
               }}
               title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+              aria-label={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
             >
               <Heart
-                className={`size-3.5 transition-all ${
+                className={`size-3 sm:size-3.5 transition-all ${
                   isInWishlist(product.id)
                     ? "fill-white text-white"
-                    : "text-muted-foreground hover:text-red-500"
+                    : "text-white"
                 }`}
               />
-            </Button>
-            <Button
-              size="icon"
-              variant="secondary"
-              className="opacity-100 transition-all size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
+            </button>
+            <button
+              type="button"
+              className="size-6 sm:size-7 rounded-full flex items-center justify-center bg-black/30 hover:bg-black/60 text-white border border-white/20 hover:border-white/40 backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95 shadow-sm"
               onClick={(e) => shareProduct(e, product)}
               title="Share product"
+              aria-label="Share product"
             >
-              <Share2 className="size-3.5 text-muted-foreground hover:text-white" />
-            </Button>
+              <Share2 className="size-3 sm:size-3.5 text-white" />
+            </button>
           </div>
           <ImageWithFallback
             src={product.image}
@@ -194,9 +194,11 @@ export function ProductsPage() {
         </Link>
 
         <div className="p-3">
-          <Badge variant="outline" className="mb-1 text-[9px] text-muted-foreground border-border">
-            {product.category}
-          </Badge>
+          {product.category && !product.category.match(/^[0-9a-fA-F]{24}$/) && (
+            <Badge variant="outline" className="mb-1 text-[9px] text-muted-foreground border-border">
+              {product.category}
+            </Badge>
+          )}
           <h3 className="font-semibold text-xs text-foreground mb-1.5 line-clamp-2 leading-tight">
             <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
               {product.name}
@@ -208,14 +210,16 @@ export function ProductsPage() {
                 <Star
                   key={i}
                   className={`size-2.5 ${
-                    i < Math.floor(product.rating)
+                    product.rating && i < Math.floor(product.rating)
                       ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
                       : "text-muted-foreground"
                   }`}
                 />
               ))}
             </div>
-            <span className="text-[10px] text-muted-foreground">({product.reviewsCount})</span>
+            <span className="text-[10px] text-muted-foreground">
+              {product.rating ? `${product.rating} (${product.reviewsCount || 0})` : `0 (${product.reviewsCount || 0})`}
+            </span>
           </div>
           <div className="flex items-center gap-1.5 mb-2">
             <span className="text-sm font-bold text-[var(--primary-color)]">AED {product.price}</span>
@@ -377,6 +381,40 @@ export function ProductsPage() {
           ) : (
             /* ALL AVAILABLE CATEGORIES & SUBCATEGORIES */
             <div>
+              {/* Product Grid Promotional Banner per Issue 33 */}
+              {gridBanners.length > 0 && (
+                <div className="mb-8 rounded-3xl overflow-hidden border border-border shadow-md bg-card">
+                  <div className="relative aspect-[21/9] sm:aspect-[4/1] w-full overflow-hidden">
+                    <ImageWithFallback
+                      src={gridBanners[0].image}
+                      alt={gridBanners[0].title || "Special Promotion"}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-transparent flex items-center p-6 sm:p-8">
+                      <div className="max-w-md text-white">
+                        {gridBanners[0].title && (
+                          <h3 className="text-xl sm:text-2xl font-black mb-1 drop-shadow-md">
+                            {gridBanners[0].title}
+                          </h3>
+                        )}
+                        {gridBanners[0].subtitle && (
+                          <p className="text-xs sm:text-sm text-white/90 mb-3 drop-shadow">
+                            {gridBanners[0].subtitle}
+                          </p>
+                        )}
+                        {gridBanners[0].link && (
+                          <Link href={gridBanners[0].link}>
+                            <Button size="sm" className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold rounded-xl text-xs">
+                              {gridBanners[0].linkText || "Shop Deals"}
+                            </Button>
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Categories Container */}
               <div className="space-y-12 sm:space-y-16">
                 {dbCategories.map((cat) => {

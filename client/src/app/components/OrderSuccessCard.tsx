@@ -1,7 +1,10 @@
 import { motion } from "motion/react";
 import { useEffect } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card } from "./ui/card";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 import {
   CheckCircle2,
   Package,
@@ -13,6 +16,8 @@ import {
   Banknote,
   Clock,
   Check,
+  ShoppingBag,
+  ArrowRight,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useSuccessSound } from "../hooks/useSuccessSound";
@@ -382,6 +387,35 @@ export function OrderSuccessCard({
                 </motion.div>
               ))}
             </div>
+          </motion.div>
+
+          {/* Action Buttons per Issue 24 */}
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.9 }}
+            className="pt-6 border-t border-border flex flex-col sm:flex-row items-center gap-3.5"
+          >
+            <Link href="/products" className="w-full sm:flex-1">
+              <Button
+                type="button"
+                className="w-full h-12 rounded-2xl bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold text-sm shadow-lg shadow-orange-500/20 gap-2 cursor-pointer"
+              >
+                <ShoppingBag className="size-4" />
+                Continue Shopping
+                <ArrowRight className="size-4 ml-1" />
+              </Button>
+            </Link>
+            <Link href="/orders" className="w-full sm:flex-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full h-12 rounded-2xl border-border bg-card/60 hover:bg-muted font-bold text-sm text-foreground gap-2 cursor-pointer"
+              >
+                <Package className="size-4 text-[var(--primary-color)]" />
+                View & Track Order
+              </Button>
+            </Link>
           </motion.div>
         </div>
       </Card>

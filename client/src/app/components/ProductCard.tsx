@@ -7,6 +7,7 @@ import { Star, Heart, ShoppingCart, Eye, Share2, Zap } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
+import { ShareModal } from "./ShareModal";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
@@ -56,6 +57,7 @@ export function ProductCard({
   const [isAddingToCart, setIsAddingToCart] = useState(false);
   const [isBuyingNow, setIsBuyingNow] = useState(false);
   const [isLiking, setIsLiking] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const productId = product?.id || (product as any)?._id || "";
   const isProductLiked = isLiked || (productId ? isInWishlist(productId) : false);
@@ -68,36 +70,14 @@ export function ProductCard({
     ? Math.round(((origPriceNum - priceNum) / origPriceNum) * 100)
     : 0;
 
-  const handleShare = async (e: React.MouseEvent) => {
+  const productUrl = typeof window !== "undefined"
+    ? `${window.location.origin}/products/${productId}`
+    : `/products/${productId}`;
+
+  const handleShare = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-
-    const productUrl = typeof window !== "undefined"
-      ? `${window.location.origin}/products/${productId}`
-      : `/products/${productId}`;
-
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({
-          title: product.name,
-          text: `Check out ${product.name} on Nashyol!`,
-          url: productUrl,
-        });
-        toast.success("Shared successfully!", { id: `share-${productId}` });
-        return;
-      } catch (err: any) {
-        if (err.name === "AbortError") return;
-      }
-    }
-
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(productUrl);
-        toast.success("Product link copied to clipboard!", { id: `share-${productId}` });
-      } catch (_) {
-        toast.error("Failed to copy link", { id: `share-err-${productId}` });
-      }
-    }
+    setShareOpen(true);
   };
 
   const handleBuyNow = async (e: React.MouseEvent) => {
@@ -222,13 +202,14 @@ export function ProductCard({
 
   // Render stars for rating
   const renderStars = () => {
+    const val = Number(product.rating) || 0;
     return (
       <div className="flex items-center gap-0.5">
         {[...Array(5)].map((_, i) => (
           <Star
             key={i}
             className={`size-3.5 ${
-              i < Math.floor(product.rating)
+              val > 0 && i < Math.floor(val)
                 ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
                 : "text-muted dark:text-muted-foreground"
             }`}
@@ -249,20 +230,6 @@ export function ProductCard({
           {/* Product Image Container */}
           <div className="relative mb-3 sm:mb-4 rounded-lg sm:rounded-xl overflow-hidden bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900">
             <div className="aspect-square relative">
-              {/* Badges */}
-              <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 flex flex-col gap-1 sm:gap-2">
-                {product.badge && (
-                  <Badge className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse text-[9px] sm:text-xs font-semibold px-2 sm:px-3 py-0.5 sm:py-1 shadow-lg border-0">
-                    {product.badge}
-                  </Badge>
-                )}
-                {!inStock && (
-                  <Badge className="bg-red-500 text-inverse text-[9px] sm:text-xs font-semibold px-2 sm:px-3 py-0.5 sm:py-1 shadow-lg">
-                    Out of Stock
-                  </Badge>
-                )}
-              </div>
-
               {/* Product Image */}
               <ImageWithFallback
                 src={product.image}
@@ -270,93 +237,70 @@ export function ProductCard({
                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
               />
 
-              {/* Action Overlay - Always visible for better accessibility */}
-              <div className="absolute inset-0 bg-black/5 dark:bg-black/10 opacity-100 transition-opacity duration-300 flex items-center justify-center gap-2 pointer-events-none group-hover:pointer-events-auto">
-                {/* Wishlist Button */}
+              {/* Top-Right: Translucent Sleek Action Buttons (Like & Share) */}
+              <div className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-20 flex flex-col items-center gap-1.5 pointer-events-auto">
+                {/* Wishlist Button - Sleek, Translucent & Compact */}
                 <button
+                  type="button"
                   onClick={handleToggleLike}
                   disabled={isLiking}
-                  className={`p-2 sm:p-3 rounded-full backdrop-blur-sm transition-all duration-300 transform hover:scale-110 active:scale-95 touch-manipulation border border-white/10 ${
+                  className={`size-6 sm:size-7 rounded-full flex items-center justify-center backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95 border ${
                     isProductLiked
-                      ? "bg-red-500 text-white shadow-lg"
-                      : "bg-background/90 dark:bg-card text-foreground hover:bg-red-500 hover:text-white"
+                      ? "bg-red-500 text-white border-red-500 shadow-sm"
+                      : "bg-black/30 hover:bg-black/60 text-white border-white/20 hover:border-white/40"
                   } ${isLiking ? "animate-pulse" : ""}`}
-                  style={{
-                    WebkitTapHighlightColor: 'rgba(239, 68, 68, 0.2)',
-                    touchAction: 'manipulation',
-                  }}
                   aria-label={isProductLiked ? "Remove from wishlist" : "Add to wishlist"}
+                  title={isProductLiked ? "Remove from wishlist" : "Add to wishlist"}
                 >
                   <Heart
-                    className={`size-4 sm:size-5 transition-all ${
-                      isProductLiked ? "fill-white text-white" : ""
+                    className={`size-3 sm:size-3.5 transition-all ${
+                      isProductLiked ? "fill-white text-white" : "text-white"
                     }`}
                   />
                 </button>
 
-                {/* Quick View Button */}
-                {showQuickView && (
-                  <button
-                    onClick={handleQuickView}
-                    className="p-2 sm:p-3 bg-background/90 dark:bg-card text-foreground rounded-full backdrop-blur-sm hover:bg-[var(--primary-color)] hover:text-inverse transition-all duration-300 transform hover:scale-110 active:scale-95 touch-manipulation border border-white/10"
-                    style={{
-                      WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
-                      touchAction: 'manipulation',
-                    }}
-                    aria-label="Quick view"
-                  >
-                    <Eye className="size-4 sm:size-5" />
-                  </button>
-                )}
-
-                {/* Quick Add to Cart Button */}
+                {/* Share Button - Sleek, Translucent & Compact */}
                 <button
-                  onClick={handleAddToCart}
-                  disabled={!inStock || isAddingToCart}
-                  className={`p-2 sm:p-3 rounded-full backdrop-blur-sm transition-all duration-300 transform hover:scale-110 active:scale-95 touch-manipulation border border-white/10 ${
-                    !inStock
-                      ? "bg-gray-400 cursor-not-allowed"
-                      : "bg-[var(--primary-color)] hover:bg-orange-600 text-inverse"
-                  } ${isAddingToCart ? "animate-pulse" : ""}`}
-                  style={{
-                    WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
-                    touchAction: 'manipulation',
-                  }}
-                  aria-label="Add to cart"
-                >
-                  <ShoppingCart className="size-4 sm:size-5" />
-                </button>
-
-                {/* Share Button */}
-                <button
+                  type="button"
                   onClick={handleShare}
-                  className="p-2 sm:p-3 bg-background/90 dark:bg-card text-foreground rounded-full backdrop-blur-sm hover:bg-blue-600 hover:text-white transition-all duration-300 transform hover:scale-110 active:scale-95 touch-manipulation border border-white/10"
-                  style={{
-                    WebkitTapHighlightColor: 'rgba(37, 99, 235, 0.2)',
-                    touchAction: 'manipulation',
-                  }}
+                  className="size-6 sm:size-7 rounded-full flex items-center justify-center bg-black/30 hover:bg-black/60 text-white border border-white/20 hover:border-white/40 backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95"
                   title="Share product"
                   aria-label="Share product"
                 >
-                  <Share2 className="size-4 sm:size-5" />
+                  <Share2 className="size-3 sm:size-3.5 text-white" />
                 </button>
+
+                {/* Quick View Button if enabled */}
+                {showQuickView && (
+                  <button
+                    type="button"
+                    onClick={handleQuickView}
+                    className="size-6 sm:size-7 rounded-full flex items-center justify-center bg-black/30 hover:bg-black/60 text-white border border-white/20 hover:border-white/40 backdrop-blur-md transition-all duration-200 transform hover:scale-110 active:scale-95"
+                    title="Quick view"
+                    aria-label="Quick view"
+                  >
+                    <Eye className="size-3 sm:size-3.5 text-white" />
+                  </button>
+                )}
               </div>
 
-              {/* Top-Right: Discount Badge & Share Button */}
-              <div className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-10 flex flex-col items-end gap-1.5 pointer-events-auto">
+              {/* Top-Left: Badges & Discount */}
+              <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1 pointer-events-none">
+                {product.badge && (
+                  <Badge className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-white text-[9px] sm:text-xs font-semibold px-2 py-0.5 shadow-sm border-0">
+                    {product.badge}
+                  </Badge>
+                )}
                 {hasDiscount && inStock && (
-                  <div className="bg-red-500 text-inverse text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-lg">
+                  <div className="bg-red-500 text-white text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded shadow-sm">
                     -{discountPercentage}%
                   </div>
                 )}
-                <button
-                  onClick={handleShare}
-                  className="p-1.5 sm:p-2 rounded-full bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white shadow-md transition-all duration-300 transform hover:scale-110 active:scale-95 border border-white/10"
-                  title="Share product"
-                  aria-label="Share product"
-                >
-                  <Share2 className="size-3.5 sm:size-4" />
-                </button>
+                {!inStock && (
+                  <Badge className="bg-red-600 text-white text-[9px] sm:text-xs font-semibold px-2 py-0.5 shadow-sm">
+                    Out of Stock
+                  </Badge>
+                )}
               </div>
             </div>
           </div>
@@ -377,7 +321,7 @@ export function ProductCard({
             <div className="flex items-center gap-1 sm:gap-2">
               {renderStars()}
               <span className="text-[10px] sm:text-xs text-muted-foreground font-medium">
-                {product.rating} ({product.reviews})
+                {product.rating || 0} ({product.reviews || 0})
               </span>
             </div>
 
@@ -519,6 +463,16 @@ export function ProductCard({
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Social Share Sheet Modal per Issue 34 */}
+      <ShareModal
+        isOpen={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={product.name}
+        url={productUrl}
+        image={product.image}
+        description={`Check out ${product.name} on Global Premium - Nashyol!`}
+      />
     </>
   );
 }

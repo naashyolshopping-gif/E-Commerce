@@ -104,6 +104,8 @@ const STYLES = `
     font-size: 28px;
     flex-shrink: 0;
     border: 1px solid #e5e7eb;
+    overflow: hidden;
+    position: relative;
   }
 
   .od-item-info { flex: 1; min-width: 0; }
@@ -267,7 +269,7 @@ const STYLES = `
 
 /* ── SelectField ── */
 function SelectField({ label, value, onChange, options }) {
-  const normalizedValue = options.find(o => o.toLowerCase() === String(value || "").toLowerCase()) || value;
+  const normalizedValue = options.find(o => o.toLowerCase() === String(value || "").toLowerCase()) || options[0];
   return (
     <div>
       <label className="od-lbl">{label}</label>
@@ -299,27 +301,35 @@ function SelectField({ label, value, onChange, options }) {
 
 /* ── DeliveryBadge ── */
 function DeliveryBadge({ status }) {
+  const norm = String(status || "Pending").toLowerCase();
   const cls = {
-    Shipped: "od-del-badge od-badge-shipped",
-    Delivered: "od-del-badge od-badge-delivered",
-    Processing: "od-del-badge od-badge-processing",
-    Pending: "od-del-badge od-badge-pending",
-    Cancelled: "od-del-badge od-badge-cancelled",
+    shipped: "od-del-badge od-badge-shipped",
+    delivered: "od-del-badge od-badge-delivered",
+    processing: "od-del-badge od-badge-processing",
+    pending: "od-del-badge od-badge-pending",
+    cancelled: "od-del-badge od-badge-cancelled",
+    returned: "od-del-badge od-badge-cancelled",
+    replaced: "od-del-badge od-badge-processing",
+    refunded: "od-del-badge od-badge-cancelled",
   };
-  return <span className={cls[status] || "od-del-badge"}>{status}</span>;
+  return <span className={cls[norm] || "od-del-badge"}>{status || "Pending"}</span>;
 }
 
 /* ── UpdateDeliveryModal ── */
 function UpdateDeliveryModal({ order, onClose, onSave }) {
-  const initialStatus = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled"].find(
-    s => s.toLowerCase() === String(order.tracking?.status || order.delivery || "").toLowerCase()
+  const initialStatus = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned", "Replaced", "Refunded"].find(
+    s => s.toLowerCase() === String(order.tracking?.status || order.delivery || order.orderStatus || "").toLowerCase()
   ) || "Pending";
+
+  const initialCarrier = ["FedEx", "UPS", "DHL", "USPS", "Aramex", "Other"].find(
+    c => c.toLowerCase() === String(order.tracking?.carrier || order.carrier || "").toLowerCase()
+  ) || "FedEx";
 
   const [form, setForm] = useState({
     status: initialStatus,
-    carrier: order.tracking?.carrier || order.carrier || "FedEx",
+    carrier: initialCarrier,
     trackingNo: order.tracking?.trackingNo || order.trackingNumber || "",
-    estimatedDelivery: order.tracking?.estimatedDelivery || order.estimatedDelivery || "",
+    estimatedDelivery: order.tracking?.estimatedDelivery || (order.estimatedDelivery ? new Date(order.estimatedDelivery).toISOString().slice(0, 10) : ""),
   });
   const [saving, setSaving] = useState(false);
   const s = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -354,7 +364,7 @@ function UpdateDeliveryModal({ order, onClose, onSave }) {
             label="Delivery Status *"
             value={form.status}
             onChange={v => s("status", v)}
-            options={["Pending", "Processing", "Shipped", "Delivered", "Cancelled"]}
+            options={["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned", "Replaced", "Refunded"]}
           />
           <SelectField
             label="Carrier"
@@ -375,7 +385,7 @@ function UpdateDeliveryModal({ order, onClose, onSave }) {
             <label className="od-lbl">Estimated Delivery Date (Calendar)</label>
             <input
               type="date"
-              value={form.estimatedDelivery ? form.estimatedDelivery.slice(0, 10) : ""}
+              value={form.estimatedDelivery ? String(form.estimatedDelivery).slice(0, 10) : ""}
               onChange={e => s("estimatedDelivery", e.target.value)}
               className="od-inp"
             />
@@ -420,14 +430,14 @@ function ThermalReceiptCard({
           <title>${order.id} - Thermal Bill</title>
           <style>
             @page {
-              size: 80mm auto;
-              margin: 4mm;
+              size: A5;
+              margin: 6mm;
             }
             body {
               font-family: 'Courier New', Courier, monospace;
-              width: 74mm;
+              width: 136mm;
               margin: 0 auto;
-              padding: 6px 2px;
+              padding: 6px 4px;
               color: #000;
               font-size: 11px;
               line-height: 1.35;
@@ -439,7 +449,7 @@ function ThermalReceiptCard({
             .dashed { border-top: 1px dashed #000; margin: 6px 0; }
             .double { border-top: 2px solid #000; margin: 6px 0; }
             .row { display: flex; justify-content: space-between; margin: 2px 0; }
-            .item-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .item-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             @media print {
               body { width: 100%; margin: 0; }
             }
@@ -463,7 +473,7 @@ function ThermalReceiptCard({
       <div className="od-card-hdr">
         <div className="od-card-hdr-left">
           <FileText size={17} color="#6b7280" />
-          <span className="od-card-hdr-title">Thermal Printer Bill / Receipt (80mm POS)</span>
+          <span className="od-card-hdr-title">Thermal Printer Bill / Receipt (A5 Format)</span>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button
@@ -632,10 +642,10 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
           paymentId: res.paymentId || "",
           tax: res.taxAmount || 0,
           products: (res.items || []).map((item) => ({
-            name: item.title || "N/A",
+            name: item.title || item.productId?.title || "N/A",
             qty: item.quantity || 1,
             price: item.price || 0,
-            img: "📦",
+            img: item.image || item.productId?.images?.[0] || item.productId?.image || "📦",
             attributes: item.attributes || [],
           })),
           tracking: {
@@ -754,7 +764,23 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
               ) : (
                 order.products.map((p, i) => (
                   <div key={i} className="od-item">
-                    <div className="od-item-thumb">{p.img}</div>
+                    <div className="od-item-thumb">
+                      {p.img && typeof p.img === "string" && (p.img.startsWith("http") || p.img.startsWith("/") || p.img.startsWith("data:")) ? (
+                        <img
+                          src={p.img}
+                          alt={p.name || "Product"}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                            if (e.currentTarget.parentElement) {
+                              e.currentTarget.parentElement.innerText = "📦";
+                            }
+                          }}
+                        />
+                      ) : (
+                        <span>{p.img || "📦"}</span>
+                      )}
+                    </div>
                     <div className="od-item-info">
                       <div className="od-item-name">{p.name}</div>
                       <div className="od-item-qty">Quantity: {p.qty}</div>
@@ -821,19 +847,25 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
               <div className="od-card-body">
                 <div className="od-del-row">
                   <span className="od-del-label">Status</span>
-                  <DeliveryBadge status={order.tracking?.status || "Pending"} />
+                  <DeliveryBadge status={order.tracking?.status || order.delivery || order.orderStatus || "Pending"} />
                 </div>
                 <div className="od-del-row">
                   <span className="od-del-label">Carrier</span>
-                  <span className="od-del-value">{order.tracking?.carrier || "—"}</span>
+                  <span className="od-del-value">{order.tracking?.carrier || order.carrier || "—"}</span>
                 </div>
                 <div className="od-del-row">
                   <span className="od-del-label">Tracking Number</span>
-                  <span className="od-del-tracking">{order.tracking?.trackingNo || "—"}</span>
+                  <span className="od-del-tracking">{order.tracking?.trackingNo || order.trackingNumber || "—"}</span>
                 </div>
                 <div className="od-del-row">
                   <span className="od-del-label">Estimated Delivery</span>
-                  <span className="od-del-value">{order.tracking?.estimatedDelivery || "—"}</span>
+                  <span className="od-del-value">
+                    {order.tracking?.estimatedDelivery
+                      ? new Date(order.tracking.estimatedDelivery).toLocaleDateString()
+                      : order.estimatedDelivery
+                      ? new Date(order.estimatedDelivery).toLocaleDateString()
+                      : "—"}
+                  </span>
                 </div>
               </div>
             </div>

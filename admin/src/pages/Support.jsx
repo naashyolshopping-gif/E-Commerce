@@ -121,7 +121,12 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
   const [sending, setSending] = useState(false);
   const [attachedImage, setAttachedImage] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [conversation, setConversation] = useState(ticket.conversation || []);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    setConversation(ticket.conversation || []);
+  }, [ticket]);
 
   const hasContent = reply.trim().length > 0 || attachedImage;
 
@@ -147,21 +152,29 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
         setAttachedImage(url);
         toast.success("Image attached successfully!");
       } else {
-        const reader = new FileReader();
-        reader.onload = () => {
-          setAttachedImage(reader.result);
-          toast.success("Image attached!");
-        };
-        reader.readAsDataURL(file);
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        setAttachedImage(base64);
+        toast.success("Image attached!");
       }
     } catch (err) {
-      console.warn("Upload endpoint fallback to base64:", err);
-      const reader = new FileReader();
-      reader.onload = () => {
-        setAttachedImage(reader.result);
+      console.warn("Upload fallback to base64:", err);
+      try {
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        setAttachedImage(base64);
         toast.success("Image attached!");
-      };
-      reader.readAsDataURL(file);
+      } catch (readErr) {
+        toast.error("Failed to read image file");
+      }
     } finally {
       setUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -215,11 +228,11 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
           <div className="border-t border-gray-100 mb-4" />
           <h4 className="text-sm sm:text-base font-bold text-gray-900 mb-3">Conversation History</h4>
           <div className="space-y-3 mb-5">
-            {(ticket.conversation || []).map((msg, i) => (
+            {(conversation || []).map((msg, i) => (
               <div key={i} className="border border-gray-100 rounded-xl p-3 sm:p-4">
                 <div className="flex items-start gap-2 sm:gap-3">
-                  <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full ${msg.color} flex items-center justify-center text-white text-xs font-bold flex-shrink-0`}>
-                    {msg.initials}
+                  <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full ${msg.color || "bg-orange-500"} flex items-center justify-center text-white text-xs font-bold flex-shrink-0`}>
+                    {msg.initials || "AD"}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1.5">
@@ -282,6 +295,7 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
 
           <div className="flex items-center justify-between gap-2 sm:gap-3">
             <input
+              id="admin-support-file-input"
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
@@ -291,8 +305,7 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingImage}
-              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm text-gray-600 font-medium hover:bg-gray-50 transition-colors flex-shrink-0 cursor-pointer"
+              className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm text-gray-600 font-medium hover:bg-gray-50 transition-colors flex-shrink-0 cursor-pointer ${uploadingImage ? "opacity-60 cursor-not-allowed pointer-events-none" : ""}`}
             >
               <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
@@ -302,9 +315,23 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
             <button
               onClick={async () => {
                 if (!hasContent || sending) return;
+                const sentText = reply.trim();
+                const sentImg = attachedImage;
                 setSending(true);
                 try {
-                  await supportAPI.reply(ticket._id, reply, "in-progress", attachedImage);
+                  await supportAPI.reply(ticket._id, sentText, "in-progress", sentImg);
+                  setConversation(prev => [
+                    ...prev,
+                    {
+                      sender: "Support Agent",
+                      role: "Admin",
+                      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                      message: sentText,
+                      image: sentImg || null,
+                      initials: "AD",
+                      color: "bg-orange-500",
+                    }
+                  ]);
                   setReply("");
                   setAttachedImage("");
                   toast.success("Reply sent successfully!");

@@ -46,6 +46,7 @@
 .flash-deals-carousel .slick-slide {
   display: block;
   float: left;
+  flex-shrink: 0 !important;
   height: auto;
   min-height: 1px;
 }

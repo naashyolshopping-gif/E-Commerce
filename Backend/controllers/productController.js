@@ -6,8 +6,41 @@ import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Inventory from "../models/Inventory.js";
 import { calculateStatus, syncFaqsToCms } from "./inventoryController.js";
+import {
+  notifyProductCreated,
+  notifyProductUpdated,
+  notifyProductDeleted,
+  notifyInventoryUpdated,
+} from "../services/realtimeService.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
+
+export const calculateModeRating = (reviews = []) => {
+  if (!Array.isArray(reviews) || reviews.length === 0) {
+    return { rating: 0, count: 0 };
+  }
+  const freq = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let count = 0;
+  reviews.forEach((r) => {
+    const star = Math.round(Number(r?.rating));
+    if (star >= 1 && star <= 5) {
+      freq[star] = (freq[star] || 0) + 1;
+      count++;
+    }
+  });
+  if (count === 0) return { rating: 0, count: 0 };
+
+  let maxFreq = 0;
+  let modeStar = 0;
+  // Ties prefer higher star rating
+  for (let s = 5; s >= 1; s--) {
+    if (freq[s] > maxFreq) {
+      maxFreq = freq[s];
+      modeStar = s;
+    }
+  }
+  return { rating: modeStar, count };
+};
 
 export const normalizeCombinationKey = (attributes) => {
   if (!Array.isArray(attributes) || attributes.length === 0) return "";
@@ -193,6 +226,26 @@ export const getProducts = asyncHandler(async (req, res) => {
       }
     }
   }
+
+  // Deactivated parent category safety: exclude products whose category is inactive on client requests
+  if (req.query.includeInactive !== "true") {
+    const inactiveCats = await Category.find({ isActive: false }).select("_id").lean();
+    if (inactiveCats.length > 0) {
+      const inactiveCatIds = inactiveCats.map((c) => c._id);
+      if (filter.category) {
+        if (typeof filter.category === "object" && filter.category.$in) {
+          filter.category.$in = filter.category.$in.filter((id) => !inactiveCatIds.some((ic) => ic.equals(id)));
+          if (filter.category.$in.length === 0) {
+            return res.json({ products: [], page: 1, pages: 0, total: 0 });
+          }
+        } else if (inactiveCatIds.some((ic) => ic.toString() === String(filter.category))) {
+          return res.json({ products: [], page: 1, pages: 0, total: 0 });
+        }
+      } else {
+        filter.category = { $nin: inactiveCatIds };
+      }
+    }
+  }
   if (brand) filter.brand = brand;
 
   const subcategory = req.query.subcategory || req.query.subCategory;
@@ -246,8 +299,59 @@ export const getProducts = asyncHandler(async (req, res) => {
 
   const total = await Product.countDocuments(filter);
 
+  // Compute dynamic mode ratings based on real reviews
+  const pIds = products.map((p) => p._id);
+  const Review = (await import("../models/Review.js")).default;
+  const dbReviews = await Review.find({
+    product: { $in: pIds },
+    isApproved: { $ne: false },
+    status: { $ne: "disabled" },
+  }).select("product rating").lean();
+
+  const reviewMap = new Map();
+  dbReviews.forEach((r) => {
+    const k = String(r.product);
+    if (!reviewMap.has(k)) reviewMap.set(k, []);
+    reviewMap.get(k).push(r);
+  });
+
+  // Compute real completed purchases (100% completed: delivered/paid, not cancelled)
+  const Order = (await import("../models/Order.js")).default;
+  const completedOrders = await Order.find({
+    $or: [
+      { orderStatus: "delivered" },
+      { paymentStatus: "paid" },
+    ],
+    status: { $ne: "cancelled" },
+    orderStatus: { $ne: "cancelled" },
+  }).select("items.productId items.quantity").lean();
+
+  const purchaseCountMap = new Map();
+  completedOrders.forEach((o) => {
+    if (Array.isArray(o.items)) {
+      o.items.forEach((item) => {
+        const pid = String(item.productId || "");
+        if (pid) {
+          purchaseCountMap.set(pid, (purchaseCountMap.get(pid) || 0) + (Number(item.quantity) || 1));
+        }
+      });
+    }
+  });
+
+  const enrichedProducts = products.map((doc) => {
+    const p = doc.toObject ? doc.toObject() : { ...doc };
+    const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
+    const { rating, count } = calculateModeRating(revs);
+    p.rating = rating;
+    p.numReviews = count;
+    p.reviewsCount = count;
+    p.salesCount = purchaseCountMap.get(String(p._id)) || 0;
+    p.purchasesCount = p.salesCount;
+    return p;
+  });
+
   res.json({
-    products,
+    products: enrichedProducts,
     total,
     page: Number(page),
     limit: Number(limit),
@@ -268,11 +372,149 @@ export const getProductById = asyncHandler(async (req, res) => {
     .populate("category", "name parentCategory")
     .populate("variants.currentVendor", "storeName");
 
-  if (!product || !product.isActive) {
+  if (!product) {
     return res.status(404).json({ message: "Product not found" });
   }
 
-  res.json(product);
+  const Review = (await import("../models/Review.js")).default;
+  const dbReviews = await Review.find({
+    product: product._id,
+    isApproved: { $ne: false },
+    status: { $ne: "disabled" },
+  }).select("product rating").lean();
+
+  const revs = [...dbReviews, ...(product.reviews || [])];
+  const { rating, count } = calculateModeRating(revs);
+  const avgRating = revs.length > 0
+    ? (revs.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / revs.length).toFixed(1)
+    : 0;
+
+  const pObj = product.toObject ? product.toObject() : { ...product };
+  pObj.rating = rating;
+  pObj.averageRating = Number(avgRating);
+  pObj.numReviews = count;
+  pObj.reviewsCount = count;
+
+  const Order = (await import("../models/Order.js")).default;
+  const prodIdStr = product._id.toString();
+  let prodObjId;
+  try {
+    prodObjId = new mongoose.Types.ObjectId(prodIdStr);
+  } catch (_) {
+    prodObjId = product._id;
+  }
+
+  const productOrders = await Order.find({
+    $and: [
+      {
+        $or: [
+          { "items.productId": prodObjId },
+          { "items.productId": prodIdStr },
+        ],
+      },
+      { orderStatus: { $nin: ["cancelled"] } },
+      { status: { $nin: ["cancelled"] } },
+    ],
+  })
+    .select("orderNumber totalAmount items orderStatus paymentStatus createdAt user address")
+    .populate("user", "name email")
+    .sort({ createdAt: -1 })
+    .lean();
+
+  // Generate rolling 6 months for sales report
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const now = new Date();
+  const salesByMonth = [];
+
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const mName = monthNames[d.getMonth()];
+    const yr = d.getFullYear();
+    salesByMonth.push({
+      key: `${yr}-${d.getMonth()}`,
+      month: `${mName}${yr !== now.getFullYear() ? ` '${String(yr).slice(-2)}` : ""}`,
+      sales: 0,
+      revenue: 0,
+      orders: 0,
+    });
+  }
+
+  let totalUnitsSold = 0;
+  let totalRevenue = 0;
+  let completedPurchases = 0;
+  const recentOrders = [];
+
+  for (const order of productOrders) {
+    const isCompleted = order.orderStatus === "delivered" || order.paymentStatus === "paid";
+    if (isCompleted) {
+      completedPurchases++;
+    }
+
+    const orderDate = new Date(order.createdAt);
+    const monthKey = `${orderDate.getFullYear()}-${orderDate.getMonth()}`;
+    const monthBucket = salesByMonth.find((b) => b.key === monthKey);
+
+    let orderProductUnits = 0;
+    let orderProductRevenue = 0;
+
+    for (const item of (order.items || [])) {
+      const itId = item.productId ? item.productId.toString() : "";
+      if (itId === prodIdStr) {
+        const qty = Number(item.quantity) || 1;
+        const price = Number(item.price) || 0;
+        const lineTotal = qty * price;
+
+        totalUnitsSold += qty;
+        totalRevenue += lineTotal;
+        orderProductUnits += qty;
+        orderProductRevenue += lineTotal;
+      }
+    }
+
+    if (orderProductUnits > 0) {
+      if (monthBucket) {
+        monthBucket.sales += orderProductUnits;
+        monthBucket.revenue = Math.round((monthBucket.revenue + orderProductRevenue) * 100) / 100;
+        monthBucket.orders += 1;
+      }
+
+      if (recentOrders.length < 10) {
+        recentOrders.push({
+          orderId: order._id,
+          orderNumber: order.orderNumber || `#ORD-${order._id.toString().slice(-6).toUpperCase()}`,
+          customerName: order.user?.name || order.address?.fullName || "Customer",
+          customerEmail: order.user?.email || "",
+          date: order.createdAt,
+          quantity: orderProductUnits,
+          revenue: Math.round(orderProductRevenue * 100) / 100,
+          status: order.orderStatus || "pending",
+          paymentStatus: order.paymentStatus || "pending",
+        });
+      }
+    }
+  }
+
+  pObj.salesCount = completedPurchases;
+  pObj.purchasesCount = completedPurchases;
+
+  pObj.analytics = {
+    totalRevenue: Math.round(totalRevenue * 100) / 100,
+    totalUnitsSold,
+    totalOrdersCount: productOrders.length,
+    completedPurchases,
+    averageRating: Number(avgRating),
+    modeRating: rating,
+    totalReviews: count,
+    salesReport: salesByMonth.map(({ month, sales, revenue, orders }) => ({
+      month,
+      sales,
+      revenue,
+      orders,
+    })),
+    recentOrders,
+  };
+
+  res.json(pObj);
 });
 
 
@@ -504,6 +746,9 @@ export const createProduct = asyncHandler(async (req, res) => {
     }
   }
 
+  // Real-time synchronization event for product creation
+  notifyProductCreated(createdProduct);
+
   res.status(201).json(createdProduct);
 });
 
@@ -727,6 +972,9 @@ export const updateProduct = asyncHandler(async (req, res) => {
     console.error("Error syncing product update to inventory:", syncErr);
   }
 
+  // Real-time synchronization event for product update
+  notifyProductUpdated(updatedProduct);
+
   res.json(updatedProduct);
 
 });
@@ -767,6 +1015,9 @@ export const deleteProduct = asyncHandler(async (req, res) => {
   );
 
   await Product.findByIdAndDelete(req.params.id);
+
+  // Real-time synchronization event for product deletion
+  notifyProductDeleted(req.params.id);
 
   res.json({ message: "Product deleted successfully" });
 
@@ -838,6 +1089,19 @@ export const updateProductVariant = asyncHandler(async (req, res) => {
   if (isActive !== undefined) variant.isActive = Boolean(isActive);
 
   await product.save();
+
+  notifyProductUpdated(product);
+  if (currentStock !== undefined) {
+    notifyInventoryUpdated({
+      productId: product._id,
+      variantId: variant._id,
+      sku: variant.sku,
+      currentStock: Number(currentStock),
+      reorderPoint: variant.reorderPoint || 10,
+      title: product.title,
+    });
+  }
+
   res.json({
     success: true,
     message: "Variant updated successfully",
@@ -862,6 +1126,8 @@ export const toggleVariantStatus = asyncHandler(async (req, res) => {
 
   variant.isActive = !variant.isActive;
   await product.save();
+
+  notifyProductUpdated(product);
 
   res.json({
     success: true,

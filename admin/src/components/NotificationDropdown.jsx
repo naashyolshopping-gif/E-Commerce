@@ -25,9 +25,9 @@ import {
 } from "./ui/dropdown-menu";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
-import { ScrollArea } from "./ui/scroll-area";
 import { notificationsAPI } from "../services/api";
 import { getSocket, playNotificationSound } from "../services/socket";
+import { SOCKET_EVENTS } from "../constants/socketEvents";
 
 function formatTimeAgo(dateString) {
   if (!dateString) return "Recently";
@@ -100,55 +100,162 @@ export function NotificationDropdown() {
     // Socket.io real-time notifications with audio chime
     const socket = getSocket();
 
-    const handleNewOrder = (data) => {
+    const unwrap = (data) => (data && typeof data === "object" && "data" in data && "eventType" in data ? data.data : data);
+
+    // Single-toast deduplication store (suppresses duplicate toasts across events/channels)
+    const recentToastKeys = new Map();
+    const triggerSingleToast = (key, showToastFn) => {
+      const now = Date.now();
+      const last = recentToastKeys.get(key) || 0;
+      if (now - last < 5000) {
+        return; // Deduplicate: only show once within 5s
+      }
+      recentToastKeys.set(key, now);
       playNotificationSound();
-      toast.success(`New Order #${data.orderNumber || ""} Placed!`, {
-        description: `Amount: AED ${data.totalAmount || "0"} | Customer: ${data.customerName || "Customer"}`,
-        duration: 8000,
+      showToastFn();
+    };
+
+    const handleNewOrder = (raw) => {
+      const data = unwrap(raw);
+      const orderNum = data.orderNumber || data.orderId || data._id || "";
+      const orderKey = `order_new_${orderNum}`;
+      triggerSingleToast(orderKey, () => {
+        toast.success(`New Order #${orderNum} Placed!`, {
+          id: orderKey,
+          description: `Amount: AED ${data.totalAmount ? Number(data.totalAmount).toFixed(2) : "0.00"} | Customer: ${data.customerName || "Customer"}`,
+          duration: 7000,
+        });
       });
       fetchLiveNotifications();
       window.dispatchEvent(new CustomEvent("admin_order_updated", { detail: data }));
     };
 
-    const handleReturnDispute = (data) => {
-      playNotificationSound();
-      toast.error(`Return Dispute Submitted`, {
-        description: data.reason || "Customer submitted a dispute for review",
-        duration: 8000,
+    const handleReturnDispute = (raw) => {
+      const data = unwrap(raw);
+      const returnKey = `return_req_${data._id || data.id || data.orderNumber || "return"}`;
+      triggerSingleToast(returnKey, () => {
+        toast.error(`Return Dispute / Request Submitted`, {
+          id: returnKey,
+          description: data.reason || data.adminNotes || "Customer submitted a return for review",
+          duration: 7000,
+        });
       });
       fetchLiveNotifications();
       window.dispatchEvent(new CustomEvent("admin_return_updated", { detail: data }));
     };
 
-    const handleGenericNotification = (data) => {
-      playNotificationSound();
-      if (data?.title) {
-        toast.info(data.title, {
-          description: data.message || "",
+    const handleCustomerRegistered = (raw) => {
+      const data = unwrap(raw);
+      const custKey = `cust_reg_${data._id || data.email || "new"}`;
+      triggerSingleToast(custKey, () => {
+        toast.info(`New Customer Registered`, {
+          id: custKey,
+          description: `${data.name || "Customer"} (${data.email || ""})`,
           duration: 6000,
         });
-      }
+      });
       fetchLiveNotifications();
     };
 
-    const handleOrderUpdated = (data) => {
-      window.dispatchEvent(new CustomEvent("admin_order_updated", { detail: data }));
+    const handleLowStock = (raw) => {
+      const data = unwrap(raw);
+      const stockKey = `stock_low_${data.productId || data.sku || data.title}`;
+      triggerSingleToast(stockKey, () => {
+        toast.warning(`Low Stock Warning: "${data.title || 'Product'}"`, {
+          id: stockKey,
+          description: `Current stock: ${data.currentStock} units remaining (reorder point: ${data.reorderPoint || 10})`,
+          duration: 7000,
+        });
+      });
+      fetchLiveNotifications();
     };
 
-    socket.on("new_order", handleNewOrder);
-    socket.on("return_disputed", handleReturnDispute);
-    socket.on("order_updated", handleOrderUpdated);
-    socket.on("new_notification", handleGenericNotification);
-    socket.on("admin_notification", handleGenericNotification);
+    const handleOutOfStock = (raw) => {
+      const data = unwrap(raw);
+      const stockKey = `stock_out_${data.productId || data.sku || data.title}`;
+      triggerSingleToast(stockKey, () => {
+        toast.error(`Out of Stock: "${data.title || 'Product'}"`, {
+          id: stockKey,
+          description: `Stock has reached 0 units.`,
+          duration: 8000,
+        });
+      });
+      fetchLiveNotifications();
+    };
+
+    const handleReviewCreated = (raw) => {
+      const data = unwrap(raw);
+      const revKey = `rev_new_${data._id || data.productId}`;
+      triggerSingleToast(revKey, () => {
+        toast.info(`New Review Submitted`, {
+          id: revKey,
+          description: `${data.rating}★ review on product`,
+          duration: 6000,
+        });
+      });
+      fetchLiveNotifications();
+    };
+
+    const handleGenericNotification = (raw) => {
+      const data = unwrap(raw);
+      if (!data?.title) return;
+
+      // Filter out redundant generic order notification when order created toast already displayed
+      const titleLower = String(data.title || "").toLowerCase();
+      if (titleLower.includes("new order") || data.type === "order") {
+        fetchLiveNotifications();
+        return;
+      }
+
+      const notifKey = `notif_gen_${data.id || data.title}_${data.message || ""}`;
+      triggerSingleToast(notifKey, () => {
+        toast.info(data.title, {
+          id: notifKey,
+          description: data.message || "",
+          duration: 6000,
+        });
+      });
+      fetchLiveNotifications();
+    };
+
+    const handleOrderUpdated = (raw) => {
+      const data = unwrap(raw);
+      window.dispatchEvent(new CustomEvent("admin_order_updated", { detail: data }));
+      fetchLiveNotifications();
+    };
+
+    socket.on(SOCKET_EVENTS.ORDER_CREATED, handleNewOrder);
+    socket.on(SOCKET_EVENTS.LEGACY_NEW_ORDER, handleNewOrder);
+    socket.on(SOCKET_EVENTS.ORDER_RETURN_REQUESTED, handleReturnDispute);
+    socket.on(SOCKET_EVENTS.LEGACY_RETURN_DISPUTED, handleReturnDispute);
+    socket.on(SOCKET_EVENTS.ORDER_STATUS_CHANGED, handleOrderUpdated);
+    socket.on(SOCKET_EVENTS.ORDER_CANCELLED, handleOrderUpdated);
+    socket.on(SOCKET_EVENTS.LEGACY_ORDER_UPDATED, handleOrderUpdated);
+    socket.on(SOCKET_EVENTS.CUSTOMER_REGISTERED, handleCustomerRegistered);
+    socket.on(SOCKET_EVENTS.INVENTORY_LOW_STOCK, handleLowStock);
+    socket.on(SOCKET_EVENTS.INVENTORY_OUT_OF_STOCK, handleOutOfStock);
+    socket.on(SOCKET_EVENTS.REVIEW_CREATED, handleReviewCreated);
+    socket.on(SOCKET_EVENTS.NOTIFICATION_NEW, handleGenericNotification);
+    socket.on(SOCKET_EVENTS.LEGACY_NEW_NOTIFICATION, handleGenericNotification);
+    socket.on(SOCKET_EVENTS.LEGACY_ADMIN_NOTIFICATION, handleGenericNotification);
     socket.on("notification", handleGenericNotification);
 
     return () => {
       clearInterval(interval);
-      socket.off("new_order", handleNewOrder);
-      socket.off("return_disputed", handleReturnDispute);
-      socket.off("order_updated", handleOrderUpdated);
-      socket.off("new_notification", handleGenericNotification);
-      socket.off("admin_notification", handleGenericNotification);
+      socket.off(SOCKET_EVENTS.ORDER_CREATED, handleNewOrder);
+      socket.off(SOCKET_EVENTS.LEGACY_NEW_ORDER, handleNewOrder);
+      socket.off(SOCKET_EVENTS.ORDER_RETURN_REQUESTED, handleReturnDispute);
+      socket.off(SOCKET_EVENTS.LEGACY_RETURN_DISPUTED, handleReturnDispute);
+      socket.off(SOCKET_EVENTS.ORDER_STATUS_CHANGED, handleOrderUpdated);
+      socket.off(SOCKET_EVENTS.ORDER_CANCELLED, handleOrderUpdated);
+      socket.off(SOCKET_EVENTS.LEGACY_ORDER_UPDATED, handleOrderUpdated);
+      socket.off(SOCKET_EVENTS.CUSTOMER_REGISTERED, handleCustomerRegistered);
+      socket.off(SOCKET_EVENTS.INVENTORY_LOW_STOCK, handleLowStock);
+      socket.off(SOCKET_EVENTS.INVENTORY_OUT_OF_STOCK, handleOutOfStock);
+      socket.off(SOCKET_EVENTS.REVIEW_CREATED, handleReviewCreated);
+      socket.off(SOCKET_EVENTS.NOTIFICATION_NEW, handleGenericNotification);
+      socket.off(SOCKET_EVENTS.LEGACY_NEW_NOTIFICATION, handleGenericNotification);
+      socket.off(SOCKET_EVENTS.LEGACY_ADMIN_NOTIFICATION, handleGenericNotification);
       socket.off("notification", handleGenericNotification);
     };
   }, [readIds, deletedIds]);
@@ -291,11 +398,12 @@ export function NotificationDropdown() {
 
       <DropdownMenuContent
         align="end"
-        className="w-[420px] max-w-[95vw] p-0 mt-2 shadow-2xl rounded-2xl border border-gray-200 bg-white overflow-hidden"
+        className="w-[420px] max-w-[95vw] p-0 mt-2 shadow-2xl rounded-2xl border border-gray-200 bg-white overflow-hidden flex flex-col max-h-[85vh]"
         sideOffset={5}
+        onWheel={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-4 border-b border-gray-100 bg-white sticky top-0 z-10">
+        <div className="p-4 border-b border-gray-100 bg-white shrink-0">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               <h3 className="text-base font-bold text-gray-900">
@@ -347,8 +455,11 @@ export function NotificationDropdown() {
           )}
         </div>
 
-        {/* Notifications List */}
-        <ScrollArea className="max-h-[460px]">
+        {/* Notifications List - Smooth Custom Scrollable */}
+        <div
+          className="flex-1 overflow-y-auto max-h-[380px] sm:max-h-[440px] notification-scrollbar overscroll-contain"
+          onWheel={(e) => e.stopPropagation()}
+        >
           {visibleNotifications.length === 0 ? (
             <div className="py-12 px-6 text-center">
               <div className="inline-flex items-center justify-center w-14 h-14 bg-gray-50 border border-gray-100 rounded-full mb-3 text-gray-400">
@@ -439,11 +550,11 @@ export function NotificationDropdown() {
               })}
             </div>
           )}
-        </ScrollArea>
+        </div>
 
         {/* Footer */}
         {visibleNotifications.length > 0 && (
-          <div className="p-2.5 border-t border-gray-100 bg-gray-50/70 text-center">
+          <div className="p-2.5 border-t border-gray-100 bg-gray-50/70 text-center shrink-0">
             <span className="text-[11px] text-gray-400 font-medium">
               Click any notification to navigate directly to its section
             </span>

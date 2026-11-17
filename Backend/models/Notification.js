@@ -5,7 +5,12 @@ const notificationSchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      required: false,
+      index: true,
+    },
+    isAdminNotification: {
+      type: Boolean,
+      default: false,
       index: true,
     },
     title: {
@@ -18,7 +23,7 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["order", "payment", "referral", "system", "promo"],
+      enum: ["order", "payment", "referral", "system", "promo", "inventory", "return", "refund", "review", "customer"],
       default: "system",
     },
     isRead: {

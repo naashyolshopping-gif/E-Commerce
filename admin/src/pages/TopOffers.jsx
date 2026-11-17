@@ -19,11 +19,10 @@ import {
 } from "lucide-react";
 
 export default function TopOffers() {
-  const [activeTab, setActiveTab] = useState("top_bar"); // "top_bar" or "clearance"
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // ── 1. Top Bar Offers State (From Screenshot 3) ──
+  // ── Top Bar Offers State ──
   const [topBarMessages, setTopBarMessages] = useState([
     "✨ Free shipping on orders over AED 500",
     "🎉 20% OFF on your first order - Use code: WELCOME20",
@@ -41,18 +40,10 @@ export default function TopOffers() {
   const [editingMsgIndex, setEditingMsgIndex] = useState(null);
   const [msgInput, setMsgInput] = useState("");
 
-  // ── 2. Clearance / Category Offers State ──
-  const [clearanceSection, setClearanceSection] = useState(null);
-  const [clearanceOffers, setClearanceOffers] = useState([]);
-  const [clearanceTitle, setClearanceTitle] = useState("🔥 Clearance offers");
-  const [clearanceSubtitle, setClearanceSubtitle] = useState("Unbeatable discounts on top categories");
-  const [isClearanceActive, setIsClearanceActive] = useState(true);
-
   // Fetch initial data
   const fetchData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch Top Bar Offers
       const topBarRes = await cmsAPI.getTopBarOffers().catch(() => null);
       if (topBarRes && topBarRes.success) {
         if (Array.isArray(topBarRes.messages) && topBarRes.messages.length > 0) {
@@ -61,20 +52,6 @@ export default function TopOffers() {
         if (topBarRes.supportText) setSupportText(topBarRes.supportText);
         if (topBarRes.isActive !== undefined) setIsTopBarActive(topBarRes.isActive);
         if (topBarRes.intervalSeconds) setIntervalSeconds(topBarRes.intervalSeconds);
-      }
-
-      // 2. Fetch Clearance Section
-      const secRes = await cmsAPI.getHomePageSections().catch(() => []);
-      const sectionsList = Array.isArray(secRes) ? secRes : secRes?.data || [];
-      const offerSec = sectionsList.find(
-        (s) => s.sectionKey === "clearance_offers" || s.sectionType === "clearance_offers"
-      );
-      if (offerSec) {
-        setClearanceSection(offerSec);
-        setClearanceTitle(offerSec.title || "🔥 Clearance offers");
-        setClearanceSubtitle(offerSec.subtitle || "Unbeatable discounts on top categories");
-        setIsClearanceActive(offerSec.isActive !== false);
-        setClearanceOffers(Array.isArray(offerSec.items) ? offerSec.items : []);
       }
     } catch (err) {
       console.error("Failed to load offers:", err);
@@ -192,15 +169,13 @@ export default function TopOffers() {
         </div>
 
         {/* Action Button */}
-        {activeTab === "top_bar" && (
-          <button
-            onClick={handleOpenAddMsg}
-            className="flex items-center gap-2 px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl font-medium shadow-sm transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Add New Announcement
-          </button>
-        )}
+        <button
+          onClick={handleOpenAddMsg}
+          className="flex items-center gap-2 px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl font-medium shadow-sm transition-all cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Add New Announcement
+        </button>
       </div>
 
       {/* Live Top Bar Header Preview */}
@@ -228,43 +203,9 @@ export default function TopOffers() {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-gray-200 dark:border-gray-700 pb-3">
-        <button
-          onClick={() => setActiveTab("top_bar")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
-            activeTab === "top_bar"
-              ? "bg-orange-500 text-white shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-          }`}
-        >
-          <Sparkles className="w-4 h-4" />
-          <span>Top Bar Announcements</span>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-white/20">
-            {topBarMessages.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("clearance")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
-            activeTab === "clearance"
-              ? "bg-orange-500 text-white shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          <span>Clearance & Category Deals</span>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-white/20">
-            {clearanceOffers.length}
-          </span>
-        </button>
-      </div>
-
-      {/* TAB 1: Top Bar Offers & Messages */}
-      {activeTab === "top_bar" && (
-        <div className="space-y-6">
-          {/* Top Bar Settings Form */}
+      {/* Top Bar Configuration & Messages */}
+      <div className="space-y-6">
+        {/* Top Bar Settings Form */}
           <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 space-y-4">
             <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
               <Sliders className="w-4 h-4 text-orange-500" />
@@ -416,95 +357,6 @@ export default function TopOffers() {
             )}
           </div>
         </div>
-      )}
-
-      {/* TAB 2: Clearance / Category Deals Cards */}
-      {activeTab === "clearance" && (
-        <div className="space-y-6">
-          <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 space-y-4">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-orange-500" />
-              Clearance & Top Brands Section Header
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                  Section Title
-                </label>
-                <input
-                  type="text"
-                  value={clearanceTitle}
-                  onChange={(e) => setClearanceTitle(e.target.value)}
-                  className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-sm focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                  Subtitle
-                </label>
-                <input
-                  type="text"
-                  value={clearanceSubtitle}
-                  onChange={(e) => setClearanceSubtitle(e.target.value)}
-                  className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-sm focus:outline-none"
-                />
-              </div>
-              <div className="flex items-end">
-                <button
-                  onClick={async () => {
-                    if (!clearanceSection?._id) return;
-                    setSaving(true);
-                    try {
-                      await cmsAPI.updateHomePageSection(clearanceSection._id, {
-                        ...clearanceSection,
-                        title: clearanceTitle,
-                        subtitle: clearanceSubtitle,
-                        isActive: isClearanceActive,
-                      });
-                      toast.success("Clearance offers header updated!");
-                    } catch (err) {
-                      toast.error("Failed to save: " + err.message);
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
-                  disabled={saving}
-                  className="w-full py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-semibold transition"
-                >
-                  {saving ? "Saving..." : "Save Clearance Header"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
-            {clearanceOffers.map((offer, idx) => (
-              <div
-                key={idx}
-                className="bg-white dark:bg-gray-800 rounded-2xl overflow-hidden border-2 border-orange-400 dark:border-orange-500 shadow-sm flex flex-col justify-between"
-              >
-                <div>
-                  <div className="aspect-[3/4] relative overflow-hidden bg-gray-100 dark:bg-gray-900">
-                    <img
-                      src={offer.image || "https://placehold.co/400x500?text=Offer"}
-                      alt={offer.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="p-4">
-                    <h3 className="font-bold text-base text-gray-900 dark:text-white line-clamp-1">
-                      {offer.name || offer.title}
-                    </h3>
-                    <p className="text-sm font-bold text-green-600 dark:text-green-400 mt-1">
-                      {offer.price || offer.discount}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Top Bar Message Add/Edit Modal */}
       {msgModalOpen && (

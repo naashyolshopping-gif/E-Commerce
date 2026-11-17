@@ -16,6 +16,12 @@ import { logTransaction } from "./transactionController.js";
 import Setting from "../models/Setting.js";
 import { sendOrderConfirmation } from "../utils/whatsappService.js";
 import { emitToAdmin } from "../utils/socket.js";
+import {
+  notifyOrderCreated,
+  notifyOrderStatusChanged,
+  notifyOrderCancelled,
+  notifyInventoryUpdated,
+} from "../services/realtimeService.js";
 
 const deductInventoryStock = async (product, sku, qty, reason = "Product sale (Order placed)") => {
   try {
@@ -181,10 +187,12 @@ export const createOrder = asyncHandler(async (req, res) => {
   const shippingOnSetting = await Setting.findOne({ key: "shippingOn" }).lean();
   const shippingChargeSetting = await Setting.findOne({ key: "shippingCharge" }).lean();
   const freeShippingThresholdSetting = await Setting.findOne({ key: "freeShippingThreshold" }).lean();
+  const taxRateSetting = await Setting.findOne({ key: "taxRate" }).lean();
 
   const shippingEnabled = shippingOnSetting?.value !== false;
   const configuredShippingCharge = shippingChargeSetting ? Math.max(0, Number(shippingChargeSetting.value) || 0) : 10;
   const configuredFreeThreshold = freeShippingThresholdSetting ? Math.max(0, Number(freeShippingThresholdSetting.value) || 0) : 100;
+  const taxRate = taxRateSetting ? Math.max(0, Number(taxRateSetting.value) || 0) : 0;
 
   const items = [];
   let itemsSubtotal = 0;
@@ -244,6 +252,16 @@ export const createOrder = asyncHandler(async (req, res) => {
       { _id: product._id, "variants._id": variant._id },
       { $inc: { "variants.$.currentStock": -qty } }
     );
+
+    const remainingStock = Math.max(0, (variant.currentStock || 0) - qty);
+    notifyInventoryUpdated({
+      productId: product._id,
+      variantId: variant._id,
+      sku: line.sku,
+      currentStock: remainingStock,
+      reorderPoint: variant.reorderPoint || 10,
+      title: product.title,
+    });
 
     // Deduct stock on inventory item
     await deductInventoryStock(product, line.sku, qty, "Product sale (Customer purchase)");
@@ -330,7 +348,8 @@ export const createOrder = asyncHandler(async (req, res) => {
   discountAmount = Math.min(itemsSubtotal, Math.round((discountAmount + customerDiscount) * 100) / 100);
 
   const productSubtotalAfterCoupon = Math.max(0, itemsSubtotal - discountAmount);
-  totalAmount = productSubtotalAfterCoupon + deliveryCharge;
+  const taxAmount = taxRate > 0 ? Math.round(((productSubtotalAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
+  totalAmount = productSubtotalAfterCoupon + deliveryCharge + taxAmount;
 
   const hasCustomPoints = req.body.referralPointsToUse !== undefined && req.body.referralPointsToUse !== null;
   const reqPoints = hasCustomPoints
@@ -370,6 +389,8 @@ export const createOrder = asyncHandler(async (req, res) => {
     user: req.user._id,
     items,
     totalAmount,
+    taxRate,
+    taxAmount,
     deliveryCharge,
     shippingCharge: baseShippingFee,
     codFee: codDeliveryCharge,
@@ -422,13 +443,8 @@ export const createOrder = asyncHandler(async (req, res) => {
         "/orders"
       ).catch(() => {});
     }
-    emitToAdmin("new_order", {
-      orderId: order._id,
-      orderNumber: order.orderNumber,
-      totalAmount: order.totalAmount,
-      customerName: req.user.name || "Customer",
-      createdAt: order.createdAt || new Date(),
-    });
+    // Real-time synchronization event (customer & admins)
+    notifyOrderCreated(order);
   } catch (notifErr) {
     console.error("Admin notification error on order placement:", notifErr);
   }
@@ -486,12 +502,22 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   await order.save();
 
   try {
-    emitToAdmin("order_updated", {
-      orderId: order._id,
-      orderNumber: order.orderNumber,
-      orderStatus: order.orderStatus,
-    });
+    notifyOrderStatusChanged(order);
   } catch (_) {}
+
+  // Push customer notifications on status transitions
+  if (normalizedStatus !== "cancelled") {
+    try {
+      const statusTitle = `Order ${normalizedStatus.charAt(0).toUpperCase() + normalizedStatus.slice(1)}`;
+      sendNotification(
+        order.user,
+        statusTitle,
+        `Your order #${order.orderNumber} is now ${normalizedStatus}.`,
+        "order",
+        `/orders/${order.orderNumber}`
+      ).catch(() => {});
+    } catch (_) {}
+  }
 
   // If order is cancelled, notify user
   if (normalizedStatus === "cancelled") {
@@ -548,12 +574,26 @@ export const getMyOrders = asyncHandler(async (req, res) => {
     const effectiveReturnDeliveryStatus = linkedReturn?.deliveryStatus || "Pickup Pending";
     const effectiveReturnTracking = linkedReturn?.tracking || "";
 
+    const isForceReturn = Boolean(order.isForceReturn || linkedReturn?.isForce || linkedReturn?.tag?.includes("Force"));
+    const forceReturnType = order.forceReturnType || linkedReturn?.type || "Force Return";
+    const forceReturnReason = order.forceReturnReason || linkedReturn?.reason || "";
+    const forceReturnAdminNotes = order.forceReturnAdminNotes || linkedReturn?.adminNotes || "";
+    const forceReturnDate = order.forceReturnDate || linkedReturn?.requestDate || linkedReturn?.createdAt || null;
+    const forceReturnInitiatedBy = order.forceReturnInitiatedBy || "Administrator";
+
     return {
       ...order,
       orderNumber,
       invoiceNumber,
+      isForceReturn,
+      forceReturnType,
+      forceReturnReason,
+      forceReturnAdminNotes,
+      forceReturnDate,
+      forceReturnInitiatedBy,
       cancellationReason: order.cancellationReason || linkedReturn?.adminNotes || "",
       rejectionReason: order.cancellationReason || linkedReturn?.adminNotes || "",
+      cancelledBy: order.cancelledBy || (order.orderStatus === "cancelled" ? "user" : "admin"),
       returnRejectionReason: linkedReturn?.adminNotes || "",
       returnStatus: effectiveReturnStatus,
       returnId: effectiveReturnId,
@@ -640,6 +680,24 @@ export const getOrderById = asyncHandler(async (req, res) => {
   orderObj.discountAmount = discountAmount;
   orderObj.totalAmount = orderObj.totalAmount != null ? orderObj.totalAmount : Math.max(0, productSubtotalAfterCoupon + shippingCharge + codFee - referralDiscount);
 
+  // Attach linked return and force return details if available
+  try {
+    const Return = (await import("../models/Return.js")).default;
+    const linkedReturn = await Return.findOne({ orderId: order._id }).lean();
+    if (linkedReturn) {
+      orderObj.isForceReturn = Boolean(orderObj.isForceReturn || linkedReturn.isForce || linkedReturn.tag?.includes("Force"));
+      orderObj.forceReturnType = orderObj.forceReturnType || linkedReturn.type || "Force Return";
+      orderObj.forceReturnReason = orderObj.forceReturnReason || linkedReturn.reason || "";
+      orderObj.forceReturnAdminNotes = orderObj.forceReturnAdminNotes || linkedReturn.adminNotes || "";
+      orderObj.forceReturnDate = orderObj.forceReturnDate || linkedReturn.requestDate || linkedReturn.createdAt;
+      orderObj.forceReturnInitiatedBy = orderObj.forceReturnInitiatedBy || "Administrator";
+      orderObj.returnStatus = linkedReturn.status || orderObj.returnStatus;
+      orderObj.refundAmount = linkedReturn.refundAmount ?? orderObj.refundAmount;
+      orderObj.returnDeliveryStatus = linkedReturn.deliveryStatus || orderObj.returnDeliveryStatus;
+      orderObj.returnTracking = linkedReturn.tracking || orderObj.returnTracking;
+    }
+  } catch (_) {}
+
   res.json(orderObj);
 });
 
@@ -674,7 +732,7 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   order.orderStatus = "cancelled";
   order.cancellationReason = reason;
   order.cancelledAt = new Date();
-  order.cancelledBy = req.user?.role === "admin" ? "admin" : "user";
+  order.cancelledBy = (req.user?.role === "admin" || req.user?.role === "superadmin") ? "admin" : "user";
   await order.save();
 
   // Return referral points used on this order back to the user
@@ -695,6 +753,14 @@ export const cancelOrder = asyncHandler(async (req, res) => {
             { _id: product._id, "variants._id": variant._id },
             { $inc: { "variants.$.currentStock": qty } }
           );
+          notifyInventoryUpdated({
+            productId: product._id,
+            variantId: variant._id,
+            sku: item.sku,
+            currentStock: (variant.currentStock || 0) + qty,
+            reorderPoint: variant.reorderPoint || 10,
+            title: product.title,
+          });
         }
       }
       if (product) {
@@ -726,6 +792,13 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   } catch (adminNotifErr) {
     console.error("Failed to notify admins of cancelled order:", adminNotifErr);
   }
+
+  // Real-time synchronization event for order cancellation
+  notifyOrderCancelled(
+    order,
+    reason,
+    (req.user?.role === "admin" || req.user?.role === "superadmin") ? "admin" : "user"
+  );
 
   res.json({
     message: refundedPoints > 0

@@ -91,7 +91,19 @@ function AuthForm() {
       router.push(redirectTarget);
       router.refresh();
     } catch (err: any) {
-      toast.error(err.message || "Login failed. Check your phone number and password.");
+      const errMsg = err?.message || "";
+      if (
+        errMsg.toLowerCase().includes("user does not exist") ||
+        errMsg.toLowerCase().includes("not found") ||
+        errMsg.toLowerCase().includes("create an account") ||
+        errMsg.toLowerCase().includes("invalid phone number or password") ||
+        err?.status === 404 ||
+        err?.userNotFound
+      ) {
+        toast.error("User does not exist, please create an account");
+      } else {
+        toast.error(errMsg || "Login failed. Check your phone number and password.");
+      }
     } finally {
       setLoginLoading(false);
     }
@@ -139,8 +151,9 @@ function AuthForm() {
       toast.error("Please enter your name");
       return;
     }
-    if (!regEmail.trim() || !regEmail.includes("@")) {
-      toast.error("Please enter a valid email address");
+    const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    if (!regEmail.trim() || !EMAIL_REGEX.test(regEmail.trim())) {
+      toast.error("Please enter a valid email address (e.g. name@example.com)");
       return;
     }
     if (regPassword.length < 6) {
@@ -390,9 +403,20 @@ function AuthForm() {
                     placeholder="you@example.com"
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
-                    className="mt-1 h-11"
+                    className={`mt-1 h-11 ${
+                      regEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(regEmail.trim())
+                        ? "border-red-500 focus-visible:ring-red-500"
+                        : ""
+                    }`}
                     required
                   />
+                  {regEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(regEmail.trim()) && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {/^\+?[0-9\s-]+$/.test(regEmail.trim())
+                        ? "Please enter your email address here, not a phone number (e.g. name@example.com)."
+                        : "Please enter a valid email address (e.g. name@example.com)."}
+                    </p>
+                  )}
                 </div>
 
                 <div>

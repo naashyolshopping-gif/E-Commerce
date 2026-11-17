@@ -7,7 +7,7 @@ export const getAddresses = asyncHandler(async (req, res) => {
 });
 
 export const addAddress = asyncHandler(async (req, res) => {
-  const { fullName, phone, street, city, state, pincode, isDefault } = req.body;
+  const { fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
   if (!fullName || !phone || !street || !city || !state || !pincode) {
     res.status(400);
     throw new Error("All address fields are required");
@@ -24,6 +24,7 @@ export const addAddress = asyncHandler(async (req, res) => {
     state,
     pincode,
     isDefault: !!isDefault,
+    type: type || "Home",
   });
   res.status(201).json(address);
 });
@@ -34,13 +35,14 @@ export const updateAddress = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Address not found");
   }
-  const { fullName, phone, street, city, state, pincode, isDefault } = req.body;
+  const { fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
   if (fullName != null) address.fullName = fullName;
   if (phone != null) address.phone = phone;
   if (street != null) address.street = street;
   if (city != null) address.city = city;
   if (state != null) address.state = state;
   if (pincode != null) address.pincode = pincode;
+  if (type != null) address.type = type;
   if (isDefault === true) {
     await Address.updateMany({ user: req.user._id }, { isDefault: false });
     address.isDefault = true;

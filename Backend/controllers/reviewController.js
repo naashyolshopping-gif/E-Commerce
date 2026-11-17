@@ -3,6 +3,38 @@ import mongoose from "mongoose";
 import Review from "../models/Review.js";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
+import { calculateModeRating } from "./productController.js";
+import {
+  notifyReviewCreated,
+  notifyReviewUpdated,
+  notifyReviewDeleted,
+  sendRealtimeNotification,
+} from "../services/realtimeService.js";
+
+export const recalculateProductRatings = async (productId) => {
+  try {
+    const reviews = await Review.find({
+      product: productId,
+      isApproved: { $ne: false },
+      status: { $ne: "disabled" },
+    });
+    const { rating: modeVal, count } = calculateModeRating(reviews);
+    const avg = count > 0 ? (reviews.reduce((sum, r) => sum + (r.rating || 0), 0) / count) : 0;
+    const updatedProduct = await Product.findByIdAndUpdate(
+      productId,
+      {
+        modeRating: modeVal,
+        averageRating: Math.round(avg * 10) / 10,
+        totalReviews: count,
+      },
+      { new: true }
+    );
+    return updatedProduct;
+  } catch (err) {
+    console.error("Error recalculating product ratings:", err);
+    return null;
+  }
+};
 
 // @desc    Check if current user can review a product
 // @route   GET /api/reviews/can-review/:productId
@@ -110,6 +142,17 @@ export const createReview = asyncHandler(async (req, res) => {
     .populate("user", "name email")
     .populate("product", "title images");
 
+  // Recalculate product rating and emit real-time updates
+  const updatedProduct = await recalculateProductRatings(productId);
+  notifyReviewCreated(populated, updatedProduct);
+  sendRealtimeNotification({
+    isAdmin: true,
+    title: "New Product Review",
+    message: `${req.user.name || "Customer"} rated "${product.title}" ${rating} stars.`,
+    type: "review",
+    link: "/reviews",
+  }).catch(() => {});
+
   res.status(201).json(populated);
 });
 
@@ -180,6 +223,9 @@ export const updateReviewStatus = asyncHandler(async (req, res) => {
     .populate("user", "name email")
     .populate("product", "title images");
 
+  const updatedProduct = await recalculateProductRatings(review.product);
+  notifyReviewUpdated(populated, updatedProduct);
+
   res.json(populated);
 });
 
@@ -201,6 +247,9 @@ export const deleteReview = asyncHandler(async (req, res) => {
       $pull: { reviews: { _id: review._id } },
     });
   } catch (e) {}
+
+  const updatedProduct = await recalculateProductRatings(review.product);
+  notifyReviewDeleted(review._id, review.product, updatedProduct);
 
   res.json({ message: "Review deleted successfully" });
 });

@@ -22,13 +22,14 @@ import { Card } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
-import { cmsApi, supportTicketsApi, uploadApi } from "@/services/api";
+import { cmsApi, supportTicketsApi, uploadApi, settingsApi } from "@/services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 
 export function HelpCenterPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const [supportEmail, setSupportEmail] = useState("support@NAASHYOL.com");
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
 
@@ -87,38 +88,60 @@ export function HelpCenterPage() {
     {
       question: "How do I track my order?",
       answer: "You can track your order by logging into your account and visiting the 'My Orders' section. Click on any order to view detailed tracking information. You'll also receive tracking updates via email and SMS.",
+      category: "Orders & Shipping",
+      subcategory: "Track my order",
+    },
+    {
+      question: "How does the return policy work ?",
+      answer: "We offer a 30-day return policy for most items. Products must be unused, in original packaging, and with all tags attached. Returns can be initiated directly from your Orders page or Return & Refund section with free courier pickup.",
+      category: "Returns & Refunds",
+      subcategory: "Return policy",
     },
     {
       question: "What is your return policy?",
-      answer: "We offer a 30-day return policy for most items. Products must be unused, in original packaging, and with all tags attached. Some items like personalized products, intimate apparel, and perishables are non-returnable. Check the product page for specific return eligibility.",
+      answer: "We offer a 30-day return policy for most items. Products must be unused, in original packaging, and with all tags attached. Some items like personalized products, intimate apparel, and perishables are non-returnable.",
+      category: "Returns & Refunds",
+      subcategory: "Return policy",
     },
     {
       question: "How long does shipping take?",
-      answer: "Standard shipping typically takes 5-7 business days. Express shipping takes 2-3 business days. Orders are processed within 24 hours on business days. Free shipping is available on orders over AED 50.",
+      answer: "Standard shipping typically takes 2-4 business days across the UAE. Express shipping takes 1-2 business days. Free shipping is available on qualifying orders.",
+      category: "Orders & Shipping",
+      subcategory: "Shipping options",
     },
     {
       question: "What payment methods do you accept?",
-      answer: "We accept all major credit cards (Visa, Mastercard, American Express, Discover), PayPal, Apple Pay, Google Pay, and Shop Pay. All transactions are secured with SSL encryption.",
+      answer: "We accept all major credit cards (Visa, Mastercard, American Express), Apple Pay, Google Pay, and Cash on Delivery (COD). All transactions are secured with SSL encryption.",
+      category: "Payment & Pricing",
+      subcategory: "Payment methods",
     },
     {
       question: "How do I apply a coupon code?",
-      answer: "Enter your coupon code at checkout in the 'Promo Code' field and click 'Apply'. The discount will be reflected in your order total. Only one coupon code can be used per order. Check our Rewards & Coupons page for available offers.",
+      answer: "Enter your coupon code at checkout in the 'Promo Code' field and click 'Apply'. The discount will be reflected in your order total. Only one coupon code can be used per order.",
+      category: "Payment & Pricing",
+      subcategory: "Coupons & discounts",
     },
     {
       question: "Can I change or cancel my order?",
-      answer: "Orders can be modified or cancelled within 1 hour of placement. After that, orders enter processing and cannot be changed. Contact customer support immediately if you need to make changes.",
-    },
-    {
-      question: "Do you ship internationally?",
-      answer: "Currently, we ship within the United States and Canada. International shipping to select countries is coming soon. Sign up for our newsletter to be notified when international shipping becomes available.",
+      answer: "Orders can be modified or cancelled within 24 hours of placement directly from your account or by contacting support before the order enters processing.",
+      category: "Orders & Shipping",
+      subcategory: "Order status",
     },
     {
       question: "How do I reset my password?",
-      answer: "Click 'Forgot Password' on the login page. Enter your email address, and we'll send you a password reset link. The link expires after 24 hours for security reasons.",
+      answer: "Click 'Forgot Password' on the login page. Enter your email address or phone number, and we'll send you a password reset link or verification code.",
+      category: "Account & Security",
+      subcategory: "Reset password",
+    },
+    {
+      question: "How can I check product availability?",
+      answer: "Live product availability and warehouse stock levels are displayed in real-time on every product page and variant selector.",
+      category: "Products",
+      subcategory: "Availability",
     },
   ];
 
-  const [faqs, setFaqs] = useState<Array<{ question: string; answer: string; category?: string }>>(defaultFaqs);
+  const [faqs, setFaqs] = useState<Array<{ question: string; answer: string; category?: string; subcategory?: string }>>(defaultFaqs);
 
   // Load CMS FAQs
   useEffect(() => {
@@ -126,7 +149,12 @@ export function HelpCenterPage() {
       .getFaqs()
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          setFaqs(data.map((f: any) => ({ question: f.question, answer: f.answer, category: f.category || "" })));
+          setFaqs(data.map((f: any) => ({
+            question: f.question,
+            answer: f.answer,
+            category: f.category || "",
+            subcategory: f.subcategory || "",
+          })));
         }
       })
       .catch((err) => console.error("CMS FAQs load error:", err));
@@ -169,6 +197,15 @@ export function HelpCenterPage() {
       window.removeEventListener("support_message_read", onMessageRead);
     };
   }, [user]);
+
+  useEffect(() => {
+    settingsApi
+      .get()
+      .then((s: any) => {
+        if (s?.supportEmail) setSupportEmail(s.supportEmail);
+      })
+      .catch(() => {});
+  }, []);
 
   // Polling when chat modal is open
   useEffect(() => {
@@ -219,7 +256,7 @@ export function HelpCenterPage() {
     {
       icon: Mail,
       title: "Email Support",
-      description: "support@NAASHYOL.com",
+      description: supportEmail,
       availability: "Response within 24 hours",
       action: "Send Email",
       color: "text-purple-600 dark:text-purple-400",
@@ -227,37 +264,49 @@ export function HelpCenterPage() {
   ];
 
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
 
   const filteredFaqs = faqs.filter((faq) => {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !q ||
       faq.question.toLowerCase().includes(q) ||
-      faq.answer.toLowerCase().includes(q);
+      faq.answer.toLowerCase().includes(q) ||
+      (faq.category || "").toLowerCase().includes(q) ||
+      (faq.subcategory || "").toLowerCase().includes(q);
 
     if (!matchesSearch) return false;
 
     if (selectedCategory) {
       const catLower = selectedCategory.toLowerCase();
-      if (faq.category && faq.category.toLowerCase().includes(catLower)) {
-        return true;
-      }
-      if (catLower.includes("order") || catLower.includes("shipping")) {
-        return faq.question.toLowerCase().includes("order") || faq.question.toLowerCase().includes("shipping") || faq.question.toLowerCase().includes("track") || (faq.category || "").toLowerCase().includes("order");
-      }
-      if (catLower.includes("return") || catLower.includes("refund")) {
-        return faq.question.toLowerCase().includes("return") || faq.question.toLowerCase().includes("refund") || (faq.category || "").toLowerCase().includes("return");
-      }
-      if (catLower.includes("payment") || catLower.includes("pricing")) {
-        return faq.question.toLowerCase().includes("payment") || faq.question.toLowerCase().includes("coupon") || faq.question.toLowerCase().includes("pricing") || (faq.category || "").toLowerCase().includes("payment");
-      }
-      if (catLower.includes("account")) {
-        return faq.question.toLowerCase().includes("password") || faq.question.toLowerCase().includes("account") || (faq.category || "").toLowerCase().includes("account");
-      }
-      if (faq.category) {
-        return faq.category.toLowerCase() === catLower;
+      const faqCat = (faq.category || "").toLowerCase();
+      const matchesCat =
+        faqCat === catLower ||
+        (catLower.includes("order") && (faqCat.includes("order") || faqCat.includes("shipping"))) ||
+        (catLower.includes("return") && (faqCat.includes("return") || faqCat.includes("refund"))) ||
+        (catLower.includes("payment") && (faqCat.includes("payment") || faqCat.includes("pricing"))) ||
+        (catLower.includes("account") && (faqCat.includes("account") || faqCat.includes("security"))) ||
+        (catLower.includes("product") && faqCat.includes("product")) ||
+        (catLower.includes("technical") && faqCat.includes("technical"));
+
+      if (!matchesCat) return false;
+    }
+
+    if (selectedSubcategory) {
+      const subLower = selectedSubcategory.toLowerCase();
+      const faqSub = (faq.subcategory || "").toLowerCase();
+      if (faqSub) {
+        if (faqSub !== subLower && !faqSub.includes(subLower) && !subLower.includes(faqSub)) {
+          return false;
+        }
+      } else {
+        const matchesTopic =
+          faq.question.toLowerCase().includes(subLower) ||
+          faq.answer.toLowerCase().includes(subLower);
+        if (!matchesTopic) return false;
       }
     }
+
     return true;
   });
 
@@ -287,34 +336,9 @@ export function HelpCenterPage() {
   };
 
   const handleTopicClick = (topic: string, catTitle: string) => {
-    if (topic.toLowerCase().includes("track")) {
-      router.push("/orders");
-      return;
-    }
-    if (topic.toLowerCase().includes("return policy") || topic.toLowerCase().includes("refund")) {
-      setSelectedCategory("Returns & Refunds");
-      setSearchQuery("return");
-      scrollToFaqs();
-      return;
-    }
-    if (topic.toLowerCase().includes("coupon")) {
-      router.push("/account");
-      return;
-    }
-    if (topic.toLowerCase().includes("password")) {
-      router.push("/login");
-      return;
-    }
-    if (topic.toLowerCase().includes("product info") || topic.toLowerCase().includes("size")) {
-      router.push("/products");
-      return;
-    }
-    if (topic.toLowerCase().includes("website issue") || topic.toLowerCase().includes("website issues") || topic.toLowerCase().includes("technical")) {
-      handleOpenLiveChat("Website Technical Issue / Bug Report");
-      return;
-    }
     setSelectedCategory(catTitle);
-    setSearchQuery(topic);
+    setSelectedSubcategory(topic);
+    setSearchQuery("");
     scrollToFaqs();
   };
 
@@ -328,7 +352,7 @@ export function HelpCenterPage() {
     } else if (action === "Call Now") {
       window.location.href = "tel:18006227496";
     } else if (action === "Send Email") {
-      window.location.href = "mailto:support@naashyol.com?subject=Customer%20Support%20Inquiry";
+      window.location.href = `mailto:${supportEmail}?subject=Customer%20Support%20Inquiry`;
     }
   };
 
@@ -378,21 +402,23 @@ export function HelpCenterPage() {
 
     setUploadingImage(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64 = reader.result as string;
-        try {
-          const res = await uploadApi.uploadBase64({ image: base64, folder: "support" });
-          setAttachedImage(res.url || base64);
-          toast.success("Image attached!");
-        } catch {
-          setAttachedImage(base64);
-          toast.success("Image attached!");
-        }
-      };
-      reader.readAsDataURL(file);
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      try {
+        const res = await uploadApi.uploadBase64({ image: base64, folder: "support" });
+        setAttachedImage(res.url || base64);
+        toast.success("Image attached successfully!");
+      } catch {
+        setAttachedImage(base64);
+        toast.success("Image attached!");
+      }
     } catch (err: any) {
-      toast.error("Failed to read image: " + err.message);
+      toast.error("Failed to read image: " + (err.message || "Error"));
     } finally {
       setUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -543,10 +569,30 @@ export function HelpCenterPage() {
               <h2 className="text-2xl font-bold text-foreground">
                 Frequently Asked Questions
               </h2>
-              {selectedCategory && (
-                <p className="text-sm text-[var(--primary-color)] font-semibold mt-1">
-                  Showing articles for category: {selectedCategory}
-                </p>
+              {(selectedCategory || selectedSubcategory) && (
+                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                  <span className="text-xs text-muted-foreground font-medium">Filtering by:</span>
+                  {selectedCategory && (
+                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800">
+                      {selectedCategory}
+                    </span>
+                  )}
+                  {selectedSubcategory && (
+                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                      {selectedSubcategory}
+                    </span>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectedCategory(null);
+                      setSelectedSubcategory(null);
+                      setSearchQuery("");
+                    }}
+                    className="text-xs font-medium text-muted-foreground hover:text-foreground underline ml-1 cursor-pointer"
+                  >
+                    Clear Filter ✕
+                  </button>
+                </div>
               )}
             </div>
             <span className="text-sm text-muted-foreground font-medium">
@@ -558,13 +604,14 @@ export function HelpCenterPage() {
             {filteredFaqs.length === 0 ? (
               <div className="p-12 text-center">
                 <p className="text-muted-foreground text-base">
-                  No matching help articles found for "{searchQuery || selectedCategory}".
+                  No matching help articles found for "{searchQuery || selectedSubcategory || selectedCategory}".
                 </p>
                 <Button
                   variant="outline"
                   onClick={() => {
                     setSearchQuery("");
                     setSelectedCategory(null);
+                    setSelectedSubcategory(null);
                   }}
                   className="mt-4"
                 >
@@ -578,9 +625,23 @@ export function HelpCenterPage() {
                     onClick={() => setExpandedFaq(expandedFaq === index ? null : index)}
                     className="w-full flex items-center justify-between text-left"
                   >
-                    <h3 className="text-base sm:text-lg font-semibold text-foreground pr-4">
-                      {faq.question}
-                    </h3>
+                    <div className="flex-1 pr-4">
+                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                        {faq.category && (
+                          <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800 px-2 py-0.5 rounded">
+                            {faq.category}
+                          </span>
+                        )}
+                        {faq.subcategory && (
+                          <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-2 py-0.5 rounded">
+                            {faq.subcategory}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-base sm:text-lg font-semibold text-foreground">
+                        {faq.question}
+                      </h3>
+                    </div>
                     {expandedFaq === index ? (
                       <ChevronUp className="size-5 text-[var(--primary-color)] flex-shrink-0" />
                     ) : (

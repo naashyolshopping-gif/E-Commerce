@@ -72,13 +72,21 @@ export function AdminLayout() {
 
         {/* Logo */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-[#1F2937] shrink-0">
-          {sidebarOpen && (
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-[#F7931A] rounded-lg flex items-center justify-center">
-                <span className="font-bold text-sm">N4</span>
-              </div>
-              <span className="font-semibold">NAASHYOL</span>
+          {sidebarOpen ? (
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/favicon.png"
+                alt="NAASHYOL"
+                className="w-8 h-8 rounded-full object-cover shrink-0 shadow-md"
+              />
+              <span className="font-bold text-base tracking-wide text-white">NAASHYOL</span>
             </div>
+          ) : (
+            <img
+              src="/favicon.png"
+              alt="NAASHYOL"
+              className="w-8 h-8 rounded-full object-cover shrink-0"
+            />
           )}
 
           <button onClick={() => setSidebarOpen(!sidebarOpen)}>

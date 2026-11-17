@@ -40,6 +40,60 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Sparkles: Sparkles,
 };
 
+// Subtle lightweight scroll reveal wrapper
+function ScrollSection({
+  children,
+  id,
+  className = "",
+}: {
+  children: React.ReactNode;
+  id?: string;
+  className?: string;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [isVisible, setIsVisible] = React.useState(true);
+
+  React.useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("IntersectionObserver" in window) ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setIsVisible(true);
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { rootMargin: "80px 0px", threshold: 0.02 }
+    );
+
+    if (ref.current) {
+      observer.observe(ref.current);
+    }
+
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      id={id}
+      className={`scroll-mt-20 md:scroll-mt-24 w-full transition-all duration-500 ease-out ${
+        isVisible ? "opacity-100 translate-y-0" : "opacity-90 translate-y-2"
+      } ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 interface HomePageSectionRendererProps {
   sections: any[];
   heroSlides?: any[];
@@ -59,116 +113,110 @@ export function HomePageSectionRenderer({
     <>
       {sections.map((section, index) => {
         if (section.isActive === false) return null;
+        if (section.sectionKey === "top_bar_offers" || section.sectionKey === "rewards" || section.sectionKey === "newsletter") return null;
+        const sectionId = section.sectionKey || section._id || `section-${index}`;
 
         try {
           switch (section.sectionType) {
             case "hero_banner":
               return (
-                <section key={section._id || section.sectionKey || index} className="relative overflow-hidden">
+                <section
+                  key={section._id || section.sectionKey || index}
+                  id={sectionId}
+                  className="relative overflow-hidden w-full scroll-mt-20 md:scroll-mt-24"
+                >
                   <HeroCarousel slides={heroSlides} autoPlayInterval={5000} />
                 </section>
               );
 
             case "service_features":
               return (
-                <ServiceFeaturesSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <ServiceFeaturesSection section={section} />
+                </ScrollSection>
               );
 
             case "promo_carousel":
               return (
-                <PromoCarouselSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <PromoCarouselSection section={section} />
+                </ScrollSection>
               );
 
             case "quick_categories":
               return (
-                <QuickCategoriesSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <QuickCategoriesSection section={section} />
+                </ScrollSection>
               );
 
             case "loved_ones":
               return (
-                <LovedOnesSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <LovedOnesSection section={section} />
+                </ScrollSection>
               );
 
             case "promotional_cards":
               return (
-                <PromotionalCardsSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <PromotionalCardsSection section={section} />
+                </ScrollSection>
               );
 
             case "clearance_offers":
+            case "top_offer":
+            case "top_offers":
               return (
-                <ClearanceOffersSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <ClearanceOffersSection section={section} />
+                </ScrollSection>
               );
 
             case "shop_by_category":
               return (
-                <ShopByCategorySection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <ShopByCategorySection section={section} />
+                </ScrollSection>
               );
 
             case "special_offers":
               return (
-                <SpecialOffersSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <SpecialOffersSection section={section} />
+                </ScrollSection>
               );
 
             case "category_products":
             case "product_grid":
               return (
-                <CategoryProductsSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <CategoryProductsSection section={section} />
+                </ScrollSection>
               );
 
             case "featured_products":
               return (
-                <FeaturedProductsSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                  featuredProducts={featuredProducts}
-                />
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <FeaturedProductsSection
+                    section={section}
+                    featuredProducts={featuredProducts}
+                  />
+                </ScrollSection>
               );
 
+            case "top_bar_config":
             case "rewards":
-              return (
-                <RewardsSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
-              );
-
             case "newsletter":
-              return (
-                <NewsletterSection
-                  key={section._id || section.sectionKey || index}
-                  section={section}
-                />
-              );
-
-            default:
               return null;
+
+            case "custom":
+            default:
+              return (
+                <ScrollSection key={section._id || section.sectionKey || index} id={sectionId}>
+                  <CustomSection section={section} />
+                </ScrollSection>
+              );
           }
         } catch (err) {
           console.error(`Error rendering section ${section?.sectionKey}:`, err);
@@ -185,23 +233,26 @@ function ServiceFeaturesSection({ section }: { section: any }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="py-12 relative">
+    <section className="py-6 sm:py-8 md:py-12 relative w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           {items.map((feature: any, index: number) => {
             const IconComp = ICON_MAP[feature.icon] || Truck;
             return (
               <div
                 key={feature._id || index}
-                className="glass-card p-4 rounded-xl flex items-center gap-3 hover:scale-105 transition-all scale-in"
-                style={{ animationDelay: `${index * 0.1}s` }}
+                className="glass-card p-2.5 sm:p-4 rounded-xl flex items-center gap-2 sm:gap-3 hover:scale-[1.02] sm:hover:scale-105 transition-transform"
               >
-                <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg text-white shadow-lg">
-                  <IconComp className="size-5 text-white" />
+                <div className="p-2 sm:p-2.5 md:p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg text-white shadow-md shrink-0">
+                  <IconComp className="size-4 sm:size-5 text-white" />
                 </div>
-                <div>
-                  <h3 className="font-semibold text-sm text-foreground">{feature.title || feature.name}</h3>
-                  <p className="text-xs text-muted-foreground">{feature.description || feature.subtitle}</p>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-semibold text-xs sm:text-sm text-foreground truncate">
+                    {feature.title || feature.name}
+                  </h3>
+                  <p className="text-[10px] sm:text-xs text-muted-foreground line-clamp-1">
+                    {feature.description || feature.subtitle}
+                  </p>
                 </div>
               </div>
             );
@@ -214,12 +265,24 @@ function ServiceFeaturesSection({ section }: { section: any }) {
 
 // ── 2. PROMO CAROUSEL / FLASH DEALS ──
 function PromoCarouselSection({ section }: { section: any }) {
-  const items = Array.isArray(section.items) && section.items.length > 0 ? section.items : [];
+  const [activeMobileIndex, setActiveMobileIndex] = React.useState(0);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+
+  const items = Array.isArray(section?.items) && section.items.length > 0 ? section.items : [];
   if (items.length === 0) return null;
+
+  const handleScroll = () => {
+    if (scrollRef.current) {
+      const scrollLeft = scrollRef.current.scrollLeft;
+      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 300;
+      const index = Math.round(scrollLeft / cardWidth);
+      setActiveMobileIndex(Math.min(Math.max(0, index), items.length - 1));
+    }
+  };
 
   const settings = {
     dots: false,
-    infinite: items.length > 3,
+    infinite: items.length > 1,
     speed: 800,
     slidesToShow: Math.min(3, items.length),
     slidesToScroll: 1,
@@ -247,54 +310,102 @@ function PromoCarouselSection({ section }: { section: any }) {
     ],
   };
 
-  return (
-    <div className="promo-carousel-container flash-deals-carousel w-full overflow-hidden px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        <Slider {...settings}>
-          {items.map((card: any, idx: number) => (
-            <div key={card._id || idx} className="px-2 sm:px-3 py-2">
-              <Card
-                className={`relative overflow-hidden group hover:shadow-xl transition-all hover:scale-[1.02] bg-gradient-to-br ${card.gradient || "from-purple-600 to-purple-800"
-                  } border-0 shadow-lg h-full`}
-              >
-                <div className="p-5 sm:p-6 lg:p-8 flex flex-col min-h-[260px] sm:min-h-[280px] lg:min-h-[300px]">
-                  <div className="flex-1 space-y-2 sm:space-y-3 lg:space-y-4">
-                    {card.badge && (
-                      <Badge
-                        className={`w-fit bg-background ${card.badgeColor || "text-purple-600"
-                          } hover:bg-background border-0 font-bold px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm`}
-                      >
-                        {card.emoji} {card.badge}
-                      </Badge>
-                    )}
-                    <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-inverse leading-tight">
-                      {card.title || card.name}
-                    </h3>
-                    <p className="text-sm sm:text-base text-inverse/90 leading-relaxed line-clamp-2">
-                      {card.description || card.subtitle}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 sm:gap-4 mt-4 sm:mt-5 pt-3 sm:pt-4 border-t border-white/20">
-                    <Button
-                      size="sm"
-                      className="bg-background text-foreground hover:bg-muted shadow-lg font-semibold px-4 sm:px-6 py-2 sm:py-2.5 rounded-xl text-sm sm:text-base flex-shrink-0"
-                      asChild
-                    >
-                      <Link href={card.buttonLink || card.link || "/category"}>
-                        {card.buttonText || "Shop Now"}
-                      </Link>
-                    </Button>
-                    {(card.offer || card.discount || card.price) && (
-                      <div className="text-inverse font-bold text-lg sm:text-xl lg:text-2xl whitespace-nowrap flex-shrink-0">
-                        {card.offer || card.discount || card.price}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Card>
+  const renderCardContent = (card: any) => (
+    <Card
+      className={`relative overflow-hidden group hover:shadow-xl transition-all hover:scale-[1.01] sm:hover:scale-[1.02] bg-gradient-to-br ${
+        card.gradient || "from-purple-600 to-purple-800"
+      } border-0 shadow-lg h-full rounded-2xl sm:rounded-3xl`}
+    >
+      <div className="p-4 sm:p-6 lg:p-8 flex flex-col justify-between min-h-[190px] xs:min-h-[210px] sm:min-h-[260px] lg:min-h-[280px]">
+        <div className="space-y-1.5 sm:space-y-2.5 lg:space-y-3">
+          {card.badge && (
+            <Badge
+              className={`w-fit bg-background ${
+                card.badgeColor || "text-purple-600"
+              } hover:bg-background border-0 font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 text-[11px] sm:text-xs shadow-sm`}
+            >
+              {card.emoji} {card.badge}
+            </Badge>
+          )}
+          <h3 className="text-lg xs:text-xl sm:text-2xl lg:text-3xl font-bold text-inverse leading-tight line-clamp-1 sm:line-clamp-2">
+            {card.title || card.name}
+          </h3>
+          <p className="text-xs sm:text-sm lg:text-base text-inverse/90 leading-relaxed line-clamp-2">
+            {card.description || card.subtitle}
+          </p>
+        </div>
+        <div className="flex items-center justify-between gap-3 sm:gap-4 mt-3 sm:mt-4 pt-2.5 sm:pt-4 border-t border-white/20">
+          <Button
+            size="sm"
+            className="bg-background text-foreground hover:bg-muted shadow-md font-semibold px-4 sm:px-5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm flex-shrink-0"
+            asChild
+          >
+            <Link href={card.buttonLink || card.link || "/category"}>
+              {card.buttonText || "Shop Now"}
+            </Link>
+          </Button>
+          {(card.offer || card.discount || card.price) && (
+            <div className="text-inverse font-bold text-sm sm:text-lg lg:text-xl whitespace-nowrap flex-shrink-0 text-right">
+              {card.offer || card.discount || card.price}
             </div>
-          ))}
-        </Slider>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+
+  return (
+    <div className="promo-carousel-container flash-deals-carousel w-full overflow-hidden px-4 sm:px-6 lg:px-8 py-3 sm:py-6 md:py-8">
+      <div className="max-w-7xl mx-auto">
+        {/* Mobile View: Touch-friendly horizontal swipeable snap cards */}
+        <div className="md:hidden">
+          <div
+            ref={scrollRef}
+            onScroll={handleScroll}
+            className="flex gap-3 overflow-x-auto scroll-smooth pb-3 snap-x snap-mandatory no-scrollbar -mx-4 px-4"
+          >
+            {items.map((card: any, idx: number) => (
+              <div
+                key={card._id || idx}
+                className="w-[85vw] max-w-[340px] shrink-0 snap-center"
+              >
+                {renderCardContent(card)}
+              </div>
+            ))}
+          </div>
+          {items.length > 1 && (
+            <div className="flex justify-center items-center gap-1.5 pt-1">
+              {items.map((_: any, idx: number) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    if (scrollRef.current) {
+                      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 300;
+                      scrollRef.current.scrollTo({ left: idx * (cardWidth + 12), behavior: "smooth" });
+                    }
+                  }}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    activeMobileIndex === idx
+                      ? "w-5 bg-[var(--primary-color)]"
+                      : "w-1.5 bg-muted-foreground/30"
+                  }`}
+                  aria-label={`Slide ${idx + 1}`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop / Tablet View: Slick Carousel */}
+        <div className="hidden md:block">
+          <Slider {...settings}>
+            {items.map((card: any, idx: number) => (
+              <div key={card._id || idx} className="px-2 lg:px-3 py-1 sm:py-2">
+                {renderCardContent(card)}
+              </div>
+            ))}
+          </Slider>
+        </div>
       </div>
     </div>
   );
@@ -306,23 +417,23 @@ function QuickCategoriesSection({ section }: { section: any }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="py-8 bg-transparent">
+    <section className="py-4 sm:py-6 md:py-8 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-3">
+        <div className="grid grid-cols-4 xs:grid-cols-5 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2 sm:gap-3">
           {items.map((cat: any, index: number) => (
             <Link
               key={cat._id || index}
               href={cat.link || `/category?category=Fashion&subcategory=${encodeURIComponent(cat.name || cat.title)}`}
               className="group flex flex-col items-center"
             >
-              <div className="relative w-full aspect-square rounded-2xl overflow-hidden mb-2 bg-muted hover:shadow-xl transition-all duration-300 hover:scale-105">
+              <div className="relative w-full aspect-square rounded-xl sm:rounded-2xl overflow-hidden mb-1.5 sm:mb-2 bg-muted hover:shadow-lg transition-all duration-300 hover:scale-105 border border-border/60">
                 <ImageWithFallback
                   src={cat.image}
                   alt={cat.name || cat.title}
                   className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
                 />
               </div>
-              <p className="text-xs text-center text-foreground font-medium line-clamp-2">
+              <p className="text-[10px] xs:text-[11px] sm:text-xs text-center text-foreground font-bold line-clamp-2 px-0.5 leading-tight">
                 {cat.name || cat.title}
               </p>
             </Link>
@@ -335,39 +446,104 @@ function QuickCategoriesSection({ section }: { section: any }) {
 
 // ── 4. SHOP FOR LOVED ONES ──
 function LovedOnesSection({ section }: { section: any }) {
-  const items = Array.isArray(section.items) && section.items.length > 0 ? section.items : [];
+  const [activeMobileIndex, setActiveMobileIndex] = React.useState(0);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+
+  const items = Array.isArray(section?.items) && section.items.length > 0 ? section.items : [];
   if (items.length === 0) return null;
 
+  const handleScroll = () => {
+    if (scrollRef.current) {
+      const scrollLeft = scrollRef.current.scrollLeft;
+      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 220;
+      const index = Math.round(scrollLeft / (cardWidth + 12));
+      setActiveMobileIndex(Math.min(Math.max(0, index), items.length - 1));
+    }
+  };
+
+  const renderLovedOneCard = (item: any, isMobile = false) => (
+    <Link
+      href={item.link || `/category?category=Fashion`}
+      className={`group relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br ${
+        item.gradient || "from-blue-400 to-blue-500"
+      } ${isMobile ? "aspect-[3/4] w-full" : "aspect-[4/3]"} hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] sm:hover:scale-105 block h-full`}
+    >
+      <ImageWithFallback
+        src={item.image}
+        alt={item.title || item.name}
+        className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
+      <div className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-6 sm:right-6">
+        {item.badge && (
+          <div className="inline-block bg-green-400 text-foreground font-bold px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs mb-1 sm:mb-2 shadow-sm">
+            {item.badge}
+          </div>
+        )}
+        <h3 className="text-base sm:text-2xl md:text-3xl font-bold text-white mb-0.5 sm:mb-1 line-clamp-1 drop-shadow-sm">
+          {item.title || item.name}
+        </h3>
+        {(item.subtitle || item.description) && (
+          <p className="text-white/90 text-[11px] sm:text-sm line-clamp-1 drop-shadow-sm">
+            {item.subtitle || item.description}
+          </p>
+        )}
+      </div>
+    </Link>
+  );
+
   return (
-    <section className="py-12 bg-transparent">
+    <section className="py-5 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h2 className="text-3xl font-bold text-foreground mb-8">
+        <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-3 sm:mb-6 md:mb-8">
           {section.title || "Shop for Loved Ones"}
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {items.map((item: any, index: number) => (
-            <Link
-              key={item._id || index}
-              href={item.link || `/category?category=Fashion`}
-              className={`group relative overflow-hidden rounded-3xl bg-gradient-to-br ${item.gradient || "from-blue-400 to-blue-500"
-                } aspect-[4/3] hover:shadow-2xl transition-all duration-300 hover:scale-105`}
-            >
-              <ImageWithFallback
-                src={item.image}
-                alt={item.title || item.name}
-                className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-              <div className="absolute bottom-6 left-6">
-                {item.badge && (
-                  <div className="inline-block bg-green-400 text-foreground font-bold px-3 py-1 rounded-full text-sm mb-2">
-                    {item.badge}
-                  </div>
-                )}
-                <h3 className="text-3xl font-bold text-inverse mb-1">{item.title || item.name}</h3>
-                <p className="text-inverse/90 text-sm">{item.subtitle || item.description}</p>
+
+        {/* Mobile View: Horizontal swipeable snap track */}
+        <div className="sm:hidden">
+          <div
+            ref={scrollRef}
+            onScroll={handleScroll}
+            className="flex gap-3 overflow-x-auto scroll-smooth pb-2.5 snap-x snap-mandatory no-scrollbar -mx-4 px-4"
+          >
+            {items.map((item: any, index: number) => (
+              <div
+                key={item._id || index}
+                className="w-[58vw] xs:w-[50vw] max-w-[240px] shrink-0 snap-start"
+              >
+                {renderLovedOneCard(item, true)}
               </div>
-            </Link>
+            ))}
+          </div>
+          {items.length > 1 && (
+            <div className="flex justify-center items-center gap-1.5 pt-1">
+              {items.map((_: any, idx: number) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    if (scrollRef.current) {
+                      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 220;
+                      scrollRef.current.scrollTo({ left: idx * (cardWidth + 12), behavior: "smooth" });
+                    }
+                  }}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    activeMobileIndex === idx
+                      ? "w-5 bg-[var(--primary-color)]"
+                      : "w-1.5 bg-muted-foreground/30"
+                  }`}
+                  aria-label={`Slide ${idx + 1}`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop View: Grid */}
+        <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 md:gap-6">
+          {items.map((item: any, index: number) => (
+            <div key={item._id || index}>
+              {renderLovedOneCard(item, false)}
+            </div>
           ))}
         </div>
       </div>
@@ -381,35 +557,42 @@ function PromotionalCardsSection({ section }: { section: any }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="py-12 bg-transparent">
+    <section className="py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h2 className="text-3xl font-bold text-foreground mb-6">
+        <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-3 sm:mb-6">
           {section.title || "🌸 Basant Panchami Specials"}
         </h2>
-        <div className="flex gap-4 overflow-x-auto scroll-smooth pb-4 snap-x snap-mandatory scrollbar-dark">
+        <div className="flex gap-3 sm:gap-4 overflow-x-auto scroll-smooth pb-3 sm:pb-4 snap-x snap-mandatory no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
           {items.map((item: any, index: number) => (
             <Link
               key={item._id || index}
               href={item.link || `/category?category=Fashion`}
-              className="group flex-shrink-0 w-64 snap-start"
+              className="group flex-shrink-0 w-44 xs:w-52 sm:w-60 md:w-64 snap-start"
             >
               <div
-                className={`${item.gradient ? `bg-gradient-to-br ${item.gradient}` : "bg-gradient-to-br from-yellow-200 to-yellow-300"
-                  } rounded-3xl overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-105`}
+                className={`${
+                  item.gradient ? `bg-gradient-to-br ${item.gradient}` : "bg-gradient-to-br from-yellow-200 to-yellow-300"
+                } rounded-2xl sm:rounded-3xl overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-[1.02] sm:hover:scale-105`}
               >
                 <div className="aspect-[3/4] relative overflow-hidden">
                   <ImageWithFallback
                     src={item.image}
                     alt={item.name || item.title}
-                    className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
+                    className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                   />
-                  <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/60 to-transparent">
-                    <div className="flex items-center justify-between text-inverse">
-                      <div>
-                        <h3 className="font-bold text-lg">{item.name || item.title}</h3>
-                        <p className="text-sm font-semibold">{item.price || item.discount}</p>
+                  <div className="absolute bottom-0 left-0 right-0 p-3 sm:p-4 bg-gradient-to-t from-black/75 via-black/30 to-transparent">
+                    <div className="flex items-center justify-between text-white">
+                      <div className="min-w-0 flex-1 mr-2">
+                        <h3 className="font-bold text-sm sm:text-base md:text-lg truncate">
+                          {item.name || item.title}
+                        </h3>
+                        <p className="text-xs sm:text-sm font-semibold truncate text-white/90">
+                          {item.price || item.discount}
+                        </p>
                       </div>
-                      <div className="text-4xl">{item.emoji || "🌸"}</div>
+                      <div className="text-2xl sm:text-3xl md:text-4xl shrink-0">
+                        {item.emoji || "🌸"}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -428,38 +611,294 @@ function ClearanceOffersSection({ section }: { section: any }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="py-12 bg-transparent">
+    <section className="py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h2 className="text-3xl font-bold text-foreground mb-6">
-          {section.title || "🔥 Clearance offers"}
-        </h2>
-        <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
+        <div className="mb-4 sm:mb-6 md:mb-8">
+          <div className="flex items-center gap-2 mb-1">
+            {section.badge && (
+              <span className="px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold uppercase bg-orange-500/20 text-orange-500 border border-orange-500/30">
+                {section.badge}
+              </span>
+            )}
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
+              {section.title || "🔥 Clearance offers"}
+            </h2>
+          </div>
+          {section.subtitle && (
+            <p className="text-xs sm:text-sm md:text-base text-muted-foreground">{section.subtitle}</p>
+          )}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 md:gap-6">
           {items.map((item: any, index: number) => (
             <Link
               key={item._id || index}
               href={item.link || `/category?category=Fashion`}
-              className="group flex-shrink-0 w-56 snap-start"
+              className="group block"
             >
-              <div className="bg-muted rounded-3xl overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-105 border-2 border-orange-400">
-                <div className="aspect-[3/4] relative overflow-hidden">
+              <div className="bg-muted dark:bg-card rounded-xl sm:rounded-2xl md:rounded-3xl overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-[1.02] sm:hover:scale-[1.03] border-2 border-orange-400 dark:border-orange-500 h-full flex flex-col">
+                <div className="aspect-[3/4] relative overflow-hidden bg-muted">
                   <ImageWithFallback
                     src={item.image}
                     alt={item.name || item.title}
-                    className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
+                    className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                   />
+                  {item.badge && (
+                    <div className="absolute top-2 left-2 sm:top-3 sm:left-3 bg-red-600 text-white text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 rounded-md shadow">
+                      {item.badge}
+                    </div>
+                  )}
                 </div>
-                <div className="p-4">
-                  <h3 className="font-bold text-base text-foreground mb-1 line-clamp-1">
-                    {item.name || item.title}
-                  </h3>
-                  <p className="text-sm font-semibold text-green-600 dark:text-green-400">
-                    {item.price || item.discount}
+                <div className="p-2.5 sm:p-4 bg-card flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="font-bold text-xs sm:text-sm md:text-base text-foreground mb-0.5 sm:mb-1 line-clamp-1">
+                      {item.name || item.title}
+                    </h3>
+                    {item.subtitle && (
+                      <p className="text-[10px] sm:text-xs text-muted-foreground mb-1 line-clamp-1">{item.subtitle}</p>
+                    )}
+                  </div>
+                  <p className="text-xs sm:text-sm md:text-base font-bold text-green-600 dark:text-green-400 mt-1">
+                    {item.price || item.discount || item.offer || "Special Deal"}
                   </p>
                 </div>
               </div>
             </Link>
           ))}
         </div>
+      </div>
+    </section>
+  );
+}
+
+// ── CUSTOM SECTION ──
+function CustomSection({ section }: { section: any }) {
+  const [activeMobileIndex, setActiveMobileIndex] = React.useState(0);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+
+  const items = Array.isArray(section?.items) ? section.items.filter((it: any) => it.isActive !== false) : [];
+  const hasItems = items.length > 0;
+  const { title, subtitle, badge, description } = section || {};
+
+  if (!hasItems && !title && !description) return null;
+
+  const hasAnyImage = items.some((it: any) => Boolean(it.image));
+
+  const handleScroll = () => {
+    if (scrollRef.current) {
+      const scrollLeft = scrollRef.current.scrollLeft;
+      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 260;
+      const index = Math.round(scrollLeft / (cardWidth + 12));
+      setActiveMobileIndex(Math.min(Math.max(0, index), items.length - 1));
+    }
+  };
+
+  return (
+    <section className="py-5 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {(title || subtitle) && (
+          <div className="mb-3.5 sm:mb-6 md:mb-8">
+            <div className="flex items-center gap-2 mb-1">
+              {badge && (
+                <span className="px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold uppercase bg-orange-500/20 text-orange-500 border border-orange-500/30">
+                  {badge}
+                </span>
+              )}
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
+                {title}
+              </h2>
+            </div>
+            {subtitle && (
+              <p className="text-xs sm:text-sm md:text-base text-muted-foreground">{subtitle}</p>
+            )}
+            {description && (
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-3xl leading-relaxed">{description}</p>
+            )}
+          </div>
+        )}
+
+        {hasItems && (
+          <>
+            {/* Case 1: Items have NO images (e.g. top_bar_offers, text announcement & offer lists) */}
+            {!hasAnyImage ? (
+              <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
+                {items.map((item: any, index: number) => {
+                  const itemEmoji = item.emoji || (item.title?.match(/[\u{1F300}-\u{1F9FF}]/u)?.[0]) || "📢";
+                  const cleanTitle = item.title ? item.title.replace(/^[\u{1F300}-\u{1F9FF}\s]+/u, "").trim() : (item.name || item.text);
+                  return (
+                    <Link
+                      key={item._id || index}
+                      href={item.link || item.buttonLink || "/products"}
+                      className="group p-2.5 sm:p-3.5 rounded-xl border border-border/80 bg-card hover:bg-muted/40 hover:border-[var(--primary-color)]/60 transition-all flex items-center gap-2.5 sm:gap-3 shadow-sm min-h-[52px] sm:min-h-[58px]"
+                    >
+                      <div className="size-8 sm:size-9 rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0 text-sm sm:text-base font-bold shadow-xs">
+                        {itemEmoji}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-xs sm:text-sm font-semibold text-foreground group-hover:text-[var(--primary-color)] transition-colors line-clamp-2 leading-snug">
+                          {cleanTitle || item.title}
+                        </h4>
+                        {(item.subtitle || item.description) && (
+                          <p className="text-[10px] sm:text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                            {item.subtitle || item.description}
+                          </p>
+                        )}
+                      </div>
+                      <ArrowRight className="size-3.5 sm:size-4 text-muted-foreground/60 group-hover:text-[var(--primary-color)] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Case 2: Items HAVE images (e.g. Onam special offer, visual promo collections) */
+              <>
+                {/* Mobile View: Horizontal swipeable snap cards */}
+                <div className="sm:hidden">
+                  <div
+                    ref={scrollRef}
+                    onScroll={handleScroll}
+                    className="flex gap-3 overflow-x-auto scroll-smooth pb-3 snap-x snap-mandatory no-scrollbar -mx-4 px-4"
+                  >
+                    {items.map((item: any, index: number) => (
+                      <Link
+                        key={item._id || index}
+                        href={item.link || item.buttonLink || "/category"}
+                        className="group relative overflow-hidden rounded-2xl border border-border bg-card flex flex-col justify-between w-[72vw] max-w-[280px] shrink-0 snap-center aspect-[4/5] shadow-lg"
+                      >
+                        {item.image && (
+                          <div className="absolute inset-0 z-0">
+                            <ImageWithFallback
+                              src={item.image}
+                              alt={item.title || item.name || "Promo"}
+                              className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+                          </div>
+                        )}
+                        <div className="relative z-10 p-3.5 flex flex-col justify-between h-full">
+                          <div>
+                            {item.badge && (
+                              <span className="inline-block bg-orange-500 text-white font-bold px-2 py-0.5 rounded-full text-[10px] shadow-sm">
+                                {item.badge}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <h3 className="text-base font-bold text-white drop-shadow mb-1 line-clamp-2">
+                              {item.title || item.name}
+                            </h3>
+                            {(item.subtitle || item.description) && (
+                              <p className="text-[11px] text-gray-200 line-clamp-2 drop-shadow mb-1.5">
+                                {item.subtitle || item.description}
+                              </p>
+                            )}
+                            {(item.price || item.offer || item.discount) && (
+                              <span className="inline-block text-sm font-black text-amber-400 drop-shadow">
+                                {item.price || item.offer || item.discount}
+                              </span>
+                            )}
+                            {item.buttonText && (
+                              <div className="mt-2">
+                                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold text-[10px] shadow-md transition-colors">
+                                  {item.buttonText} &rarr;
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                  {items.length > 1 && (
+                    <div className="flex justify-center items-center gap-1.5 pt-1">
+                      {items.map((_: any, idx: number) => (
+                        <button
+                          key={idx}
+                          onClick={() => {
+                            if (scrollRef.current) {
+                              const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 260;
+                              scrollRef.current.scrollTo({ left: idx * (cardWidth + 12), behavior: "smooth" });
+                            }
+                          }}
+                          className={`h-1.5 rounded-full transition-all duration-300 ${
+                            activeMobileIndex === idx
+                              ? "w-5 bg-[var(--primary-color)]"
+                              : "w-1.5 bg-muted-foreground/30"
+                          }`}
+                          aria-label={`Slide ${idx + 1}`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Desktop View: Grid */}
+                <div
+                  className={`hidden sm:grid gap-4 md:gap-6 ${
+                    items.length === 1
+                      ? "grid-cols-1"
+                      : items.length === 2
+                      ? "grid-cols-2"
+                      : items.length === 3
+                      ? "grid-cols-2 lg:grid-cols-3"
+                      : "grid-cols-2 lg:grid-cols-4"
+                  }`}
+                >
+                  {items.map((item: any, index: number) => (
+                    <Link
+                      key={item._id || index}
+                      href={item.link || item.buttonLink || "/category"}
+                      className={`group relative overflow-hidden rounded-xl sm:rounded-2xl md:rounded-3xl transition-all duration-300 hover:scale-[1.01] sm:hover:scale-[1.02] hover:shadow-xl border border-border bg-card flex flex-col justify-between ${
+                        items.length === 1 ? "md:aspect-[21/9]" : "aspect-[3/4]"
+                      }`}
+                    >
+                      {item.image && (
+                        <div className="absolute inset-0 z-0">
+                          <ImageWithFallback
+                            src={item.image}
+                            alt={item.title || item.name || "Promo"}
+                            className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+                        </div>
+                      )}
+                      <div className="relative z-10 p-3.5 sm:p-5 flex flex-col justify-between h-full">
+                        <div>
+                          {item.badge && (
+                            <span className="inline-block bg-orange-500 text-white font-bold px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs mb-1.5 sm:mb-2 shadow-sm">
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <h3 className="text-base sm:text-xl md:text-2xl font-bold text-white drop-shadow mb-1 line-clamp-2">
+                            {item.title || item.name}
+                          </h3>
+                          {(item.subtitle || item.description) && (
+                            <p className="text-[11px] sm:text-xs md:text-sm text-gray-200 line-clamp-2 drop-shadow mb-1.5 sm:mb-2">
+                              {item.subtitle || item.description}
+                            </p>
+                          )}
+                          {(item.price || item.offer || item.discount) && (
+                            <span className="inline-block text-sm sm:text-base md:text-lg font-black text-amber-400 drop-shadow">
+                              {item.price || item.offer || item.discount}
+                            </span>
+                          )}
+                          {item.buttonText && (
+                            <div className="mt-2 sm:mt-3">
+                              <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-[10px] sm:text-xs shadow-md transition-colors">
+                                {item.buttonText} &rarr;
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
       </div>
     </section>
   );
@@ -481,46 +920,45 @@ function ShopByCategorySection({ section }: { section: any }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="py-12 sm:py-16">
+    <section className="py-6 sm:py-8 md:py-12 lg:py-16 w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-4 sm:mb-6 md:mb-8">
           <div>
-            <h2 className="text-3xl font-bold text-foreground mb-2">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-0.5 sm:mb-1">
               {section.title || "Shop by Category"}
             </h2>
-            <p className="text-muted-foreground">
+            <p className="text-xs sm:text-sm text-muted-foreground line-clamp-1">
               {section.subtitle || "Find exactly what you're looking for"}
             </p>
           </div>
-          <Button variant="ghost" className="text-[var(--primary-color)]" asChild>
+          <Button variant="ghost" className="text-[var(--primary-color)] text-xs sm:text-sm px-2.5 sm:px-4 py-1.5 sm:py-2 h-auto shrink-0" asChild>
             <Link href={section.settings?.viewAllLink || "/products"}>
               View All
-              <ArrowRight className="size-4 ml-2" />
+              <ArrowRight className="size-3.5 sm:size-4 ml-1 sm:ml-2 inline" />
             </Link>
           </Button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2.5 sm:gap-3 md:gap-4">
           {items.map((cat: any, index: number) => {
-            const grad = categoryCardGradients[index % categoryCardGradients.length];
             return (
               <Link
                 key={cat._id || index}
                 href={cat.link || `/products?category=${encodeURIComponent(cat.name || cat.title)}`}
                 className="group block"
               >
-                <Card className="overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-2xl sm:rounded-3xl hover:scale-105">
+                <Card className="overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-xl sm:rounded-2xl md:rounded-3xl hover:scale-105">
                   <div className="relative aspect-square">
                     <ImageWithFallback
                       src={cat.image}
                       alt={cat.name || cat.title}
                       className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
                     />
-                    <div className={`absolute inset-0 bg-gradient-to-t ${grad} opacity-70 group-hover:opacity-80 transition-opacity`} />
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-inverse text-center p-3">
-                      <h3 className="font-bold text-sm sm:text-base leading-tight mb-1 text-white">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent transition-opacity" />
+                    <div className="absolute inset-0 flex flex-col items-center justify-end text-center p-2 sm:p-3 sm:p-4 z-10">
+                      <h3 className="font-extrabold text-xs sm:text-sm md:text-base leading-tight mb-0.5 sm:mb-1 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] line-clamp-2">
                         {cat.name || cat.title}
                       </h3>
-                      <p className="text-[11px] sm:text-xs text-white/80">Explore</p>
+                      <p className="text-[10px] sm:text-xs text-white/90 font-medium drop-shadow-sm">Explore Collection</p>
                     </div>
                   </div>
                 </Card>
@@ -535,8 +973,12 @@ function ShopByCategorySection({ section }: { section: any }) {
 
 // ── 8. SPECIAL OFFERS & PROMOTIONS (AdBanner) ──
 function SpecialOffersSection({ section }: { section: any }) {
-  const items = Array.isArray(section.items) && section.items.length > 0 ? section.items : [];
+  const [activeMobileIndex, setActiveMobileIndex] = React.useState(0);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+
+  const items = Array.isArray(section?.items) && section.items.length > 0 ? section.items : [];
   if (items.length === 0) return null;
+
   const ads: Ad[] = items.map((it: any, i: number) => ({
     id: it._id || String(i),
     title: it.title || it.name || "",
@@ -550,25 +992,129 @@ function SpecialOffersSection({ section }: { section: any }) {
     textColor: it.textColor,
   }));
 
+  const handleScroll = () => {
+    if (scrollRef.current) {
+      const scrollLeft = scrollRef.current.scrollLeft;
+      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 300;
+      const index = Math.round(scrollLeft / (cardWidth + 12));
+      setActiveMobileIndex(Math.min(Math.max(0, index), ads.length - 1));
+    }
+  };
+
   return (
-    <section className="py-20 bg-transparent">
+    <section className="py-6 sm:py-12 md:py-16 lg:py-20 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
+        <div className="text-center mb-4 sm:mb-8 md:mb-12">
           {section.badge && (
-            <Badge className="bg-[var(--primary-color)] text-white hover:bg-orange-600 mb-6 text-base px-6 py-2 font-bold shadow-lg border-0">
+            <Badge className="bg-[var(--primary-color)] text-white hover:bg-orange-600 mb-2 sm:mb-4 text-[10px] sm:text-xs md:text-sm px-2.5 sm:px-4 py-0.5 sm:py-1 font-bold shadow-md border-0">
               {section.badge}
             </Badge>
           )}
-          <h2 className="text-5xl md:text-6xl font-bold text-foreground mb-6 tracking-tight">
+          <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold text-foreground mb-1.5 sm:mb-3 tracking-tight">
             {section.title || "Special Offers & Promotions"}
           </h2>
           {section.subtitle && (
-            <p className="text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
+            <p className="text-xs sm:text-sm md:text-base lg:text-lg text-muted-foreground max-w-3xl mx-auto leading-relaxed line-clamp-2 sm:line-clamp-none">
               {section.subtitle}
             </p>
           )}
         </div>
-        <AdBanner ads={ads} />
+
+        {/* Mobile View: Touch-friendly horizontal swipeable snap cards */}
+        <div className="md:hidden">
+          <div
+            ref={scrollRef}
+            onScroll={handleScroll}
+            className="flex gap-3 overflow-x-auto scroll-smooth pb-3 snap-x snap-mandatory no-scrollbar -mx-4 px-4"
+          >
+            {ads.map((ad: Ad) => (
+              <div
+                key={ad.id}
+                className="w-[88vw] max-w-[360px] shrink-0 snap-center"
+              >
+                <div
+                  className={`relative overflow-hidden rounded-2xl shadow-xl p-4 flex flex-col justify-between ${
+                    ad.backgroundColor || "bg-gradient-to-r from-[var(--primary-color)] to-orange-600"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    {ad.discount ? (
+                      <Badge className="bg-background text-[var(--primary-color)] hover:bg-background border-0 text-[10px] font-bold px-2 py-0.5 shadow-sm">
+                        {ad.discount}
+                      </Badge>
+                    ) : <div />}
+                  </div>
+
+                  {ad.image && (
+                    <div className="relative w-full h-36 xs:h-40 rounded-xl overflow-hidden mb-3 border border-white/20 shadow-md">
+                      <ImageWithFallback
+                        src={ad.image}
+                        alt={ad.title}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <h3 className={`text-base xs:text-lg font-bold leading-tight line-clamp-1 ${ad.textColor || "text-white"}`}>
+                      {ad.title}
+                    </h3>
+                    <p className={`text-xs leading-relaxed line-clamp-2 ${ad.textColor ? ad.textColor : "text-white/90"}`}>
+                      {ad.description}
+                    </p>
+                  </div>
+
+                  <div className="pt-3">
+                    <Button
+                      size="sm"
+                      className="bg-background text-[var(--primary-color)] hover:bg-muted text-xs h-8 px-4 font-bold shadow-md rounded-lg"
+                      asChild={!ad.externalLink}
+                    >
+                      {ad.externalLink ? (
+                        <a href={ad.buttonLink} target="_blank" rel="noopener noreferrer">
+                          {ad.buttonText || "Shop Now"}
+                          <ArrowRight className="size-3.5 ml-1 inline" />
+                        </a>
+                      ) : (
+                        <Link href={ad.buttonLink || "#"}>
+                          {ad.buttonText || "Shop Now"}
+                          <ArrowRight className="size-3.5 ml-1 inline" />
+                        </Link>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {ads.length > 1 && (
+            <div className="flex justify-center items-center gap-1.5 pt-1">
+              {ads.map((_: any, idx: number) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    if (scrollRef.current) {
+                      const cardWidth = scrollRef.current.firstElementChild?.clientWidth || 300;
+                      scrollRef.current.scrollTo({ left: idx * (cardWidth + 12), behavior: "smooth" });
+                    }
+                  }}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    activeMobileIndex === idx
+                      ? "w-5 bg-[var(--primary-color)]"
+                      : "w-1.5 bg-muted-foreground/30"
+                  }`}
+                  aria-label={`Slide ${idx + 1}`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop View: Full AdBanner */}
+        <div className="hidden md:block">
+          <AdBanner ads={ads} />
+        </div>
       </div>
     </section>
   );
@@ -588,18 +1134,18 @@ function CategoryProductsSection({ section }: { section: any }) {
   const viewAll = section.settings?.viewAllLink || `/products?category=${encodeURIComponent(categoryName)}`;
 
   return (
-    <section className="py-8 sm:py-12 bg-transparent">
+    <section className="py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-4 sm:mb-6">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-foreground">{section.title}</h2>
+        <div className="flex items-center justify-between mb-3 sm:mb-5">
+          <div className="min-w-0 flex-1 mr-2">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground truncate">{section.title}</h2>
             {section.subtitle && (
-              <p className="text-sm text-muted-foreground mt-0.5">{section.subtitle}</p>
+              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 line-clamp-1">{section.subtitle}</p>
             )}
           </div>
           <Link
             href={viewAll}
-            className="text-[var(--primary-color)] hover:text-orange-600 font-semibold text-sm"
+            className="text-[var(--primary-color)] hover:text-orange-600 font-semibold text-xs sm:text-sm shrink-0"
           >
             View All →
           </Link>
@@ -607,7 +1153,7 @@ function CategoryProductsSection({ section }: { section: any }) {
 
         {/* Real Subcategories from DB (single line limit) */}
         {subCategories.length > 0 && (
-          <div className="mb-6 sm:mb-8">
+          <div className="mb-4 sm:mb-6 md:mb-8">
             <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-8 gap-2 sm:gap-3">
               {subCategories.slice(0, 8).map((sub: any) => {
                 const subTarget = `/category?category=${encodeURIComponent(categoryName)}&subcategory=${encodeURIComponent(sub.name)}`;
@@ -617,7 +1163,7 @@ function CategoryProductsSection({ section }: { section: any }) {
                     href={subTarget}
                     className="group flex flex-col items-center text-center"
                   >
-                    <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-1.5 bg-muted/80 border border-border/60 hover:border-[var(--primary-color)] transition-all duration-300 group-hover:scale-105 shadow-sm hover:shadow-md flex items-center justify-center">
+                    <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-1 sm:mb-1.5 bg-muted/80 border border-border/60 hover:border-[var(--primary-color)] transition-all duration-300 group-hover:scale-105 shadow-sm hover:shadow-md flex items-center justify-center">
                       {sub.image ? (
                         <ImageWithFallback
                           src={sub.image}
@@ -625,7 +1171,7 @@ function CategoryProductsSection({ section }: { section: any }) {
                           className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
                         />
                       ) : (
-                        <span className="text-xl sm:text-2xl">{sub.icon || "📦"}</span>
+                        <span className="text-lg sm:text-2xl">{sub.icon || "📦"}</span>
                       )}
                     </div>
                     <p className="text-[10px] sm:text-xs text-foreground/85 group-hover:text-[var(--primary-color)] font-medium line-clamp-2 leading-tight transition-colors">
@@ -639,112 +1185,119 @@ function CategoryProductsSection({ section }: { section: any }) {
         )}
 
         {/* Dynamic product cards from backend (single line limit: 4 cards) */}
-        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
           {dynamicProducts.slice(0, 4).map((product: any, index: number) => (
             <div
               key={product.id}
-              className="glass-card group overflow-hidden hover:scale-102 sm:hover:scale-105 transition-all duration-300 rounded-lg sm:rounded-xl"
-              style={{ animationDelay: `${(index % 8) * 0.05}s` }}
+              className="glass-card group overflow-hidden hover:scale-[1.01] sm:hover:scale-105 transition-all duration-300 rounded-xl flex flex-col justify-between"
             >
-              <Link
-                href={`/products/${product.id}`}
-                className="relative block aspect-square overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900"
-              >
-                {product.badge && (
-                  <Badge className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse hover:from-[var(--primary-color)] hover:to-orange-600 pulse-glow text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 border-0">
-                    {product.badge}
-                  </Badge>
-                )}
-                {product.inStock === false && (
-                  <Badge className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 bg-red-600 text-inverse text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 border-0">
-                    Out of Stock
-                  </Badge>
-                )}
-                <div className="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    className={`opacity-100 transition-all size-7 shadow-sm ${isInWishlist(product.id)
-                        ? "bg-red-500 text-white hover:bg-red-600 border-0"
-                        : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
-                      }`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      toggleWishlist({
-                        id: product.id,
-                        name: product.name,
-                        price: product.price,
-                        originalPrice: product.originalPrice,
-                        image: product.image,
-                        category: product.category,
-                        rating: product.rating || 4.8,
-                        reviews: product.reviews || 0,
-                      });
-                    }}
-                    title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
-                  >
-                    <Heart
-                      className={`size-3.5 transition-all ${isInWishlist(product.id)
-                          ? "fill-white text-white"
-                          : "text-muted-foreground hover:text-red-500"
-                        }`}
-                    />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    className="opacity-100 transition-all size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
-                    onClick={(e) => shareProduct(e, product)}
-                    title="Share product"
-                  >
-                    <Share2 className="size-3.5 text-muted-foreground hover:text-white" />
-                  </Button>
-                </div>
-                <ImageWithFallback
-                  src={product.image}
-                  alt={product.name}
-                  className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
-                />
-              </Link>
-              <div className="p-2 sm:p-3">
-                <Badge variant="outline" className="mb-1 sm:mb-1.5 text-[9px] sm:text-[10px] glass-sm">
-                  {product.category}
-                </Badge>
-                <h3 className="font-semibold text-xs sm:text-sm text-foreground mb-1 sm:mb-1.5 line-clamp-2">
-                  <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
-                    {product.name}
-                  </Link>
-                </h3>
-                <div className="flex items-center gap-0.5 sm:gap-1 mb-1 sm:mb-2">
-                  <div className="flex">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`size-2.5 sm:size-3 ${i < Math.floor(product.rating || 4.8)
-                            ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                            : "text-muted dark:text-muted-foreground"
-                          }`}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-[10px] sm:text-xs text-muted-foreground">
-                    {product.rating || 4.8} ({product.reviews || 0})
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 sm:gap-2 mb-1 sm:mb-2">
-                  <span className="text-sm sm:text-lg font-bold text-[var(--primary-color)]">
-                    AED {Number(product.price || 0).toLocaleString()}
-                  </span>
-                  {product.originalPrice && product.originalPrice > product.price && (
-                    <span className="text-[10px] sm:text-xs text-muted-foreground line-through">
-                      AED {Number(product.originalPrice).toLocaleString()}
-                    </span>
+              <div>
+                <Link
+                  href={`/products/${product.id}`}
+                  className="relative block aspect-square overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900"
+                >
+                  {product.badge && (
+                    <Badge className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse hover:from-[var(--primary-color)] hover:to-orange-600 text-[8px] xs:text-[9px] sm:text-[10px] px-1.5 py-0.5 border-0">
+                      {product.badge}
+                    </Badge>
                   )}
+                  {product.inStock === false && (
+                    <Badge className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 bg-red-600 text-inverse text-[8px] xs:text-[9px] sm:text-[10px] px-1.5 py-0.5 border-0">
+                      Out of Stock
+                    </Badge>
+                  )}
+                  <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 flex flex-col gap-1 sm:gap-1.5">
+                    <Button
+                      size="icon"
+                      variant="secondary"
+                      className={`opacity-100 transition-all size-6 sm:size-7 shadow-sm ${
+                        isInWishlist(product.id)
+                          ? "bg-red-500 text-white hover:bg-red-600 border-0"
+                          : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
+                      }`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleWishlist({
+                          id: product.id,
+                          name: product.name,
+                          price: product.price,
+                          originalPrice: product.originalPrice,
+                          image: product.image,
+                          category: product.category,
+                          rating: typeof product.rating === "number" ? product.rating : 0,
+                          reviews: product.reviews || 0,
+                        });
+                      }}
+                      title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+                    >
+                      <Heart
+                        className={`size-3 sm:size-3.5 transition-all ${
+                          isInWishlist(product.id)
+                            ? "fill-white text-white"
+                            : "text-muted-foreground hover:text-red-500"
+                        }`}
+                      />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="secondary"
+                      className="opacity-100 transition-all size-6 sm:size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
+                      onClick={(e) => shareProduct(e, product)}
+                      title="Share product"
+                    >
+                      <Share2 className="size-3 sm:size-3.5 text-muted-foreground hover:text-white" />
+                    </Button>
+                  </div>
+                  <ImageWithFallback
+                    src={product.image}
+                    alt={product.name}
+                    className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                  />
+                </Link>
+                <div className="p-2 sm:p-3">
+                  <Badge variant="outline" className="mb-1 text-[8px] xs:text-[9px] sm:text-[10px] glass-sm">
+                    {product.category}
+                  </Badge>
+                  <h3 className="font-semibold text-[11px] xs:text-xs sm:text-sm text-foreground mb-1 line-clamp-2 min-h-[1.75rem] sm:min-h-[2.5rem]">
+                    <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
+                      {product.name}
+                    </Link>
+                  </h3>
+                  <div className="flex items-center gap-0.5 sm:gap-1 mb-1 sm:mb-1.5">
+                    <div className="flex">
+                      {[...Array(5)].map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`size-2.5 sm:size-3 ${
+                            product.rating && i < Math.floor(product.rating)
+                              ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
+                              : "text-muted dark:text-muted-foreground"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground">
+                      {product.rating ? `${product.rating} (${product.reviews || 0})` : `0 (${product.reviews || 0})`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 sm:gap-2 mb-1.5">
+                    <span className="text-xs xs:text-sm sm:text-base md:text-lg font-bold text-[var(--primary-color)]">
+                      AED {Number(product.price || 0).toLocaleString()}
+                    </span>
+                    {product.originalPrice && product.originalPrice > product.price && (
+                      <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground line-through">
+                        AED {Number(product.originalPrice).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 mt-2">
+              </div>
+
+              <div className="px-2 pb-2 sm:px-3 sm:pb-3">
+                <div className="grid grid-cols-2 gap-1 sm:gap-1.5">
                   <Button
-                    className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-7 sm:h-8 text-[11px] sm:text-xs font-semibold transition-all duration-200 border-0 px-1 truncate"
+                    className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-semibold transition-all duration-200 border-0 px-0.5 sm:px-1 truncate rounded-lg"
                     disabled={product.inStock === false}
                     onClick={async (e) => {
                       e.preventDefault();
@@ -768,7 +1321,7 @@ function CategoryProductsSection({ section }: { section: any }) {
                     {product.inStock === false ? "Out of Stock" : "Add to Cart"}
                   </Button>
                   <Button
-                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 sm:h-8 text-[11px] sm:text-xs font-bold border-0 px-1 shadow-sm truncate"
+                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-bold border-0 px-0.5 sm:px-1 shadow-sm truncate rounded-lg"
                     disabled={product.inStock === false}
                     onClick={async (e) => {
                       e.preventDefault();
@@ -797,7 +1350,7 @@ function CategoryProductsSection({ section }: { section: any }) {
                       }
                     }}
                   >
-                    <Zap className="size-3 mr-0.5 inline shrink-0 fill-white" />
+                    <Zap className="size-2.5 sm:size-3 mr-0.5 inline shrink-0 fill-white" />
                     Buy Now
                   </Button>
                 </div>
@@ -819,128 +1372,135 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
   if (!featuredProducts || featuredProducts.length === 0) return null;
 
   return (
-    <section className="py-8 sm:py-12 md:py-16 relative bg-transparent">
+    <section className="py-6 sm:py-8 md:py-12 lg:py-16 relative bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 sm:mb-8 gap-3">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-2">
+        <div className="flex items-center justify-between mb-4 sm:mb-6 md:mb-8">
+          <div className="min-w-0 flex-1 mr-2">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground truncate">
               {section.title || "⭐ Featured Products"}
             </h2>
-            <p className="text-sm sm:text-base text-muted-foreground">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 line-clamp-1">
               {section.subtitle || "Hand-picked items just for you"}
             </p>
           </div>
           <Button
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--primary-color)] text-white hover:bg-orange-600 shadow-md hover:shadow-lg border-0"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm rounded-xl bg-[var(--primary-color)] text-white hover:bg-orange-600 shadow-md hover:shadow-lg border-0 shrink-0 h-auto"
             asChild
           >
             <Link href={section.settings?.viewAllLink || "/category"}>
               View All
-              <ArrowRight className="size-4" />
+              <ArrowRight className="size-3.5 sm:size-4 ml-1 inline" />
             </Link>
           </Button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          {featuredProducts.map((product, index) => (
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          {featuredProducts.map((product) => (
             <div
               key={product.id}
-              className="glass-card group overflow-hidden hover:scale-102 sm:hover:scale-105 transition-all duration-300 rounded-lg sm:rounded-xl"
-              style={{ animationDelay: `${index * 0.1}s` }}
+              className="glass-card group overflow-hidden hover:scale-[1.01] sm:hover:scale-105 transition-all duration-300 rounded-xl flex flex-col justify-between"
             >
-              <Link
-                href={`/products/${product.id}`}
-                className="relative block aspect-square overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900"
-              >
-                {product.badge && (
-                  <Badge className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse hover:from-[var(--primary-color)] hover:to-orange-600 pulse-glow text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 border-0">
-                    {product.badge}
-                  </Badge>
-                )}
-                <div className="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    className={`opacity-100 transition-all size-7 shadow-sm ${isInWishlist(product.id)
-                        ? "bg-red-500 text-white hover:bg-red-600 border-0"
-                        : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
-                      }`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      toggleWishlist({
-                        id: product.id,
-                        name: product.name,
-                        price: product.price,
-                        originalPrice: product.originalPrice,
-                        image: product.image,
-                        category: product.category,
-                        rating: product.rating,
-                        reviews: product.reviews,
-                      });
-                    }}
-                    title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
-                  >
-                    <Heart
-                      className={`size-3.5 transition-all ${isInWishlist(product.id)
-                          ? "fill-white text-white"
-                          : "text-muted-foreground hover:text-red-500"
-                        }`}
-                    />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    className="opacity-100 transition-all size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
-                    onClick={(e) => shareProduct(e, product)}
-                    title="Share product"
-                  >
-                    <Share2 className="size-3.5 text-muted-foreground hover:text-white" />
-                  </Button>
-                </div>
-                <ImageWithFallback
-                  src={product.image}
-                  alt={product.name}
-                  className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
-                />
-              </Link>
-              <div className="p-2 sm:p-3">
-                <Badge variant="outline" className="mb-1 sm:mb-1.5 text-[9px] sm:text-[10px] glass-sm">
-                  {product.category}
-                </Badge>
-                <h3 className="font-semibold text-xs sm:text-sm text-foreground mb-1 sm:mb-1.5 line-clamp-2">
-                  <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
-                    {product.name}
-                  </Link>
-                </h3>
-                <div className="flex items-center gap-0.5 sm:gap-1 mb-1 sm:mb-2">
-                  <div className="flex">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`size-2.5 sm:size-3 ${i < Math.floor(product.rating)
-                            ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                            : "text-muted dark:text-muted-foreground"
-                          }`}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-[10px] sm:text-xs text-muted-foreground">
-                    {product.rating} ({product.reviews})
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 sm:gap-2 mb-1 sm:mb-2">
-                  <span className="text-sm sm:text-lg font-bold text-[var(--primary-color)]">
-                    AED {product.price}
-                  </span>
-                  {product.originalPrice && (
-                    <span className="text-[10px] sm:text-xs text-muted-foreground line-through">
-                      AED {product.originalPrice}
-                    </span>
+              <div>
+                <Link
+                  href={`/products/${product.id}`}
+                  className="relative block aspect-square overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900"
+                >
+                  {product.badge && (
+                    <Badge className="absolute top-1 right-1 sm:top-2 sm:right-2 z-10 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse hover:from-[var(--primary-color)] hover:to-orange-600 text-[8px] xs:text-[9px] sm:text-[10px] px-1.5 py-0.5 border-0">
+                      {product.badge}
+                    </Badge>
                   )}
+                  <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 flex flex-col gap-1 sm:gap-1.5">
+                    <Button
+                      size="icon"
+                      variant="secondary"
+                      className={`opacity-100 transition-all size-6 sm:size-7 shadow-sm ${
+                        isInWishlist(product.id)
+                          ? "bg-red-500 text-white hover:bg-red-600 border-0"
+                          : "bg-background/90 dark:bg-card text-foreground hover:bg-muted"
+                      }`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleWishlist({
+                          id: product.id,
+                          name: product.name,
+                          price: product.price,
+                          originalPrice: product.originalPrice,
+                          image: product.image,
+                          category: product.category,
+                          rating: product.rating,
+                          reviews: product.reviews,
+                        });
+                      }}
+                      title={isInWishlist(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+                    >
+                      <Heart
+                        className={`size-3 sm:size-3.5 transition-all ${
+                          isInWishlist(product.id)
+                            ? "fill-white text-white"
+                            : "text-muted-foreground hover:text-red-500"
+                        }`}
+                      />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="secondary"
+                      className="opacity-100 transition-all size-6 sm:size-7 shadow-sm bg-background/90 dark:bg-card text-foreground hover:bg-[var(--primary-color)] hover:text-white border-0"
+                      onClick={(e) => shareProduct(e, product)}
+                      title="Share product"
+                    >
+                      <Share2 className="size-3 sm:size-3.5 text-muted-foreground hover:text-white" />
+                    </Button>
+                  </div>
+                  <ImageWithFallback
+                    src={product.image}
+                    alt={product.name}
+                    className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                  />
+                </Link>
+                <div className="p-2 sm:p-3">
+                  <Badge variant="outline" className="mb-1 text-[8px] xs:text-[9px] sm:text-[10px] glass-sm">
+                    {product.category}
+                  </Badge>
+                  <h3 className="font-semibold text-[11px] xs:text-xs sm:text-sm text-foreground mb-1 line-clamp-2 min-h-[1.75rem] sm:min-h-[2.5rem]">
+                    <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
+                      {product.name}
+                    </Link>
+                  </h3>
+                  <div className="flex items-center gap-0.5 sm:gap-1 mb-1 sm:mb-1.5">
+                    <div className="flex">
+                      {[...Array(5)].map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`size-2.5 sm:size-3 ${
+                            i < Math.floor(product.rating)
+                              ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
+                              : "text-muted dark:text-muted-foreground"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground">
+                      {product.rating} ({product.reviews})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 sm:gap-2 mb-1.5">
+                    <span className="text-xs xs:text-sm sm:text-base md:text-lg font-bold text-[var(--primary-color)]">
+                      AED {product.price}
+                    </span>
+                    {product.originalPrice && (
+                      <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground line-through">
+                        AED {product.originalPrice}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 mt-2">
+              </div>
+
+              <div className="px-2 pb-2 sm:px-3 sm:pb-3">
+                <div className="grid grid-cols-2 gap-1 sm:gap-1.5">
                   <Button
-                    className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-7 sm:h-8 text-[11px] sm:text-xs font-semibold transition-all duration-200 border-0 px-1 truncate"
+                    className="w-full bg-[var(--primary-color)] text-white hover:bg-orange-600 h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-semibold transition-all duration-200 border-0 px-0.5 sm:px-1 truncate rounded-lg"
                     disabled={product.inStock === false}
                     onClick={async (e) => {
                       e.preventDefault();
@@ -964,7 +1524,7 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                     {product.inStock === false ? "Out of Stock" : "Add to Cart"}
                   </Button>
                   <Button
-                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 sm:h-8 text-[11px] sm:text-xs font-bold border-0 px-1 shadow-sm truncate"
+                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-bold border-0 px-0.5 sm:px-1 shadow-sm truncate rounded-lg"
                     disabled={product.inStock === false}
                     onClick={async (e) => {
                       e.preventDefault();
@@ -993,7 +1553,7 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                       }
                     }}
                   >
-                    <Zap className="size-3 mr-0.5 inline shrink-0 fill-white" />
+                    <Zap className="size-2.5 sm:size-3 mr-0.5 inline shrink-0 fill-white" />
                     Buy Now
                   </Button>
                 </div>
@@ -1008,29 +1568,30 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
 
 // ── 11. REWARDS SECTION ──
 function RewardsSection({ section }: { section: any }) {
+  if (!section || section.isActive === false) return null;
   return (
-    <section className="py-16">
+    <section className="py-6 sm:py-10 md:py-16 w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Card className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 text-white p-8 md:p-12 rounded-2xl shadow-xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -mr-32 -mt-32" />
-          <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full -ml-24 -mb-24" />
+        <Card className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 text-white p-6 sm:p-8 md:p-12 rounded-2xl sm:rounded-3xl shadow-xl relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -mr-32 -mt-32 pointer-events-none" />
+          <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full -ml-24 -mb-24 pointer-events-none" />
 
           <div className="relative z-10 text-center max-w-3xl mx-auto">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4 text-white">
+            <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-4xl font-bold mb-2 sm:mb-4 text-white">
               {section.title || "Join Our Rewards Program"}
             </h2>
-            <p className="text-lg text-white/90 mb-8">
+            <p className="text-xs sm:text-sm md:text-base lg:text-lg text-white/90 mb-4 sm:mb-6 md:mb-8 max-w-2xl mx-auto leading-relaxed">
               {section.description ||
                 "Earn points with every purchase and get exclusive discounts. Refer friends and get even more rewards!"}
             </p>
             <Button
-              size="lg"
-              className="bg-white text-[var(--primary-color)] hover:bg-gray-100 text-lg h-14 font-semibold shadow-md border-0"
+              size="default"
+              className="bg-white text-[var(--primary-color)] hover:bg-gray-100 text-xs sm:text-sm md:text-base h-10 sm:h-12 md:h-14 px-5 sm:px-7 font-bold shadow-md border-0 rounded-xl"
               asChild
             >
               <Link href={section.settings?.buttonLink || "/rewards"}>
                 {section.settings?.buttonText || "Learn More"}
-                <ArrowRight className="size-5 ml-2" />
+                <ArrowRight className="size-4 sm:size-5 ml-1.5 inline" />
               </Link>
             </Button>
           </div>
@@ -1070,29 +1631,29 @@ function NewsletterSection({ section }: { section: any }) {
   };
 
   return (
-    <section className="py-12 gradient-bg-orange relative overflow-hidden">
+    <section className="py-8 sm:py-10 md:py-12 gradient-bg-orange relative overflow-hidden w-full">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 md:gap-8 items-center">
           <div>
-            <h3 className="text-2xl font-bold text-inverse mb-2">
+            <h3 className="text-xl sm:text-2xl font-bold text-inverse mb-1.5 sm:mb-2">
               {section.title || "📧 Subscribe to Our Newsletter"}
             </h3>
-            <p className="text-inverse/90">
+            <p className="text-xs sm:text-sm md:text-base text-inverse/90">
               {section.description || "Get the latest deals and exclusive offers delivered to your inbox"}
             </p>
           </div>
-          <form onSubmit={handleSubscribe} className="flex gap-3">
+          <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 w-full">
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={section.settings?.placeholder || "Enter your email"}
-              className="glass-input bg-background/90 h-12 border-white/30 rounded-lg px-4 flex-1 text-sm text-foreground focus:outline-none"
+              className="glass-input bg-background/90 h-10 sm:h-12 border-white/30 rounded-lg px-4 flex-1 text-xs sm:text-sm text-foreground focus:outline-none"
             />
             <Button
               type="submit"
               disabled={submitting}
-              className="glass-button text-inverse px-8 h-12 transition-all hover:scale-105 border border-white/20"
+              className="glass-button text-inverse px-5 sm:px-8 h-10 sm:h-12 transition-all hover:scale-105 border border-white/20 text-xs sm:text-sm font-semibold w-full sm:w-auto"
             >
               {submitting ? "..." : section.settings?.buttonText || "Subscribe"}
             </Button>

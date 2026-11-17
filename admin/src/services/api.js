@@ -1,4 +1,3 @@
-// const BASE_URL = "http://localhost:5000/api";
 const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL.replace(/\/$/, "")}/api` : "https://naashyol-backend.onrender.com/api";
 
 /** Retrieve stored JWT */
@@ -99,6 +98,7 @@ const request = async (method, path, body = undefined, isRetry = false) => {
 // ─────────────────────────────────────────────
 export const authAPI = {
   login: (email, password) => request("POST", "/auth/login", { email, password }),
+  verify2FA: (email, code) => request("POST", "/auth/verify-2fa", { email, code }),
   register: (data) => request("POST", "/auth/register", data),
   getMe: () => request("GET", "/auth/me"),
 };
@@ -303,7 +303,13 @@ export const supportAPI = {
   getAll: () => request("GET", "/support-tickets"),
   getMyTickets: () => request("GET", "/support-tickets/my-tickets"),
   create: (data) => request("POST", "/support-tickets", data),
-  reply: (id, message, status, image) => request("PUT", `/support-tickets/${id}/reply`, { message, status, image }),
+  reply: (id, message, status, image) =>
+    request("PUT", `/support-tickets/${id}/reply`, {
+      message,
+      status,
+      image,
+      attachments: image ? [image] : [],
+    }),
   updateStatus: (id, status) => request("PUT", `/support-tickets/${id}/status`, { status }),
 };
 
@@ -396,7 +402,8 @@ export const warehousesAPI = {
   getById: (id) => request("GET", `/warehouses/${id}`),
   create: (data) => request("POST", "/warehouses", data),
   update: (id, data) => request("PUT", `/warehouses/${id}`, data),
-  delete: (id) => request("DELETE", `/warehouses/${id}`),
+  delete: (id, data) => request("DELETE", `/warehouses/${id}${data?.targetWarehouseId ? `?targetWarehouseId=${data.targetWarehouseId}` : ""}`, data),
+  transferStock: (id, data) => request("POST", `/warehouses/${id}/transfer-stock`, data),
 };
 
 // ─────────────────────────────────────────────

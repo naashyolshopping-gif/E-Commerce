@@ -584,13 +584,10 @@
   }
 }
 
-/* Touch-friendly tap targets on mobile */
-@media (max-width: 768px) {
-  button,
-  a {
-    min-height: 44px;
-    min-width: 44px;
-  }
+/* Touch-friendly tap targets on mobile (explicit class only, avoid blanket button/a overrides) */
+.touch-target {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 /* Safe area insets for notched devices */

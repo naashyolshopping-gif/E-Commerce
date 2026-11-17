@@ -4,6 +4,7 @@ import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Warehouse from "../models/Warehouse.js";
 import Faq from "../models/Faq.js";
+import { notifyInventoryUpdated } from "../services/realtimeService.js";
 
 // Helper to determine status from stock
 export const calculateStatus = (stock, reorderPoint = 10) => {
@@ -13,24 +14,9 @@ export const calculateStatus = (stock, reorderPoint = 10) => {
 };
 
 // Helper to sync product/inventory FAQs to the CMS FAQ collection
+// NOTE: Product FAQs must strictly stay on the individual product and NOT appear on CMS FAQ page
 export const syncFaqsToCms = async (faqs, category = "Products") => {
-  if (!Array.isArray(faqs) || faqs.length === 0) return;
-  for (const f of faqs) {
-    const q = typeof f?.question === "string" ? f.question.trim() : "";
-    const a = typeof f?.answer === "string" ? f.answer.trim() : "";
-    if (q && a) {
-      await Faq.findOneAndUpdate(
-        { question: q },
-        {
-          question: q,
-          answer: a,
-          category: category || "Products",
-          status: "Active",
-        },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
-      );
-    }
-  }
+  return;
 };
 
 // Helper to auto-heal inventory items whose linked product no longer exists in Product collection
@@ -368,6 +354,15 @@ export const adjustStock = asyncHandler(async (req, res) => {
       { $set: { "variants.0.currentStock": newStock } }
     );
 
+    // Real-time synchronization event for stock adjustment
+    notifyInventoryUpdated({
+      productId: item.product || null,
+      sku: item.sku,
+      currentStock: newStock,
+      reorderPoint: item.reorderPoint || 10,
+      title: item.title,
+    });
+
     // Sync stock with warehouse
     if (item.warehouse) {
       try {
@@ -460,6 +455,10 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
     if (req.body.brand) updates.brand = req.body.brand;
     if (req.body.description) updates.description = req.body.description;
     if (req.body.faqs !== undefined) updates.faqs = item.faqs;
+    if (req.body.warehouse) {
+      updates.warehouse = req.body.warehouse;
+      updates["variants.0.warehouse"] = req.body.warehouse;
+    }
     if (req.body.price !== undefined) updates["variants.0.sellingPrice"] = Number(req.body.price);
     if (req.body.currentStock !== undefined) updates["variants.0.currentStock"] = Number(req.body.currentStock);
 

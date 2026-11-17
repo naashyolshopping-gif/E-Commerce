@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { inventoryAPI, categoriesAPI, vendorsAPI, warehousesAPI, uploadAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
+import { useRealtimeInventory } from "../context/SocketContext";
 
 import {
   Search, Download, Upload, Plus, Eye, SlidersHorizontal, Pencil,
@@ -2045,6 +2046,10 @@ export default function InventoryManagement() {
       })
       .catch(() => { });
   }, []);
+
+  useRealtimeInventory(() => {
+    fetchInventory();
+  });
 
   const [showAdd, setShowAdd] = useState(false);
   const [detailItem, setDetailItem] = useState(null);

@@ -4,7 +4,46 @@ import { cmsAPI, uploadAPI, blogCategoriesAPI, settingsAPI } from "../services/a
 import HomePageSectionManager from "../components/HomePageSectionManager";
 import TopOffers from "./TopOffers";
 
-const TABS = ["Home Page", "Banners", "Top Offers", "Blog", "FAQ", "Footer"];
+const TABS = ["Home Page", "Top Offers", "Blog", "FAQ", "Footer"];
+
+export const HELP_CENTER_FAQ_CATEGORIES = {
+  "Orders & Shipping": [
+    "Track my order",
+    "Shipping options",
+    "Delivery times",
+    "Order status"
+  ],
+  "Returns & Refunds": [
+    "Return policy",
+    "Refund process",
+    "Exchange items",
+    "Return shipping"
+  ],
+  "Payment & Pricing": [
+    "Payment methods",
+    "Pricing info",
+    "Coupons & discounts",
+    "Billing issues"
+  ],
+  "Account & Security": [
+    "Reset password",
+    "Account settings",
+    "Security tips",
+    "Privacy settings"
+  ],
+  "Products": [
+    "Product info",
+    "Size guides",
+    "Product care",
+    "Availability"
+  ],
+  "Technical Support": [
+    "Website issues",
+    "App support",
+    "Browser compatibility",
+    "Mobile app"
+  ]
+};
 
 export default function ContentManagement() {
   const [activeTab, setActiveTab] = useState("Home Page");
@@ -20,7 +59,15 @@ export default function ContentManagement() {
   const [editPost, setEditPost] = useState(null);
 
   const [newPostData, setNewPostData] = useState({ title: "", excerpt: "", content: "", image: "", category: "Technology", status: "Published" });
-  const [newFaqData, setNewFaqData] = useState({ question: "", answer: "", category: "Orders", status: "Active" });
+  const [newFaqData, setNewFaqData] = useState({
+    question: "",
+    answer: "",
+    category: "Returns & Refunds",
+    subcategory: "Return policy",
+    status: "Active"
+  });
+  const [editFaq, setEditFaq] = useState(null);
+  const [faqCategoryFilter, setFaqCategoryFilter] = useState("All");
 
   const [editBanner, setEditBanner] = useState(null);
   const [createBanner, setCreateBanner] = useState(false);
@@ -178,18 +225,52 @@ export default function ContentManagement() {
   };
 
   const handleCreateFaqSubmit = async () => {
-    if (!newFaqData.question || !newFaqData.answer) {
+    if (!newFaqData.question?.trim() || !newFaqData.answer?.trim()) {
       toast.error("Question and answer are required");
       return;
     }
     try {
-      await cmsAPI.createFaq(newFaqData);
+      await cmsAPI.createFaq({
+        ...newFaqData,
+        question: newFaqData.question.trim(),
+        answer: newFaqData.answer.trim(),
+        category: newFaqData.category?.trim() || "Returns & Refunds",
+        subcategory: newFaqData.subcategory?.trim() || "",
+        status: newFaqData.status || "Active",
+      });
       toast.success("FAQ created successfully");
       setAddFaq(false);
-      setNewFaqData({ question: "", answer: "", category: "Orders", status: "Active" });
+      setNewFaqData({
+        question: "",
+        answer: "",
+        category: "Returns & Refunds",
+        subcategory: "Return policy",
+        status: "Active"
+      });
       fetchCMSData();
     } catch (err) {
       toast.error("Failed to create FAQ: " + err.message);
+    }
+  };
+
+  const handleUpdateFaqSubmit = async () => {
+    if (!editFaq || !editFaq.question?.trim() || !editFaq.answer?.trim()) {
+      toast.error("Question and answer are required");
+      return;
+    }
+    try {
+      await cmsAPI.updateFaq(editFaq._id, {
+        question: editFaq.question.trim(),
+        answer: editFaq.answer.trim(),
+        category: editFaq.category?.trim() || "Returns & Refunds",
+        subcategory: editFaq.subcategory?.trim() || "",
+        status: editFaq.status || "Active",
+      });
+      toast.success("FAQ updated successfully");
+      setEditFaq(null);
+      fetchCMSData();
+    } catch (err) {
+      toast.error("Failed to update FAQ: " + err.message);
     }
   };
 
@@ -574,56 +655,14 @@ export default function ContentManagement() {
         </div>
       )}
 
-      {/* Create Banner Modal */}
-      {createBanner && (
-        <CreateBannerModal
-          onClose={() => setCreateBanner(false)}
-          onSuccess={() => { setCreateBanner(false); fetchBanners(); }}
-        />
-      )}
-
-      {/* Edit Banner Modal */}
-      {editBanner && (
-        <EditBannerModal
-          banner={editBanner}
-          onClose={() => setEditBanner(null)}
-          onSuccess={() => { setEditBanner(null); fetchBanners(); }}
-        />
-      )}
-
-      {/* Banners Tab */}
-      {activeTab === "Banners" && (
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-            <h2 className="text-xl font-semibold text-gray-800">Promotional Banners</h2>
-            <button onClick={() => setCreateBanner(true)} className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors self-start sm:self-auto">
-              <span className="text-base font-bold">+</span>
-              <span>Add Banner</span>
-            </button>
-          </div>
-          {bannerLoading ? (
-            <div className="py-12 text-center text-gray-400">Loading banners...</div>
-          ) : banners.length === 0 ? (
-            <div className="py-12 text-center text-gray-400">No banners created yet.</div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {banners.map((banner, i) => (
-                <BannerCard
-                  key={banner._id || i}
-                  banner={banner}
-                  onEdit={() => setEditBanner(banner)}
-                  onToggle={() => toggleBannerStatus(banner)}
-                  onDelete={() => deleteBanner(banner._id)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Home Page Tab */}
       {activeTab === "Home Page" && (
         <HomePageSectionManager />
+      )}
+
+      {/* Top Offers Tab */}
+      {activeTab === "Top Offers" && (
+        <TopOffers />
       )}
 
       {/* Blog Tab */}
@@ -768,50 +807,98 @@ export default function ContentManagement() {
         </div>
       )}
 
-      {/* View FAQ Modal */}
-      {viewFaq && (
+      {/* Edit FAQ Modal */}
+      {editFaq && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40 p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 sm:p-8 relative" style={{ maxHeight: "95vh", overflowY: "auto" }}>
-            <button onClick={() => setViewFaq(null)} className="absolute top-5 right-5 text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
-            <h2 className="text-3xl font-bold text-gray-900 mb-1">View FAQ</h2>
-            <p className="text-sm text-gray-400 mb-5">View the details of the selected FAQ</p>
+            <button onClick={() => setEditFaq(null)} className="absolute top-5 right-5 text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
+            <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-1">Edit FAQ</h2>
+            <p className="text-sm text-gray-400 mb-5">Update question, answer, category, and subcategory</p>
 
             <div className="mb-4">
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Question</label>
-              <input readOnly value={viewFaq.question} className="w-full border-2 border-orange-400 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none" />
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Question <span className="text-red-400">*</span></label>
+              <input
+                value={editFaq.question || ""}
+                onChange={e => setEditFaq({ ...editFaq, question: e.target.value })}
+                className="w-full border-2 border-orange-400 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none"
+              />
             </div>
 
             <div className="mb-4">
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Answer</label>
-              <textarea readOnly value={viewFaq.answer} rows={4} className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white focus:outline-none resize-none" />
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Answer <span className="text-red-400">*</span></label>
+              <textarea
+                value={editFaq.answer || ""}
+                onChange={e => setEditFaq({ ...editFaq, answer: e.target.value })}
+                rows={4}
+                className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white focus:outline-none resize-none"
+              />
             </div>
 
-            <div className="mb-4">
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Category</label>
-              <div className="relative">
-                <select defaultValue={viewFaq.category} className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white focus:outline-none appearance-none">
-                  <option>Orders</option>
-                  <option>Returns</option>
-                  <option>Shipping</option>
-                  <option>Support</option>
-                  <option>Payments</option>
-                  <option>Products</option>
-                </select>
-                <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Category <span className="text-red-400">*</span></label>
+                <div className="relative">
+                  <select
+                    value={editFaq.category || Object.keys(HELP_CENTER_FAQ_CATEGORIES)[0]}
+                    onChange={e => {
+                      const newCat = e.target.value;
+                      const subList = HELP_CENTER_FAQ_CATEGORIES[newCat] || [];
+                      setEditFaq({
+                        ...editFaq,
+                        category: newCat,
+                        subcategory: subList[0] || ""
+                      });
+                    }}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-700 bg-white focus:outline-none appearance-none"
+                  >
+                    {Object.keys(HELP_CENTER_FAQ_CATEGORIES).map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Subcategory</label>
+                <div className="relative">
+                  <select
+                    value={editFaq.subcategory || ""}
+                    onChange={e => setEditFaq({ ...editFaq, subcategory: e.target.value })}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-700 bg-white focus:outline-none appearance-none"
+                  >
+                    <option value="">-- None / General --</option>
+                    {(HELP_CENTER_FAQ_CATEGORIES[editFaq.category] || []).map(sub => (
+                      <option key={sub} value={sub}>{sub}</option>
+                    ))}
+                  </select>
+                  <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
               </div>
             </div>
 
             <div className="flex items-center justify-between mb-6">
-              <label className="text-base font-semibold text-gray-700">Active</label>
-              <div className="relative w-12 h-6 rounded-full bg-orange-500 cursor-pointer">
-                <span className="absolute top-0.5 right-0.5 w-5 h-5 bg-white rounded-full shadow" />
-              </div>
+              <label className="text-sm font-semibold text-gray-700">Active Status</label>
+              <button
+                type="button"
+                onClick={() => setEditFaq(p => ({ ...p, status: p.status === "Active" ? "Inactive" : "Active" }))}
+                className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer ${
+                  editFaq.status === "Active" ? "bg-orange-500" : "bg-gray-300"
+                }`}
+              >
+                <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                  editFaq.status === "Active" ? "right-0.5" : "left-0.5"
+                }`} />
+              </button>
             </div>
 
-            <div className="flex justify-end">
-              <button onClick={() => setViewFaq(null)} className="px-6 py-2.5 text-sm font-semibold text-gray-700 hover:text-gray-900">Close</button>
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setEditFaq(null)} className="px-6 py-2.5 text-sm font-semibold text-gray-700 hover:text-gray-900">Cancel</button>
+              <button onClick={handleUpdateFaqSubmit} className="px-6 py-2.5 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-xl transition-colors">Save Changes</button>
             </div>
           </div>
         </div>
@@ -823,40 +910,89 @@ export default function ContentManagement() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 sm:p-8 relative" style={{ maxHeight: "95vh", overflowY: "auto" }}>
             <button onClick={() => setAddFaq(false)} className="absolute top-5 right-5 text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
             <h2 className="text-3xl font-bold text-gray-900 mb-1">Add New FAQ</h2>
-            <p className="text-sm text-gray-400 mb-5">Create a frequently asked question</p>
+            <p className="text-sm text-gray-400 mb-5">Create a frequently asked question with category and subcategory</p>
 
             <div className="mb-4">
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">Question <span className="text-red-400">*</span></label>
-              <input value={newFaqData.question} onChange={e => setNewFaqData({ ...newFaqData, question: e.target.value })} placeholder="Enter question" className="w-full border-2 border-orange-400 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none placeholder-gray-300" />
+              <input
+                value={newFaqData.question}
+                onChange={e => setNewFaqData({ ...newFaqData, question: e.target.value })}
+                placeholder="e.g. How does the return policy work ?"
+                className="w-full border-2 border-orange-400 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none placeholder-gray-300"
+              />
             </div>
 
             <div className="mb-4">
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">Answer <span className="text-red-400">*</span></label>
-              <textarea value={newFaqData.answer} onChange={e => setNewFaqData({ ...newFaqData, answer: e.target.value })} placeholder="Enter answer..." rows={4} className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300 resize-none placeholder-gray-300" />
+              <textarea
+                value={newFaqData.answer}
+                onChange={e => setNewFaqData({ ...newFaqData, answer: e.target.value })}
+                placeholder="Enter detailed answer..."
+                rows={4}
+                className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300 resize-none placeholder-gray-300"
+              />
             </div>
 
-            <div className="mb-4">
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Category</label>
-              <div className="relative">
-                <select value={newFaqData.category} onChange={e => setNewFaqData({ ...newFaqData, category: e.target.value })} className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white focus:outline-none appearance-none">
-                  <option value="Orders">Orders</option>
-                  <option value="Returns">Returns</option>
-                  <option value="Shipping">Shipping</option>
-                  <option value="Support">Support</option>
-                  <option value="Payments">Payments</option>
-                  <option value="Products">Products</option>
-                </select>
-                <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Category <span className="text-red-400">*</span></label>
+                <div className="relative">
+                  <select
+                    value={newFaqData.category}
+                    onChange={e => {
+                      const newCat = e.target.value;
+                      const subList = HELP_CENTER_FAQ_CATEGORIES[newCat] || [];
+                      setNewFaqData({
+                        ...newFaqData,
+                        category: newCat,
+                        subcategory: subList[0] || ""
+                      });
+                    }}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-700 bg-white focus:outline-none appearance-none"
+                  >
+                    {Object.keys(HELP_CENTER_FAQ_CATEGORIES).map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Subcategory</label>
+                <div className="relative">
+                  <select
+                    value={newFaqData.subcategory}
+                    onChange={e => setNewFaqData({ ...newFaqData, subcategory: e.target.value })}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-700 bg-white focus:outline-none appearance-none"
+                  >
+                    <option value="">-- None / General --</option>
+                    {(HELP_CENTER_FAQ_CATEGORIES[newFaqData.category] || []).map(sub => (
+                      <option key={sub} value={sub}>{sub}</option>
+                    ))}
+                  </select>
+                  <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
               </div>
             </div>
 
             <div className="flex items-center justify-between mb-6">
-              <label className="text-base font-semibold text-gray-700">Active</label>
-              <div className="relative w-12 h-6 rounded-full bg-orange-500 cursor-pointer">
-                <span className="absolute top-0.5 right-0.5 w-5 h-5 bg-white rounded-full shadow" />
-              </div>
+              <label className="text-sm font-semibold text-gray-700">Active</label>
+              <button
+                type="button"
+                onClick={() => setNewFaqData(p => ({ ...p, status: p.status === "Active" ? "Inactive" : "Active" }))}
+                className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer ${
+                  newFaqData.status === "Active" ? "bg-orange-500" : "bg-gray-300"
+                }`}
+              >
+                <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                  newFaqData.status === "Active" ? "right-0.5" : "left-0.5"
+                }`} />
+              </button>
             </div>
 
             <div className="flex justify-end gap-3">
@@ -871,58 +1007,92 @@ export default function ContentManagement() {
       {activeTab === "FAQ" && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-            <h2 className="text-xl font-semibold text-gray-800">Frequently Asked Questions</h2>
-            <button onClick={() => setAddFaq(true)} className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors self-start sm:self-auto">
-              <span className="text-base font-bold">+</span>
-              <span>Add FAQ</span>
-            </button>
+            <div>
+              <h2 className="text-xl font-semibold text-gray-800">Frequently Asked Questions</h2>
+              <p className="text-xs text-gray-400 mt-0.5">Manage Help Center questions, categories, and subcategories</p>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="relative">
+                <select
+                  value={faqCategoryFilter}
+                  onChange={e => setFaqCategoryFilter(e.target.value)}
+                  className="border border-gray-200 rounded-lg px-3 py-2 text-xs font-semibold text-gray-700 bg-white focus:outline-none appearance-none pr-8 cursor-pointer"
+                >
+                  <option value="All">All Categories</option>
+                  {Object.keys(HELP_CENTER_FAQ_CATEGORIES).map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+                <svg className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+              <button onClick={() => setAddFaq(true)} className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors self-start sm:self-auto shadow-sm">
+                <span className="text-base font-bold">+</span>
+                <span>Add FAQ</span>
+              </button>
+            </div>
           </div>
           <div className="flex flex-col gap-3">
-            {faqData.map((faq, i) => (
-              <div key={i} className="border border-gray-100 rounded-xl p-4 flex items-start gap-3">
-                <div className="shrink-0 w-9 h-9 rounded-full bg-orange-50 flex items-center justify-center mt-0.5">
-                  <svg className="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <h3 className="text-sm sm:text-base font-bold text-gray-900">{faq.question}</h3>
-                        <span className="bg-gray-100 text-gray-600 text-xs font-medium px-2.5 py-0.5 rounded-md">{faq.category}</span>
-                        <button
-                          onClick={() => handleToggleFaqStatus(faq)}
-                          title="Click to toggle status"
-                          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-                            (faq.status === "Active" || faq.isActive !== false)
-                              ? "bg-green-500 hover:bg-green-600 text-white"
-                              : "bg-gray-300 hover:bg-gray-400 text-gray-700"
-                          }`}
-                        >
-                          {faq.status === "Active" || faq.isActive !== false ? "Active" : "Inactive"}
+            {faqData
+              .filter(faq => {
+                if (faqCategoryFilter === "All") return true;
+                return (faq.category || "").toLowerCase() === faqCategoryFilter.toLowerCase();
+              })
+              .map((faq, i) => (
+                <div key={faq._id || i} className="border border-gray-100 hover:border-gray-200 rounded-xl p-4 flex items-start gap-3 bg-white shadow-xs transition-all">
+                  <div className="shrink-0 w-9 h-9 rounded-full bg-orange-50 flex items-center justify-center mt-0.5">
+                    <svg className="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                          <h3 className="text-sm sm:text-base font-bold text-gray-900">{faq.question}</h3>
+                          <span className="bg-orange-50 text-orange-700 border border-orange-200 text-xs font-semibold px-2.5 py-0.5 rounded-md">
+                            {faq.category || "General"}
+                          </span>
+                          {faq.subcategory && (
+                            <span className="bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium px-2 py-0.5 rounded-md">
+                              {faq.subcategory}
+                            </span>
+                          )}
+                          <button
+                            onClick={() => handleToggleFaqStatus(faq)}
+                            title="Click to toggle status"
+                            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
+                              (faq.status === "Active" || faq.isActive !== false)
+                                ? "bg-green-500 hover:bg-green-600 text-white"
+                                : "bg-gray-300 hover:bg-gray-400 text-gray-700"
+                            }`}
+                          >
+                            {faq.status === "Active" || faq.isActive !== false ? "Active" : "Inactive"}
+                          </button>
+                        </div>
+                        <p className="text-sm text-gray-500 leading-relaxed">{faq.answer}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button onClick={() => setEditFaq(faq)} className="flex items-center border border-gray-200 hover:border-orange-300 bg-white text-gray-500 hover:text-orange-600 transition-colors p-1.5 rounded-lg" title="Edit FAQ">
+                          <EditIcon />
+                        </button>
+                        <button onClick={() => handleDeleteFaq(faq._id || faq.id)} className="flex items-center border border-gray-200 hover:border-red-300 bg-white text-red-400 hover:text-red-600 transition-colors p-1.5 rounded-lg" title="Delete FAQ">
+                          <TrashIcon />
                         </button>
                       </div>
-                      <p className="text-sm text-gray-500 leading-relaxed">{faq.answer}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button onClick={() => setViewFaq(faq)} className="flex items-center border border-gray-200 hover:border-orange-300 bg-white text-gray-500 hover:text-orange-600 transition-colors p-1.5 rounded-lg" title="Edit FAQ">
-                        <EditIcon />
-                      </button>
-                      <button onClick={() => handleDeleteFaq(faq._id || faq.id)} className="flex items-center border border-gray-200 hover:border-red-300 bg-white text-red-400 hover:text-red-600 transition-colors p-1.5 rounded-lg" title="Delete FAQ">
-                        <TrashIcon />
-                      </button>
                     </div>
                   </div>
                 </div>
+              ))}
+            {faqData.filter(faq => faqCategoryFilter === "All" || (faq.category || "").toLowerCase() === faqCategoryFilter.toLowerCase()).length === 0 && (
+              <div className="text-center py-10 text-gray-400 text-sm">
+                No FAQs found for category "{faqCategoryFilter}". Click "+ Add FAQ" to create one.
               </div>
-            ))}
+            )}
           </div>
         </div>
       )}
-
-      {/* Top Offers Tab */}
-      {activeTab === "Top Offers" && <TopOffers />}
 
       {/* Footer Management Tab */}
       {activeTab === "Footer" && <FooterManager />}
@@ -1266,7 +1436,7 @@ function FooterManager() {
             footerYoutube: res.footerYoutube || prev.footerYoutube,
             footerAddress: res.footerAddress || prev.footerAddress,
             footerPhone: res.footerPhone || prev.footerPhone,
-            footerEmail: res.footerEmail || prev.footerEmail,
+            footerEmail: res.supportEmail || res.footerEmail || prev.footerEmail,
             footerCredit: res.footerCredit || "Designed and Developed by SciPy Technologies",
             footerCopyright: res.footerCopyright || prev.footerCopyright,
           }));
@@ -1284,14 +1454,16 @@ function FooterManager() {
     if (!file) return;
     setUploadingLogo(true);
     try {
-      const data = new FormData();
-      data.append("image", file);
-      const res = await uploadAPI.uploadImage(data);
-      const url = res.imageUrl || res.url || res;
-      setForm((prev) => ({ ...prev, footerLogo: typeof url === "string" ? url : prev.footerLogo }));
-      toast.success("Footer logo uploaded successfully!");
+      const res = await uploadAPI.uploadImage(file);
+      const url = res.url || res.imageUrl || (typeof res === "string" ? res : "");
+      if (url) {
+        setForm((prev) => ({ ...prev, footerLogo: url }));
+        toast.success("Footer logo uploaded successfully!");
+      } else {
+        throw new Error("No URL returned from upload");
+      }
     } catch (err) {
-      toast.error("Failed to upload logo: " + err.message);
+      toast.error("Failed to upload logo: " + (err.message || "Upload failed"));
     } finally {
       setUploadingLogo(false);
     }
@@ -1301,7 +1473,11 @@ function FooterManager() {
     e.preventDefault();
     setSaving(true);
     try {
-      await settingsAPI.update(form);
+      await settingsAPI.update({
+        ...form,
+        supportEmail: form.footerEmail,
+        footerEmail: form.footerEmail,
+      });
       toast.success("Footer settings saved successfully!");
     } catch (err) {
       toast.error("Failed to save footer settings: " + err.message);
@@ -1340,7 +1516,7 @@ function FooterManager() {
         {/* Section 1: Logo & About Text */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
           <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>🏷️</span> Store Logo & Brand About (Item 57)
+            <span>🏷️</span> Store Logo & Brand About
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
@@ -1381,7 +1557,7 @@ function FooterManager() {
         {/* Section 2: Social Media Links & Icons */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
           <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>🌐</span> Social Media Links & Icons (Item 57)
+            <span>🌐</span> Social Media Links & Icons
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -1430,7 +1606,7 @@ function FooterManager() {
         {/* Section 3: Customer Service Links */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
           <h3 className="text-base font-bold text-gray-900 mb-2 flex items-center gap-2">
-            <span>🤝</span> Customer Service Links (Item 58)
+            <span>🤝</span> Customer Service Links
           </h3>
           <p className="text-xs text-gray-500 mb-3">
             The customer service column automatically links to core platform pages:
@@ -1460,7 +1636,7 @@ function FooterManager() {
         {/* Section 4: Contact Us */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
           <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>📍</span> Contact Us Details (Item 59)
+            <span>📍</span> Contact Us Details
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
@@ -1499,16 +1675,17 @@ function FooterManager() {
         {/* Section 5: Developer Credit & Copyright */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
           <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>🛡️</span> Developer Credit & Copyright (Item 60)
+            <span>🛡️</span> Developer Credit & Copyright
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">Developer Attribution Credit</label>
               <input
                 type="text"
-                value={form.footerCredit}
-                onChange={(e) => setForm({ ...form, footerCredit: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 font-semibold text-orange-600"
+                value="Designed and Developed by SciPy Technologies"
+                readOnly
+                disabled
+                className="w-full text-xs sm:text-sm p-2.5 bg-gray-100 border border-gray-300 rounded-lg font-semibold text-gray-600 cursor-not-allowed select-none"
                 placeholder="Designed and Developed by SciPy Technologies"
               />
             </div>

@@ -6,7 +6,9 @@ export const metadata = {
   title: "Global Premium - Your One-Stop Shop",
   description: "Shop the best products at Global Premium",
   icons: {
-    icon: "/favicon.ico",
+    icon: "/favicon.png",
+    shortcut: "/favicon.png",
+    apple: "/favicon.png",
   },
 };
 

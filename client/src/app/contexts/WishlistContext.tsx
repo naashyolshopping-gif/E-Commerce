@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { toast } from "sonner";
+import { showToast } from "../components/ui/sonner";
 import { wishlistApi } from "@/services/api";
 
 export interface WishlistItem {
@@ -36,9 +37,9 @@ function mapWishlistItem(item: any): WishlistItem {
     price: Number(v.sellingPrice || item.offerPrice || item.price || 0),
     originalPrice: item.originalPrice || (item.offerPrice ? v.sellingPrice : undefined),
     image: v.image || (Array.isArray(item.images) ? item.images[0] : item.image) || "https://placehold.co/400x400?text=No+Image",
-    category: typeof item.category === "object" ? item.category?.name : item.category || "",
-    rating: item.rating || 4.8,
-    reviews: item.reviewsCount || (Array.isArray(item.reviews) ? item.reviews.length : 12),
+    category: typeof item.category === "object" ? item.category?.name : (typeof item.category === "string" && !item.category.match(/^[0-9a-fA-F]{24}$/) ? item.category : ""),
+    rating: Number(item.rating) || 0,
+    reviews: Number(item.numReviews || item.reviewsCount || (Array.isArray(item.reviews) ? item.reviews.length : item.reviews) || 0),
   };
 }
 
@@ -76,8 +77,11 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Save wishlist to localStorage whenever it changes
+  const idsRef = useRef<Set<string>>(new Set());
+
+  // Keep idsRef updated with wishlist items
   useEffect(() => {
+    idsRef.current = new Set(wishlist.map((i) => i.id));
     localStorage.setItem("wishlist", JSON.stringify(wishlist));
   }, [wishlist]);
 
@@ -85,21 +89,20 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     const item = mapWishlistItem(product);
     if (!item.id) return;
 
-    let alreadyExists = false;
+    if (idsRef.current.has(item.id)) {
+      return; // Already in wishlist, ignore duplicate clicks
+    }
+
+    idsRef.current.add(item.id);
     setWishlist((prev) => {
-      if (prev.some((i) => i.id === item.id)) {
-        alreadyExists = true;
-        return prev;
-      }
+      if (prev.some((i) => i.id === item.id)) return prev;
       return [...prev, item];
     });
 
-    if (!alreadyExists) {
-      toast.success("Added to wishlist", {
-        id: `wishlist-${item.id}`,
-        description: item.name,
-      });
-    }
+    showToast.success("Added to wishlist", {
+      id: `wishlist-${item.id}`,
+      description: item.name,
+    });
 
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (token && item.id.match(/^[0-9a-fA-F]{24}$/)) {
@@ -111,11 +114,16 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     if (!productId) return;
     const cleanId = String(productId);
 
+    if (!idsRef.current.has(cleanId)) {
+      return; // Not in wishlist, ignore duplicate clicks
+    }
+
+    idsRef.current.delete(cleanId);
     const existingItem = wishlist.find((i) => i.id === cleanId);
     setWishlist((prev) => prev.filter((i) => i.id !== cleanId));
 
     if (existingItem) {
-      toast.success("Removed from wishlist", {
+      showToast.success("Removed from wishlist", {
         id: `wishlist-${cleanId}`,
         description: existingItem.name,
       });
@@ -131,8 +139,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     const item = mapWishlistItem(product);
     if (!item.id) return;
 
-    const exists = wishlist.some((i) => i.id === item.id);
-    if (exists) {
+    if (idsRef.current.has(item.id)) {
       removeFromWishlist(item.id);
     } else {
       addToWishlist(product);

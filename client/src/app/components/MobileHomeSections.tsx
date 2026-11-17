@@ -20,8 +20,8 @@ export function FeaturedProductsSection() {
             price: p.offerPrice || v.sellingPrice || p.price || 0,
             originalPrice: p.offerPrice ? p.price : undefined,
             category: p.category?.name || "Product",
-            rating: 4.8,
-            reviews: p.reviews?.length || 0,
+            rating: typeof p.rating === "number" ? p.rating : 0,
+            reviews: typeof p.numReviews === "number" ? p.numReviews : (p.reviews?.length || 0),
             badge: p.offerPrice ? "Sale" : p.featured ? "Featured" : undefined,
             bgColor: "bg-card",
           };

@@ -1,4 +1,72 @@
 import Warehouse from "../models/Warehouse.js";
+import Inventory from "../models/Inventory.js";
+import Product from "../models/Product.js";
+
+/**
+ * Dynamically computes and updates the live stock occupancy for a warehouse based on:
+ * - Products purchased from vendors assigned to this warehouse
+ * - Inventory items stored in this warehouse
+ * - Product variants currently in stock at this warehouse
+ */
+export const calculateWarehouseOccupancy = async (warehouse) => {
+  if (!warehouse) return 0;
+  const wId = warehouse._id.toString();
+  const wName = (warehouse.name || "").trim();
+  const wCode = (warehouse.code || "").trim();
+
+  const escapedName = wName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedCode = wCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  const whConditions = [
+    ...(wName ? [{ warehouse: wName }] : []),
+    ...(wCode ? [{ warehouse: wCode }] : []),
+    { warehouse: wId },
+    ...(escapedName ? [{ warehouse: new RegExp(`^${escapedName}$`, "i") }] : []),
+    ...(escapedCode ? [{ warehouse: new RegExp(`^${escapedCode}$`, "i") }] : []),
+  ];
+
+  // 1. Inventory stock
+  const invItems = await Inventory.find({ $or: whConditions }).select("currentStock sku");
+  const invStock = invItems.reduce((acc, it) => acc + (Number(it.currentStock) || 0), 0);
+
+  // 2. Product variants stock (includes vendor purchased products)
+  const prodConditions = [
+    ...whConditions,
+    ...(wName ? [{ "variants.warehouse": wName }] : []),
+    ...(wCode ? [{ "variants.warehouse": wCode }] : []),
+    { "variants.warehouse": wId },
+    ...(escapedName ? [{ "variants.warehouse": new RegExp(`^${escapedName}$`, "i") }] : []),
+    ...(escapedCode ? [{ "variants.warehouse": new RegExp(`^${escapedCode}$`, "i") }] : []),
+  ];
+
+  const prods = await Product.find({ $or: prodConditions }).select("warehouse variants");
+  let prodStock = 0;
+  for (const p of prods) {
+    for (const v of (p.variants || [])) {
+      const vWh = (v.warehouse || p.warehouse || "").trim();
+      const matches =
+        vWh === wName ||
+        vWh === wCode ||
+        vWh === wId ||
+        (wName && vWh.toLowerCase() === wName.toLowerCase()) ||
+        (wCode && vWh.toLowerCase() === wCode.toLowerCase());
+      if (matches) {
+        prodStock += (Number(v.currentStock) || 0);
+      }
+    }
+  }
+
+  // Live occupancy is the accurate stock held at this warehouse
+  const liveStock = Math.max(invStock, prodStock);
+
+  // Synchronize document in MongoDB if it differs
+  if (warehouse.currentOccupancy !== liveStock) {
+    await Warehouse.findByIdAndUpdate(warehouse._id, { currentOccupancy: liveStock });
+    warehouse.currentOccupancy = liveStock;
+  }
+
+  return liveStock;
+};
 
 // @desc    Get all warehouses (with auto-seeding if empty)
 // @route   GET /api/warehouses
@@ -23,7 +91,7 @@ export const getWarehouses = async (req, res) => {
           state: "Maharashtra",
           pincode: "400705",
           capacity: 50000,
-          currentOccupancy: 12400,
+          currentOccupancy: 0,
           status: "active",
         },
         {
@@ -37,7 +105,7 @@ export const getWarehouses = async (req, res) => {
           state: "Haryana",
           pincode: "122015",
           capacity: 35000,
-          currentOccupancy: 8900,
+          currentOccupancy: 0,
           status: "active",
         },
         {
@@ -51,7 +119,7 @@ export const getWarehouses = async (req, res) => {
           state: "Karnataka",
           pincode: "560100",
           capacity: 40000,
-          currentOccupancy: 15200,
+          currentOccupancy: 0,
           status: "active",
         },
       ];
@@ -64,7 +132,17 @@ export const getWarehouses = async (req, res) => {
       }
     }
 
-    res.status(200).json({ success: true, warehouses });
+    // Compute live stock occupancy for all returned warehouses dynamically
+    const warehousesWithLiveOccupancy = await Promise.all(
+      warehouses.map(async (w) => {
+        const liveOccupancy = await calculateWarehouseOccupancy(w);
+        const wObj = w.toObject ? w.toObject() : { ...w };
+        wObj.currentOccupancy = liveOccupancy;
+        return wObj;
+      })
+    );
+
+    res.status(200).json({ success: true, warehouses: warehousesWithLiveOccupancy });
   } catch (error) {
     console.error("Error fetching warehouses:", error);
     res.status(500).json({ success: false, message: error.message });
@@ -79,7 +157,10 @@ export const getWarehouseById = async (req, res) => {
     if (!warehouse) {
       return res.status(404).json({ success: false, message: "Warehouse not found" });
     }
-    res.status(200).json({ success: true, warehouse });
+    const liveOccupancy = await calculateWarehouseOccupancy(warehouse);
+    const wObj = warehouse.toObject ? warehouse.toObject() : { ...warehouse };
+    wObj.currentOccupancy = liveOccupancy;
+    res.status(200).json({ success: true, warehouse: wObj });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -232,16 +313,164 @@ export const updateWarehouse = async (req, res) => {
   }
 };
 
-// @desc    Delete warehouse
+/**
+ * Helper to transfer all inventory and product variant stocks from source to target warehouse
+ */
+export const transferWarehouseStockHelper = async (sourceWarehouse, targetWarehouse) => {
+  const fromName = (sourceWarehouse.name || "").trim();
+  const fromCode = (sourceWarehouse.code || "").trim();
+  const fromId = sourceWarehouse._id.toString();
+
+  const toName = (targetWarehouse.name || "").trim();
+
+  const escapedName = fromName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedCode = fromCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  const whConditions = [
+    ...(fromName ? [{ warehouse: fromName }] : []),
+    ...(fromCode ? [{ warehouse: fromCode }] : []),
+    { warehouse: fromId },
+    ...(escapedName ? [{ warehouse: new RegExp(`^${escapedName}$`, "i") }] : []),
+    ...(escapedCode ? [{ warehouse: new RegExp(`^${escapedCode}$`, "i") }] : []),
+  ];
+
+  // 1. Transfer Inventory items
+  const invRes = await Inventory.updateMany({ $or: whConditions }, { $set: { warehouse: toName } });
+
+  // 2. Transfer Product variants
+  const prodConditions = [
+    ...whConditions,
+    ...(fromName ? [{ "variants.warehouse": fromName }] : []),
+    ...(fromCode ? [{ "variants.warehouse": fromCode }] : []),
+    { "variants.warehouse": fromId },
+    ...(escapedName ? [{ "variants.warehouse": new RegExp(`^${escapedName}$`, "i") }] : []),
+    ...(escapedCode ? [{ "variants.warehouse": new RegExp(`^${escapedCode}$`, "i") }] : []),
+  ];
+
+  const prods = await Product.find({ $or: prodConditions });
+  let movedVariantsCount = 0;
+  for (const p of prods) {
+    let changed = false;
+    const pWh = (p.warehouse || "").trim();
+    if (
+      pWh === fromName ||
+      pWh === fromCode ||
+      pWh === fromId ||
+      (fromName && pWh.toLowerCase() === fromName.toLowerCase()) ||
+      (fromCode && pWh.toLowerCase() === fromCode.toLowerCase())
+    ) {
+      p.warehouse = toName;
+      changed = true;
+    }
+    for (const v of (p.variants || [])) {
+      const vWh = (v.warehouse || "").trim();
+      if (
+        vWh === fromName ||
+        vWh === fromCode ||
+        vWh === fromId ||
+        (fromName && vWh.toLowerCase() === fromName.toLowerCase()) ||
+        (fromCode && vWh.toLowerCase() === fromCode.toLowerCase())
+      ) {
+        v.warehouse = toName;
+        changed = true;
+        movedVariantsCount++;
+      }
+    }
+    if (changed) {
+      await p.save();
+    }
+  }
+
+  // Recalculate occupancy of both warehouses
+  await calculateWarehouseOccupancy(sourceWarehouse);
+  await calculateWarehouseOccupancy(targetWarehouse);
+
+  return {
+    inventoryItemsMoved: invRes.modifiedCount || 0,
+    productVariantsMoved: movedVariantsCount,
+  };
+};
+
+// @desc    Transfer all stock between warehouses
+// @route   POST /api/warehouses/:id/transfer-stock
+export const transferWarehouseStock = async (req, res) => {
+  try {
+    const warehouse = await Warehouse.findById(req.params.id);
+    if (!warehouse) {
+      return res.status(404).json({ success: false, message: "Source warehouse not found" });
+    }
+
+    const targetWarehouseId = req.body?.targetWarehouseId || req.body?.destinationWarehouseId;
+    if (!targetWarehouseId) {
+      return res.status(400).json({ success: false, message: "Destination warehouse ID is required" });
+    }
+
+    if (targetWarehouseId.toString() === warehouse._id.toString()) {
+      return res.status(400).json({ success: false, message: "Destination warehouse must be different from source warehouse" });
+    }
+
+    const targetWarehouse = await Warehouse.findById(targetWarehouseId);
+    if (!targetWarehouse) {
+      return res.status(404).json({ success: false, message: "Destination warehouse not found" });
+    }
+
+    const currentStock = await calculateWarehouseOccupancy(warehouse);
+    const result = await transferWarehouseStockHelper(warehouse, targetWarehouse);
+
+    res.status(200).json({
+      success: true,
+      message: `Successfully transferred ${currentStock.toLocaleString()} units of stock from "${warehouse.name}" to "${targetWarehouse.name}".`,
+      result,
+    });
+  } catch (error) {
+    console.error("Transfer warehouse stock error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Delete warehouse (requires moving stock first if warehouse holds inventory)
 // @route   DELETE /api/warehouses/:id
 export const deleteWarehouse = async (req, res) => {
   try {
-    const warehouse = await Warehouse.findByIdAndDelete(req.params.id);
+    const warehouse = await Warehouse.findById(req.params.id);
     if (!warehouse) {
       return res.status(404).json({ success: false, message: "Warehouse not found" });
     }
-    res.status(200).json({ success: true, message: "Warehouse deleted successfully" });
+
+    const liveStock = await calculateWarehouseOccupancy(warehouse);
+    const targetWarehouseId = req.body?.targetWarehouseId || req.query?.targetWarehouseId || req.body?.destinationWarehouseId;
+
+    if (liveStock > 0 && !targetWarehouseId) {
+      return res.status(400).json({
+        success: false,
+        hasStock: true,
+        stockCount: liveStock,
+        message: `Cannot delete warehouse holding active inventory (${liveStock.toLocaleString()} units remaining). Please move stock to another warehouse before deleting.`,
+      });
+    }
+
+    let transferMessage = "";
+    if (targetWarehouseId) {
+      if (targetWarehouseId.toString() === warehouse._id.toString()) {
+        return res.status(400).json({ success: false, message: "Please select a valid destination warehouse different from the warehouse being deleted." });
+      }
+
+      const targetWarehouse = await Warehouse.findById(targetWarehouseId);
+      if (!targetWarehouse) {
+        return res.status(404).json({ success: false, message: "Destination warehouse for stock transfer not found" });
+      }
+
+      await transferWarehouseStockHelper(warehouse, targetWarehouse);
+      transferMessage = ` All stock (${liveStock.toLocaleString()} units) was safely transferred to "${targetWarehouse.name}".`;
+    }
+
+    await Warehouse.findByIdAndDelete(warehouse._id);
+    res.status(200).json({
+      success: true,
+      message: `Warehouse "${warehouse.name}" deleted successfully.${transferMessage}`,
+    });
   } catch (error) {
+    console.error("Delete warehouse error:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 };

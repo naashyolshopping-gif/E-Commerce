@@ -25,12 +25,14 @@ import Coupons from "./pages/Coupons";
 import Referrers from "./pages/Referrers";
 import NewsletterSubscribers from "./pages/NewsletterSubscribers";
 import TopOffers from "./pages/TopOffers";
+import { SocketProvider } from "./context/SocketContext";
 
 
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <SocketProvider>
+        <Routes>
 
         <Route path="/login" element={<Login />} />
         <Route path="/" element={<Navigate to="/dashboard" />} />
@@ -66,6 +68,7 @@ function App() {
 
 
       </Routes>
+      </SocketProvider>
     </BrowserRouter>
   );
 }

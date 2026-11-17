@@ -10,6 +10,7 @@ export interface HeroSlide {
   id: string;
   bannerId?: string;
   image: string;
+  mobileImage?: string;
   title?: string;
   description?: string;
   buttonText?: string;
@@ -26,6 +27,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useEffect(() => {
+    if (slides.length <= 1) return;
     const timer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % slides.length);
     }, autoPlayInterval);
@@ -48,7 +50,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
   if (!slides || slides.length === 0) return null;
 
   return (
-    <div className="relative w-full h-[400px] md:h-[500px] lg:h-[600px] overflow-hidden group">
+    <div className="relative w-full h-[260px] xs:h-[320px] sm:h-[400px] md:h-[480px] lg:h-[560px] xl:h-[600px] overflow-hidden group select-none">
       {/* Slides */}
       <div className="relative w-full h-full">
         {slides.map((slide, index) => (
@@ -56,51 +58,66 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
             key={slide.id}
             className={`absolute inset-0 transition-all duration-700 ease-in-out ${
               index === currentSlide
-                ? "opacity-100 translate-x-0"
+                ? "opacity-100 translate-x-0 z-10"
                 : index < currentSlide
-                ? "opacity-0 -translate-x-full"
-                : "opacity-0 translate-x-full"
+                ? "opacity-0 -translate-x-full z-0"
+                : "opacity-0 translate-x-full z-0"
             }`}
           >
-            <img
-              src={slide.image}
-              alt={slide.title || `Slide ${index + 1}`}
-              className="w-full h-full object-cover"
-            />
+            {slide.mobileImage ? (
+              <picture className="w-full h-full">
+                <source media="(max-width: 640px)" srcSet={slide.mobileImage} />
+                <img
+                  src={slide.image}
+                  alt={slide.title || `Slide ${index + 1}`}
+                  className="w-full h-full object-cover object-center"
+                  loading={index === 0 ? "eager" : "lazy"}
+                  decoding="async"
+                />
+              </picture>
+            ) : (
+              <img
+                src={slide.image}
+                alt={slide.title || `Slide ${index + 1}`}
+                className="w-full h-full object-cover object-center"
+                loading={index === 0 ? "eager" : "lazy"}
+                decoding="async"
+              />
+            )}
             
             {/* Overlay for better text visibility */}
-            <div className="absolute inset-0 bg-inverse/10 dark:bg-inverse/30" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/25 to-transparent sm:bg-black/25" />
 
             {/* Text Content Overlay */}
             {(slide.title || slide.description || slide.buttonText) && (
               <div
                 className={`absolute inset-0 flex items-center px-4 sm:px-6 lg:px-8 ${
                   slide.textPosition === "left"
-                    ? "justify-start"
+                    ? "justify-start text-left"
                     : slide.textPosition === "right"
-                    ? "justify-end"
-                    : "justify-center"
+                    ? "justify-end text-right"
+                    : "justify-center text-center"
                 }`}
               >
                 <div
-                  className={`max-w-2xl ${
-                    slide.textPosition === "center" ? "text-center" : ""
+                  className={`max-w-xl md:max-w-2xl ${
+                    slide.textPosition === "center" ? "mx-auto text-center" : ""
                   }`}
                 >
                   {slide.title && (
-                    <h2 className="text-4xl md:text-5xl lg:text-6xl font-bold text-inverse mb-4 drop-shadow-lg">
+                    <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-5xl lg:text-6xl font-extrabold text-inverse mb-1.5 sm:mb-2 md:mb-4 drop-shadow-md leading-tight line-clamp-2 sm:line-clamp-3">
                       {slide.title}
                     </h2>
                   )}
                   {slide.description && (
-                    <p className="text-lg md:text-xl text-inverse/90 mb-6 drop-shadow-lg">
+                    <p className="text-xs xs:text-sm sm:text-base md:text-lg lg:text-xl text-inverse/90 mb-3 sm:mb-4 md:mb-6 drop-shadow-sm line-clamp-2 sm:line-clamp-3 max-w-lg">
                       {slide.description}
                     </p>
                   )}
                   {slide.buttonText && slide.buttonLink && (
                     <Button
-                      size="lg"
-                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse text-base md:text-lg h-12 md:h-14 px-6 md:px-8 shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
+                      size="sm"
+                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse text-xs sm:text-sm md:text-base font-bold h-8 sm:h-10 md:h-12 lg:h-14 px-3.5 sm:px-5 md:px-7 rounded-xl shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
                       style={{
                         WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
                         touchAction: 'manipulation',
@@ -127,51 +144,57 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
         ))}
       </div>
 
-      {/* Navigation Arrows */}
-      <Button
-        variant="secondary"
-        size="icon"
-        className="absolute left-4 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 md:opacity-100 transition-opacity bg-background/80 dark:bg-card/80 text-foreground backdrop-blur-sm hover:bg-background dark:hover:bg-card size-10 md:size-12 active:scale-95 touch-manipulation"
-        style={{
-          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
-          touchAction: 'manipulation',
-        }}
-        onClick={goToPrevious}
-      >
-        <ChevronLeft className="size-5 md:size-6" />
-      </Button>
-      <Button
-        variant="secondary"
-        size="icon"
-        className="absolute right-4 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 md:opacity-100 transition-opacity bg-background/80 dark:bg-card/80 text-foreground backdrop-blur-sm hover:bg-background dark:hover:bg-card size-10 md:size-12 active:scale-95 touch-manipulation"
-        style={{
-          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
-          touchAction: 'manipulation',
-        }}
-        onClick={goToNext}
-      >
-        <ChevronRight className="size-5 md:size-6" />
-      </Button>
-
-      {/* Dots Navigation */}
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2">
-        {slides.map((_, index) => (
-          <button
-            key={index}
-            onClick={() => goToSlide(index)}
-            className={`transition-all duration-300 rounded-full touch-manipulation active:scale-90 ${
-              index === currentSlide
-                ? "w-8 h-2 bg-[var(--primary-color)]"
-                : "w-2 h-2 bg-background/60 hover:bg-background/80"
-            }`}
+      {/* Navigation Arrows - Translucent sleek pills */}
+      {slides.length > 1 && (
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute left-1.5 sm:left-3 md:left-4 top-1/2 -translate-y-1/2 opacity-75 md:opacity-0 group-hover:opacity-100 hover:opacity-100 transition-all bg-black/40 hover:bg-black/70 text-white backdrop-blur-md border border-white/20 rounded-full size-7 sm:size-9 md:size-10 active:scale-95 touch-manipulation shadow-md z-20 cursor-pointer"
             style={{
               WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
               touchAction: 'manipulation',
             }}
-            aria-label={`Go to slide ${index + 1}`}
-          />
-        ))}
-      </div>
+            onClick={goToPrevious}
+            aria-label="Previous slide"
+          >
+            <ChevronLeft className="size-3.5 sm:size-5 text-white" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute right-1.5 sm:right-3 md:right-4 top-1/2 -translate-y-1/2 opacity-75 md:opacity-0 group-hover:opacity-100 hover:opacity-100 transition-all bg-black/40 hover:bg-black/70 text-white backdrop-blur-md border border-white/20 rounded-full size-7 sm:size-9 md:size-10 active:scale-95 touch-manipulation shadow-md z-20 cursor-pointer"
+            style={{
+              WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+              touchAction: 'manipulation',
+            }}
+            onClick={goToNext}
+            aria-label="Next slide"
+          >
+            <ChevronRight className="size-3.5 sm:size-5 text-white" />
+          </Button>
+
+          {/* Dots Navigation */}
+          <div className="absolute bottom-2 sm:bottom-3 md:bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-1 sm:gap-1.5 md:gap-2 px-2 sm:px-2.5 py-1 bg-black/25 backdrop-blur-xs rounded-full z-20">
+            {slides.map((_, index) => (
+              <button
+                key={index}
+                onClick={() => goToSlide(index)}
+                className={`transition-all duration-300 rounded-full touch-manipulation active:scale-90 cursor-pointer ${
+                  index === currentSlide
+                    ? "w-4 sm:w-6 md:w-8 h-1 sm:h-1.5 bg-[var(--primary-color)]"
+                    : "w-1.5 sm:w-2 h-1 sm:h-1.5 bg-white/60 hover:bg-white/95"
+                }`}
+                style={{
+                  WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                  touchAction: 'manipulation',
+                }}
+                aria-label={`Go to slide ${index + 1}`}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

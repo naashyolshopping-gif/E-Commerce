@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { User, Package, Heart, Gift, Settings, LogOut, Mail, Phone, MapPin, Award, RotateCcw, AlertCircle, CheckCircle2, Clock, XCircle, Ticket, Star, TrendingUp, Zap, Copy, Check, Share2, Users, Camera, Upload, Trash2, Loader2, Search, FileText, Eye, Truck, Printer, CreditCard } from "lucide-react";
+import { User, Package, Heart, Gift, Settings, LogOut, Mail, Phone, MapPin, Award, RotateCcw, AlertCircle, CheckCircle2, Clock, XCircle, Ticket, Star, TrendingUp, Zap, Copy, Check, Share2, Users, Camera, Upload, Trash2, Loader2, Search, FileText, Eye, EyeOff, Truck, Printer, CreditCard, Plus, Pencil } from "lucide-react";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -9,15 +9,36 @@ import { Label } from "../components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Separator } from "../components/ui/separator";
 import { Badge } from "../components/ui/badge";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
-import { addressesApi, ordersApi, returnsApi, reviewsApi, referralsApi, couponsApi, uploadApi, paymentsApi, authApi } from "../../services/api";
+import { addressesApi, ordersApi, returnsApi, reviewsApi, referralsApi, couponsApi, uploadApi, paymentsApi, authApi, settingsApi } from "../../services/api";
 import { toast } from "sonner";
 import { OrdersPage } from "./OrdersPage";
+import { WishlistPage } from "./WishlistPage";
+import { CouponsReferralsPage } from "./CouponsReferralsPage";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "../components/ui/dialog";
+
+const VALID_TABS = ["profile", "orders", "returns", "reviews", "wishlist", "rewards"];
 
 export function AccountPage() {
   const navigate = useRouter();
+  const searchParams = useSearchParams();
+  const paramTab = searchParams?.get("tab");
+  const [activeTab, setActiveTab] = useState(
+    paramTab && VALID_TABS.includes(paramTab) ? paramTab : "profile"
+  );
+
+  useEffect(() => {
+    const tab = searchParams?.get("tab");
+    if (tab && VALID_TABS.includes(tab)) {
+      setActiveTab(tab);
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (val: string) => {
+    setActiveTab(val);
+    navigate.replace(`/account?tab=${val}`, { scroll: false });
+  };
   const { user, loading: authLoading, updateUser, updateAvatar, logout } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -26,10 +47,24 @@ export function AccountPage() {
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState({ street: "", city: "", state: "", pincode: "" });
   const [addressId, setAddressId] = useState<string | null>(null);
+  const [addressesList, setAddressesList] = useState<any[]>([]);
+  const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [addressForm, setAddressForm] = useState({
+    fullName: "",
+    phone: "",
+    street: "",
+    city: "",
+    state: "",
+    pincode: "",
+    type: "Home",
+    isDefault: false,
+  });
+  const [savingAddrModal, setSavingAddrModal] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
   const [orders, setOrders] = useState<Array<{ _id: string; orderNumber?: string; returnStatus?: string; items: Array<{ title?: string; quantity: number; price: number; attributes?: Array<{ name: string; value: string }> }>; totalAmount: number; orderStatus: string; createdAt: string }>>([]);
-  const [returns, setReturns] = useState<Array<{ id: string; orderNumber: string; productName: string; status: string; requestDate: string; refundAmount: number; reason: string }>>([]);
+  const [returns, setReturns] = useState<Array<{ id: string; orderNumber: string; productName: string; status: string; requestDate: string; refundAmount: number; reason: string; isForceReturn?: boolean; adminNotes?: string }>>([]);
   const [reviews, setReviews] = useState<Array<{ _id: string; rating: number; comment: string; isApproved: boolean; createdAt: string; product?: { title?: string } }>>([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [referralStats, setReferralStats] = useState<any>(null);
@@ -38,7 +73,24 @@ export function AccountPage() {
   const [userCoupons, setUserCoupons] = useState<any[]>([]);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [gdprEnabled, setGdprEnabled] = useState(true);
+  const [exportingData, setExportingData] = useState(false);
+
+  const fetchAddresses = () => {
+    addressesApi.list()
+      .then((items) => {
+        const list = Array.isArray(items) ? items : [];
+        setAddressesList(list);
+        const def = (list.find((a: any) => a.isDefault) || list[0]) as any;
+        if (def) {
+          setAddressId(def._id || null);
+          setAddress({ street: def.street || "", city: def.city || "", state: def.state || "", pincode: def.pincode || "" });
+        }
+      })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
     if (!authLoading && !user) navigate.replace("/login?redirect=/account");
@@ -50,17 +102,7 @@ export function AccountPage() {
     setEmail(user.email || "");
     setPhone(user.phone || "");
 
-    addressesApi.list()
-      .then((items) => {
-        const saved = items[0] as { _id?: string; phone?: string; street?: string; city?: string; state?: string; pincode?: string } | undefined;
-        if (!saved) return;
-        setAddressId(saved._id || null);
-        if (!user.phone && saved.phone) {
-          setPhone(saved.phone);
-        }
-        setAddress({ street: saved.street || "", city: saved.city || "", state: saved.state || "", pincode: saved.pincode || "" });
-      })
-      .catch(() => undefined);
+    fetchAddresses();
 
     referralsApi.stats()
       .then((data) => setReferralStats(data))
@@ -74,14 +116,16 @@ export function AccountPage() {
     Promise.all([ordersApi.myOrders(), returnsApi.myReturns(), reviewsApi.myReviews()])
       .then(([ordersData, returnsData, reviewsData]) => {
         setOrders(ordersData);
-        setReturns(returnsData.map((item) => ({
+        setReturns(returnsData.map((item: any) => ({
           id: item._id,
           orderNumber: (item.orderId as any)?.orderNumber || (item.orderId?._id ? `ORD-${item.orderId._id.slice(-6).toUpperCase()}` : (item.orderId ? `ORD-${String(item.orderId).slice(-6).toUpperCase()}` : "Order")),
-          productName: item.items?.map((entry) => entry.productId?.title || "Product").join(", ") || "Returned product",
+          productName: item.items?.map((entry: any) => entry.productId?.title || "Product").join(", ") || "Returned product",
           status: item.status,
           requestDate: item.createdAt,
           refundAmount: item.refundAmount || 0,
-          reason: item.reason || "Return requested",
+          reason: item.reason || (item.isForce ? "Force Return / Refund" : "Return requested"),
+          isForceReturn: Boolean(item.isForce || item.tag?.includes("Force") || item.type?.includes("Force")),
+          adminNotes: item.adminNotes || "",
         })));
         setReviews(reviewsData);
       })
@@ -119,6 +163,117 @@ export function AccountPage() {
     }
   };
 
+  const handleOpenAddAddress = () => {
+    setEditingAddressId(null);
+    setAddressForm({
+      fullName: name || user?.name || "",
+      phone: phone || user?.phone || "",
+      street: "",
+      city: "",
+      state: "",
+      pincode: "",
+      type: "Home",
+      isDefault: addressesList.length === 0,
+    });
+    setAddressModalOpen(true);
+  };
+
+  const handleOpenEditAddress = (addr: any) => {
+    setEditingAddressId(addr._id);
+    setAddressForm({
+      fullName: addr.fullName || name || "",
+      phone: addr.phone || phone || "",
+      street: addr.street || "",
+      city: addr.city || "",
+      state: addr.state || "",
+      pincode: addr.pincode || "",
+      type: addr.type || "Home",
+      isDefault: Boolean(addr.isDefault),
+    });
+    setAddressModalOpen(true);
+  };
+
+  const handleSaveAddressModal = async () => {
+    if (
+      !addressForm.fullName.trim() ||
+      !addressForm.phone.trim() ||
+      !addressForm.street.trim() ||
+      !addressForm.city.trim() ||
+      !addressForm.state.trim() ||
+      !addressForm.pincode.trim()
+    ) {
+      toast.error("Please fill in all address fields");
+      return;
+    }
+    setSavingAddrModal(true);
+    try {
+      if (editingAddressId) {
+        await addressesApi.update(editingAddressId, addressForm);
+        toast.success("Address updated successfully!");
+      } else {
+        await addressesApi.add(addressForm);
+        toast.success("Address added successfully!");
+      }
+      setAddressModalOpen(false);
+      fetchAddresses();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save address");
+    } finally {
+      setSavingAddrModal(false);
+    }
+  };
+
+  const handleSetDefaultAddress = async (id: string) => {
+    try {
+      await addressesApi.update(id, { isDefault: true });
+      toast.success("Default address updated!");
+      fetchAddresses();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to set default address");
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    try {
+      await addressesApi.delete(id);
+      toast.success("Address removed!");
+      fetchAddresses();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete address");
+    }
+  };
+
+  useEffect(() => {
+    settingsApi.get()
+      .then((s: any) => {
+        if (s && s.gdpr !== undefined) {
+          setGdprEnabled(s.gdpr !== false);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleExportData = async () => {
+    try {
+      setExportingData(true);
+      const data = await authApi.exportData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `nashyol-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast.success("Personal data exported successfully!");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to export data");
+    } finally {
+      setExportingData(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     if (!deletePassword) {
       toast.error("Please enter your account password to confirm deletion.");
@@ -131,7 +286,12 @@ export function AccountPage() {
       await logout();
       navigate.push("/login");
     } catch (err: any) {
-      toast.error(err.message || "Failed to delete account");
+      const errMsg = err?.response?.data?.message || err?.message || "";
+      if (errMsg.toLowerCase().includes("password") || errMsg.toLowerCase().includes("incorrect") || errMsg.toLowerCase().includes("invalid")) {
+        toast.error("Incorrect password! Account deletion cancelled.");
+      } else {
+        toast.error(errMsg || "Failed to delete account. Incorrect password.");
+      }
     } finally {
       setDeletingAccount(false);
     }
@@ -338,7 +498,7 @@ export function AccountPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
-        <Tabs defaultValue="profile">
+        <Tabs value={activeTab} onValueChange={handleTabChange}>
           {/* Glassmorphic Tabs */}
           <TabsList className="glass-card grid w-full grid-cols-3 md:grid-cols-6 mb-6 md:mb-8 h-auto p-1.5 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-xl">
             <TabsTrigger value="profile" className="flex-col md:flex-row gap-1 md:gap-2 py-3 md:py-2.5 text-xs md:text-sm data-[state=active]:bg-gradient-to-r data-[state=active]:from-[var(--primary-color)] data-[state=active]:to-orange-600 data-[state=active]:text-inverse data-[state=active]:shadow-lg transition-all rounded-lg min-h-[60px] md:min-h-[48px]">
@@ -479,79 +639,284 @@ export function AccountPage() {
               </div>
             </div>
 
-            {/* Address Card with Glassmorphic Effect */}
+            {/* Delivery Addresses Management per Issue 40 */}
             <div className="glass-card p-5 md:p-7 max-w-2xl border border-gray-200/50 dark:border-gray-700/50 shadow-xl hover:shadow-2xl transition-shadow duration-300">
-              <div className="flex items-center gap-3 mb-5 md:mb-7">
-                <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-xl shadow-lg">
-                  <MapPin className="size-5 md:size-6 text-inverse" />
+              <div className="flex items-center justify-between gap-3 mb-5 md:mb-7 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-xl shadow-lg">
+                    <MapPin className="size-5 md:size-6 text-inverse" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl md:text-2xl font-bold text-foreground">
+                      Delivery Addresses
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Manage your delivery locations & select default shipping address
+                    </p>
+                  </div>
                 </div>
-                <h2 className="text-xl md:text-2xl font-bold text-foreground">
-                  Delivery Address
-                </h2>
+                <Button
+                  onClick={handleOpenAddAddress}
+                  className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-semibold text-xs sm:text-sm h-10 px-4 rounded-xl shadow-md gap-1.5"
+                >
+                  <Plus className="size-4" />
+                  <span>Add New Address</span>
+                </Button>
               </div>
-              
-              <div className="space-y-5">
-                <div className="space-y-2">
-                  <Label htmlFor="address" className="text-sm md:text-base font-semibold text-muted-foreground">
-                    Street Address
-                  </Label>
-                  <Input
-                    id="address"
-                    value={address.street}
-                    onChange={(event) => setAddress({ ...address, street: event.target.value })}
-                    className="glass-input w-full border-gray-300 dark:border-gray-600 focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/20 h-12 text-base" 
-                    placeholder="Enter your street address" 
-                  />
-                </div>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 md:gap-5">
-                  <div className="space-y-2 w-full">
-                    <Label htmlFor="city" className="text-sm md:text-base font-semibold text-muted-foreground">
-                      City
-                    </Label>
-                    <Input
-                      id="city"
-                      value={address.city}
-                      onChange={(event) => setAddress({ ...address, city: event.target.value })}
-                      className="glass-input w-full border-gray-300 dark:border-gray-600 focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/20 h-12 text-base" 
-                      placeholder="Enter city" 
-                    />
-                  </div>
-                  <div className="space-y-2 w-full">
-                    <Label htmlFor="state" className="text-sm md:text-base font-semibold text-muted-foreground">
-                      State
-                    </Label>
-                    <Input
-                      id="state"
-                      value={address.state}
-                      onChange={(event) => setAddress({ ...address, state: event.target.value })}
-                      className="glass-input w-full border-gray-300 dark:border-gray-600 focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/20 h-12 text-base" 
-                      placeholder="Enter state" 
-                    />
-                  </div>
-                  <div className="space-y-2 w-full">
-                    <Label htmlFor="zip" className="text-sm md:text-base font-semibold text-muted-foreground">
-                      ZIP Code
-                    </Label>
-                    <Input
-                      id="zip"
-                      value={address.pincode}
-                      onChange={(event) => setAddress({ ...address, pincode: event.target.value })}
-                      className="glass-input w-full border-gray-300 dark:border-gray-600 focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/20 h-12 text-base" 
-                      placeholder="Enter ZIP code" 
-                    />
-                  </div>
-                </div>
-                
-                <div className="pt-2">
-                  <Button onClick={saveAddress} disabled={savingAddress} className="w-full md:w-auto bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse shadow-lg hover:shadow-xl transition-all duration-300 h-12 px-8 text-base font-semibold">
-                    {savingAddress ? "Saving..." : "Save Address"}
+
+              {addressesList.length === 0 ? (
+                <div className="text-center py-8 px-4 border border-dashed border-border rounded-2xl bg-card/40">
+                  <MapPin className="size-10 text-muted-foreground/60 mx-auto mb-2" />
+                  <p className="text-sm font-semibold text-foreground">No saved addresses yet</p>
+                  <p className="text-xs text-muted-foreground mt-1 mb-4">Add your shipping address for fast 1-click checkout</p>
+                  <Button
+                    onClick={handleOpenAddAddress}
+                    variant="outline"
+                    className="border-orange-500/40 text-[var(--primary-color)] hover:bg-orange-500/10 text-xs font-semibold rounded-xl"
+                  >
+                    + Add Your First Address
                   </Button>
                 </div>
-              </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  {addressesList.map((addr: any) => (
+                    <div
+                      key={addr._id}
+                      className={`relative p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between ${
+                        addr.isDefault
+                          ? "bg-orange-500/5 dark:bg-orange-500/10 border-[var(--primary-color)] shadow-sm"
+                          : "bg-card/70 border-border hover:border-gray-400 dark:hover:border-gray-600"
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                          <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                            {addr.type || "Home"}
+                          </span>
+                          {addr.isDefault && (
+                            <Badge className="bg-emerald-600 text-white text-[10px] px-2 py-0.5 font-bold border-0">
+                              ✓ Default
+                            </Badge>
+                          )}
+                        </div>
+                        <h4 className="font-bold text-sm text-foreground mb-1">{addr.fullName}</h4>
+                        <p className="text-xs text-muted-foreground flex items-center gap-1 mb-2 font-mono">
+                          <Phone className="size-3" /> {addr.phone}
+                        </p>
+                        <p className="text-xs text-foreground/90 leading-relaxed">
+                          {addr.street}, {addr.city}, {addr.state} - <span className="font-mono font-semibold">{addr.pincode}</span>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-3 mt-3 border-t border-border/60 gap-2">
+                        {!addr.isDefault ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetDefaultAddress(addr._id)}
+                            className="text-xs text-[var(--primary-color)] hover:underline font-semibold cursor-pointer"
+                          >
+                            Set as Default
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">Primary Address</span>
+                        )}
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditAddress(addr)}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                            title="Edit Address"
+                          >
+                            <Pencil className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAddress(addr._id)}
+                            className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                            title="Delete Address"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Danger Zone: Permanent Account Deletion */}
+            {/* Address Dialog Modal */}
+            <Dialog open={addressModalOpen} onOpenChange={setAddressModalOpen}>
+              <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="text-lg font-bold text-foreground">
+                    {editingAddressId ? "Edit Delivery Address" : "Add New Delivery Address"}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground">
+                    Provide accurate contact and address details for smooth package delivery.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 pt-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Full Name *</Label>
+                      <Input
+                        value={addressForm.fullName}
+                        onChange={(e) => setAddressForm({ ...addressForm, fullName: e.target.value })}
+                        placeholder="e.g. John Doe"
+                        className="h-10 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Phone Number *</Label>
+                      <Input
+                        value={addressForm.phone}
+                        onChange={(e) => setAddressForm({ ...addressForm, phone: e.target.value })}
+                        placeholder="e.g. +971 50 123 4567"
+                        className="h-10 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Street / Building / Flat *</Label>
+                    <Input
+                      value={addressForm.street}
+                      onChange={(e) => setAddressForm({ ...addressForm, street: e.target.value })}
+                      placeholder="e.g. Flat 402, Al Barsha Heights, Street 12"
+                      className="h-10 text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">City *</Label>
+                      <Input
+                        value={addressForm.city}
+                        onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
+                        placeholder="Dubai"
+                        className="h-10 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">State / Emirate *</Label>
+                      <Input
+                        value={addressForm.state}
+                        onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
+                        placeholder="Dubai"
+                        className="h-10 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">ZIP / Pincode *</Label>
+                      <Input
+                        value={addressForm.pincode}
+                        onChange={(e) => setAddressForm({ ...addressForm, pincode: e.target.value })}
+                        placeholder="00000"
+                        className="h-10 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Address Type</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {["Home", "Office", "Other"].map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setAddressForm({ ...addressForm, type: t })}
+                          className={`h-9 rounded-xl text-xs font-semibold border transition-all ${
+                            addressForm.type === t
+                              ? "bg-[var(--primary-color)] text-white border-[var(--primary-color)] shadow-xs"
+                              : "bg-card border-border hover:bg-muted text-foreground"
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="checkbox"
+                      id="addr-is-default"
+                      checked={addressForm.isDefault}
+                      onChange={(e) => setAddressForm({ ...addressForm, isDefault: e.target.checked })}
+                      className="rounded border-gray-300 text-[var(--primary-color)] focus:ring-[var(--primary-color)] cursor-pointer"
+                    />
+                    <Label htmlFor="addr-is-default" className="text-xs cursor-pointer text-foreground">
+                      Make this my default shipping address
+                    </Label>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setAddressModalOpen(false)}
+                      disabled={savingAddrModal}
+                      className="text-xs h-10 px-4"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={handleSaveAddressModal}
+                      disabled={savingAddrModal}
+                      className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-semibold text-xs h-10 px-5 shadow-sm"
+                    >
+                      {savingAddrModal ? "Saving..." : editingAddressId ? "Update Address" : "Save Address"}
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+
+            {/* GDPR Data Privacy & Portability Section */}
+            {gdprEnabled && (
+              <div className="glass-panel p-6 md:p-8 max-w-2xl border border-border/80 rounded-3xl shadow-sm space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-2xl">
+                    <FileText className="size-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg md:text-xl font-bold text-foreground">
+                      Data Privacy & Compliance (GDPR)
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Download a machine-readable copy of your personal data or request account erasure
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+                  In compliance with GDPR Article 20 (Right to Data Portability), you can export all your personal profile details, saved addresses, orders, and reviews at any time.
+                </p>
+                <Button
+                  type="button"
+                  onClick={handleExportData}
+                  disabled={exportingData}
+                  variant="outline"
+                  className="border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-semibold text-xs md:text-sm h-11 px-5 gap-2 rounded-xl"
+                >
+                  {exportingData ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      <span>Exporting Data...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="size-4 rotate-180" />
+                      <span>Export My Personal Data (JSON)</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+
+            {/* Danger Zone: Permanent Account Deletion (Always available to users) */}
             <div className="p-6 md:p-8 max-w-2xl bg-red-50/80 dark:bg-red-950/20 border border-red-200/80 dark:border-red-900/60 rounded-3xl shadow-md space-y-4">
               <div className="flex items-center gap-3">
                 <div className="p-3 bg-red-500/10 dark:bg-red-500/20 rounded-2xl">
@@ -562,7 +927,7 @@ export function AccountPage() {
                     Danger Zone - Delete Account
                   </h3>
                   <p className="text-xs text-red-600/80 dark:text-red-300/80 mt-0.5">
-                    Permanently delete your profile and user account
+                    Permanently delete your profile and user account (Right to Erasure)
                   </p>
                 </div>
               </div>
@@ -597,10 +962,43 @@ export function AccountPage() {
                     <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-xl shadow-lg">
                       <RotateCcw className="size-5 md:size-6 text-inverse" />
                     </div>
-                    <h2 className="text-xl md:text-2xl font-bold text-foreground">
-                      Return Request
-                    </h2>
+                    <div>
+                      <h2 className="text-xl md:text-2xl font-bold text-foreground">
+                        {ret.isForceReturn ? "Force Return / Refund" : "Return Request"}
+                      </h2>
+                      {ret.isForceReturn && (
+                        <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold">
+                          Initiated by Administrator
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {ret.isForceReturn && (
+                    <div className="mb-5 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                      <RotateCcw className="size-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                      <div className="flex-1 space-y-1">
+                        <div className="font-bold flex items-center justify-between">
+                          <span>Force Return Initiated by Administrator</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                            Admin Action
+                          </span>
+                        </div>
+                        {ret.reason && (
+                          <p className="text-xs">
+                            <span className="font-semibold text-amber-950 dark:text-amber-100">Admin Reason: </span>
+                            <span>{ret.reason}</span>
+                          </p>
+                        )}
+                        {ret.adminNotes && (
+                          <p className="text-xs text-amber-800 dark:text-amber-300">
+                            <span className="font-semibold">Admin Notes: </span>
+                            <span>{ret.adminNotes}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   
                   <div className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
@@ -695,201 +1093,11 @@ export function AccountPage() {
           </TabsContent>
 
           <TabsContent value="wishlist">
-            <div className="glass-card p-8 md:p-12 text-center border border-gray-200/50 dark:border-gray-700/50 shadow-xl">
-              <div className="flex flex-col items-center gap-4">
-                <div className="p-6 bg-gradient-to-br from-pink-100 to-pink-200 dark:from-pink-900/30 dark:to-pink-800/30 rounded-full">
-                  <Heart className="size-12 text-pink-400 dark:text-pink-500" />
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-foreground mb-2">Your wishlist is empty</h3>
-                  <p className="text-muted-foreground mb-6">Save items you love for later</p>
-                  <Button 
-                    onClick={() => navigate.push("/products")}
-                    className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse shadow-lg active:scale-95 touch-manipulation"
-                    style={{
-                      WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
-                      touchAction: 'manipulation',
-                    }}
-                  >
-                    Browse Products
-                  </Button>
-                </div>
-              </div>
-            </div>
+            <WishlistPage hideHero={true} />
           </TabsContent>
 
-          <TabsContent value="rewards" className="space-y-6">
-            {/* Unique Referral Code Card */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-orange-600 via-amber-600 to-amber-500 text-white p-6 md:p-8 rounded-3xl shadow-2xl">
-              <div className="absolute top-0 right-0 -mt-10 -mr-10 w-48 h-48 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-2 max-w-xl">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold tracking-wider uppercase">
-                    <Gift className="size-3.5" /> Refer & Earn Rewards
-                  </div>
-                  <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-                    Your Unique Referral Code
-                  </h2>
-                  <p className="text-white/90 text-sm md:text-base leading-relaxed">
-                    Give this code to friends when they register an account. You earn <strong>100 referral points</strong> for each user who signs up with your code!
-                  </p>
-                </div>
-
-                <div className="bg-white/15 backdrop-blur-lg border border-white/30 p-4 md:p-5 rounded-2xl flex flex-col items-center gap-3 shrink-0">
-                  <span className="text-xs uppercase font-bold tracking-widest text-white/80">Referral Code</span>
-                  <div className="font-mono text-3xl md:text-4xl font-black tracking-widest text-white px-4 py-1.5 bg-black/20 rounded-xl border border-white/20 select-all">
-                    {user?.referralCode || referralStats?.referralCode || "NASHYOL"}
-                  </div>
-                  <div className="flex items-center gap-2 w-full">
-                    <Button
-                      onClick={() => {
-                        const code = user?.referralCode || referralStats?.referralCode || "";
-                        if (code) {
-                          navigator.clipboard.writeText(code);
-                          setCopiedCode(true);
-                          toast.success("Referral code copied to clipboard!");
-                          setTimeout(() => setCopiedCode(false), 2000);
-                        }
-                      }}
-                      className="flex-1 bg-white text-orange-600 hover:bg-white/90 font-bold rounded-xl shadow-md gap-1.5 h-10"
-                    >
-                      {copiedCode ? <Check className="size-4" /> : <Copy className="size-4" />}
-                      <span>{copiedCode ? "Copied" : "Copy Code"}</span>
-                    </Button>
-                    <Button
-                      onClick={() => {
-                        const code = user?.referralCode || referralStats?.referralCode || "";
-                        const url = typeof window !== "undefined" ? `${window.location.origin}/register?ref=${code}` : "";
-                        if (url) {
-                          navigator.clipboard.writeText(url);
-                          setCopiedLink(true);
-                          toast.success("Referral link copied!");
-                          setTimeout(() => setCopiedLink(false), 2000);
-                        }
-                      }}
-                      variant="outline"
-                      className="bg-white/20 hover:bg-white/30 text-white border-white/40 rounded-xl font-bold h-10 px-3"
-                      title="Copy registration link"
-                    >
-                      {copiedLink ? <Check className="size-4" /> : <Share2 className="size-4" />}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Referral Stats Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="glass-card p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl bg-gradient-to-br from-orange-500/10 to-transparent">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="p-2 bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-xl">
-                    <Zap className="size-5" />
-                  </div>
-                  <p className="text-muted-foreground text-sm font-semibold">Total Referral Points</p>
-                </div>
-                <p className="text-3xl md:text-4xl font-extrabold text-foreground">
-                  {referralStats?.points ?? user?.referralPoints ?? user?.walletBalance ?? 0}
-                  <span className="text-base font-semibold text-muted-foreground ml-1.5">pts</span>
-                </p>
-                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-1">Shown in rewards wallet</p>
-              </div>
-
-              <div className="glass-card p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="p-2 bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl">
-                    <Users className="size-5" />
-                  </div>
-                  <p className="text-muted-foreground text-sm font-semibold">Friends Referred</p>
-                </div>
-                <p className="text-3xl md:text-4xl font-extrabold text-foreground">
-                  {referralStats?.referralCount ?? user?.referralCount ?? (referralStats?.referrals?.length || 0)}
-                  <span className="text-base font-semibold text-muted-foreground ml-1.5">registered</span>
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">+100 pts for each signup</p>
-              </div>
-
-              <div className="glass-card p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="p-2 bg-purple-500/20 text-purple-600 dark:text-purple-400 rounded-xl">
-                    <Award className="size-5" />
-                  </div>
-                  <p className="text-muted-foreground text-sm font-semibold">Referral Status</p>
-                </div>
-                <p className="text-2xl md:text-3xl font-extrabold text-foreground">Active Member</p>
-                <p className="text-xs text-muted-foreground mt-1">Earn rewards on every friend</p>
-              </div>
-            </div>
-
-            {/* Referral Points History */}
-            <div className="glass-card p-6 md:p-8 border border-gray-200/50 dark:border-gray-700/50 shadow-xl rounded-2xl">
-              <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 shadow-lg rounded-xl">
-                    <Gift className="size-6 text-inverse" />
-                  </div>
-                  <div>
-                    <h2 className="text-2xl font-bold text-foreground">
-                      Referral Points & Activity
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                      Friends who registered using your referral code and points earned
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {referralStats?.referrals && referralStats.referrals.length > 0 ? (
-                <div className="space-y-3">
-                  {referralStats.referrals.map((ref: any, idx: number) => (
-                    <div key={ref._id || idx} className="flex items-center justify-between p-4 bg-card border border-border rounded-xl hover:shadow-md transition-shadow">
-                      <div className="flex items-center gap-4">
-                        <div className="p-2.5 bg-orange-100 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 rounded-xl font-bold text-sm">
-                          {(ref.name || "U").charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="font-bold text-foreground">{ref.name || "Friend"}</p>
-                          <p className="text-xs text-muted-foreground">Joined using your referral code · {ref.date}</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
-                          +{ref.points || 100} pts
-                        </span>
-                        <div className="text-[11px]">
-                          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold">
-                            {ref.status || "Rewarded"}
-                          </Badge>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-10 px-4 border border-dashed border-border rounded-2xl bg-muted/20">
-                  <div className="w-12 h-12 rounded-full bg-orange-100 dark:bg-orange-950/40 text-orange-600 mx-auto flex items-center justify-center mb-3">
-                    <Users className="size-6" />
-                  </div>
-                  <h3 className="font-bold text-foreground text-lg mb-1">No referrals yet</h3>
-                  <p className="text-sm text-muted-foreground max-w-md mx-auto mb-4">
-                    Share your unique referral code with friends and family. As soon as they register, you will receive referral points right here!
-                  </p>
-                  <Button
-                    onClick={() => {
-                      const code = user?.referralCode || referralStats?.referralCode || "";
-                      if (code) {
-                        navigator.clipboard.writeText(code);
-                        setCopiedCode(true);
-                        toast.success("Referral code copied!");
-                        setTimeout(() => setCopiedCode(false), 2000);
-                      }
-                    }}
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl"
-                  >
-                    <Copy className="size-4 mr-2" /> Copy Your Referral Code
-                  </Button>
-                </div>
-              )}
-            </div>
+          <TabsContent value="rewards">
+            <CouponsReferralsPage embedded={true} />
           </TabsContent>
         </Tabs>
       </div>
@@ -916,13 +1124,23 @@ export function AccountPage() {
               <Label className="text-xs font-semibold text-foreground">
                 Enter your account password to confirm deletion:
               </Label>
-              <Input
-                type="password"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder="Enter your password"
-                className="text-sm border-red-300 dark:border-red-800 focus:border-red-500 focus:ring-red-500/20"
-              />
+              <div className="relative">
+                <Input
+                  type={showDeletePassword ? "text" : "password"}
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="text-sm pr-10 border-red-300 dark:border-red-800 focus:border-red-500 focus:ring-red-500/20"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowDeletePassword(!showDeletePassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1 transition-colors"
+                  aria-label={showDeletePassword ? "Hide password" : "Show password"}
+                >
+                  {showDeletePassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">

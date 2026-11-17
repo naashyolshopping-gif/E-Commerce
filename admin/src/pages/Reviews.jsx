@@ -6,6 +6,7 @@ import {
   ChevronDown, X, RefreshCw, MessageSquare,
 } from "lucide-react";
 import { reviewsAPI } from "../services/api";
+import { useRealtimeReviews } from "../context/SocketContext";
 
 /* ─── Small reusable components ─────────────────────────────────────── */
 function StarRating({ rating, size = 14 }) {
@@ -181,6 +182,18 @@ export default function Reviews() {
   useEffect(() => {
     fetchReviews();
   }, []);
+
+  useRealtimeReviews({
+    onCreated: () => {
+      fetchReviews();
+    },
+    onUpdated: () => {
+      fetchReviews();
+    },
+    onDeleted: () => {
+      fetchReviews();
+    },
+  });
 
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth);

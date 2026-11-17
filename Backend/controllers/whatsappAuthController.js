@@ -37,7 +37,7 @@ export const phonePasswordLogin = async (req, res) => {
     }).select("+password");
 
     if (!user) {
-      return res.status(401).json({ message: "Invalid phone number or password" });
+      return res.status(404).json({ message: "User does not exist, please create an account", userNotFound: true });
     }
 
     if (user.isBlocked || user.isBanned) {
@@ -182,6 +182,13 @@ export const verifyRegistrationOTP = async (req, res) => {
     if (!phone || !otp || !name || !email || !password) {
       return res.status(400).json({
         message: "Phone, OTP, name, email, and password are all required for registration",
+      });
+    }
+
+    const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    if (!EMAIL_REGEX.test(String(email).trim())) {
+      return res.status(400).json({
+        message: "Please enter a valid email address (e.g. user@example.com), not a phone number or invalid text",
       });
     }
 

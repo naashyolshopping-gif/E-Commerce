@@ -65,10 +65,10 @@ export function CategoryPromoCarousel() {
     return (
       <button
         onClick={onClick}
-        className="hidden md:flex absolute left-2 lg:left-4 top-1/2 -translate-y-1/2 z-10 size-10 lg:size-12 rounded-full bg-background/90 dark:bg-card/90 backdrop-blur-sm hover:bg-background dark:hover:bg-card shadow-lg items-center justify-center transition-all duration-300 hover:scale-110"
+        className="hidden md:flex absolute left-2 lg:left-4 top-1/2 -translate-y-1/2 z-10 size-10 lg:size-11 rounded-full bg-black/25 hover:bg-black/55 text-white backdrop-blur-md border border-white/20 shadow-lg items-center justify-center transition-all duration-300 hover:scale-110"
         aria-label="Previous slide"
       >
-        <ChevronLeft className="size-5 lg:size-6 text-foreground" />
+        <ChevronLeft className="size-5 lg:size-6 text-white" />
       </button>
     );
   };
@@ -78,10 +78,10 @@ export function CategoryPromoCarousel() {
     return (
       <button
         onClick={onClick}
-        className="hidden md:flex absolute right-2 lg:right-4 top-1/2 -translate-y-1/2 z-10 size-10 lg:size-12 rounded-full bg-background/90 dark:bg-card/90 backdrop-blur-sm hover:bg-background dark:hover:bg-card shadow-lg items-center justify-center transition-all duration-300 hover:scale-110"
+        className="hidden md:flex absolute right-2 lg:right-4 top-1/2 -translate-y-1/2 z-10 size-10 lg:size-11 rounded-full bg-black/25 hover:bg-black/55 text-white backdrop-blur-md border border-white/20 shadow-lg items-center justify-center transition-all duration-300 hover:scale-110"
         aria-label="Next slide"
       >
-        <ChevronRight className="size-5 lg:size-6 text-foreground" />
+        <ChevronRight className="size-5 lg:size-6 text-white" />
       </button>
     );
   };

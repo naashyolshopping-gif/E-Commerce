@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
+import { MessageCircle } from "lucide-react";
 import { Header } from "./Header";
 import { Footer } from "./Footer";
 import { BottomNav } from "./BottomNav";
@@ -8,9 +9,22 @@ import { FilterDrawer } from "./FilterDrawer";
 import { useCart } from "../contexts/CartContext";
 import { CartDrawer } from "./CartDrawer";
 import { settingsApi } from "@/services/api";
+import { toast } from "sonner";
+import { useRealtimeCustomerNotifications } from "../contexts/SocketContext";
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {
   const [isMaintenance, setIsMaintenance] = useState(false);
+
+  useRealtimeCustomerNotifications((notif) => {
+    if (notif?.title) {
+      const notifId = `client_notif_${notif.id || notif.title}_${notif.message || ""}`;
+      toast.info(notif.title, {
+        id: notifId,
+        description: notif.message || undefined,
+        duration: 7000,
+      });
+    }
+  });
 
   useEffect(() => {
     settingsApi
@@ -55,14 +69,25 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-1 pb-16 md:pb-0">
         {children}
       </main>
-      {/* Footer - hidden on mobile */}
-      <div className="hidden md:block">
-        <Footer />
-      </div>
+      {/* Footer - visible on all devices */}
+      <Footer />
       {/* Bottom nav - only on mobile */}
       <div className="md:hidden">
-        <BottomNav />
+        <Suspense fallback={null}>
+          <BottomNav />
+        </Suspense>
       </div>
+      {/* Floating WhatsApp Contact Button (Per Issue 45) */}
+      <a
+        href="https://wa.me/971500000000"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="fixed bottom-20 md:bottom-6 right-5 z-40 bg-[#25D366] hover:bg-[#20bd5a] text-white p-3.5 rounded-full shadow-lg hover:shadow-2xl transition-all duration-300 hover:scale-110 flex items-center justify-center group active:scale-95"
+        aria-label="Contact us on WhatsApp"
+        title="Chat with us on WhatsApp"
+      >
+        <MessageCircle className="size-6 text-white group-hover:rotate-12 transition-transform" />
+      </a>
       {/* Global Filter Drawer */}
       <FilterDrawer />
       {/* Global Cart Drawer */}

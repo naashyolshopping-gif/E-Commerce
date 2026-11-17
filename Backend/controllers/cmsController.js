@@ -64,43 +64,64 @@ export const deletePage = asyncHandler(async (req, res) => {
 
 // --- FAQS ---
 export const getFaqs = asyncHandler(async (req, res) => {
-  let faqs = await Faq.find().sort({ createdAt: -1 });
-  if (faqs.length === 0) {
+  const query = {};
+  if (req.query.category && req.query.category !== "All") {
+    query.category = { $regex: new RegExp(`^${req.query.category.trim()}$`, "i") };
+  }
+  if (req.query.subcategory && req.query.subcategory !== "All") {
+    query.subcategory = { $regex: new RegExp(`^${req.query.subcategory.trim()}$`, "i") };
+  }
+
+  let faqs = await Faq.find(query).sort({ createdAt: -1 });
+  if (faqs.length === 0 && Object.keys(query).length === 0) {
     const defaultFaqs = [
       {
         question: "How do I track my order?",
         answer: "You can track your order by logging into your account and visiting the 'My Orders' section. Click on any order to view detailed tracking information.",
-        category: "Orders",
+        category: "Orders & Shipping",
+        subcategory: "Track my order",
         status: "Active",
       },
       {
-        question: "What is your return policy?",
-        answer: "We offer a 30-day return policy for most items. Products must be unused, in original packaging, and with all tags attached.",
-        category: "Returns",
+        question: "How does the return policy work ?",
+        answer: "Our return policy allows returns within 30 days of delivery for eligible items in their original condition with tags intact. You can initiate a return directly from the client Orders page or the Returns & Refunds portal with free courier pickup.",
+        category: "Returns & Refunds",
+        subcategory: "Return policy",
         status: "Active",
       },
       {
         question: "How long does shipping take?",
         answer: "Standard shipping typically takes 2-4 business days within the UAE. Free shipping is available on orders over AED 100.",
-        category: "Shipping",
+        category: "Orders & Shipping",
+        subcategory: "Shipping options",
         status: "Active",
       },
       {
         question: "What payment methods do you accept?",
-        answer: "We accept Credit/Debit cards (Visa, MasterCard), Stripe, and Cash on Delivery (COD) across the UAE.",
-        category: "Payments",
+        answer: "We accept Credit/Debit cards (Visa, MasterCard), Stripe, Apple Pay, and Cash on Delivery (COD) across the UAE.",
+        category: "Payment & Pricing",
+        subcategory: "Payment methods",
         status: "Active",
       },
       {
         question: "How do I apply a coupon code?",
         answer: "Enter your coupon code at checkout in the 'Have a coupon?' field and click 'Apply' to see instant savings.",
-        category: "Payments",
+        category: "Payment & Pricing",
+        subcategory: "Coupons & discounts",
         status: "Active",
       },
       {
         question: "How do I reset my password?",
-        answer: "Click 'Forgot Password' on the login page, enter your registered phone number, and follow the OTP instructions.",
-        category: "Account",
+        answer: "Click 'Forgot Password' on the login page, enter your registered email or phone, and follow the instructions.",
+        category: "Account & Security",
+        subcategory: "Reset password",
+        status: "Active",
+      },
+      {
+        question: "How can I check product availability?",
+        answer: "Live product availability and warehouse stock levels are displayed in real-time on every product page.",
+        category: "Products",
+        subcategory: "Availability",
         status: "Active",
       },
     ];
@@ -117,8 +138,17 @@ export const getFaqs = asyncHandler(async (req, res) => {
 });
 
 export const createFaq = asyncHandler(async (req, res) => {
-  const { question, answer, category, status } = req.body;
-  const faq = await Faq.create({ question, answer, category, status });
+  const { question, answer, category, subcategory, status } = req.body;
+  if (!question || !question.trim() || !answer || !answer.trim()) {
+    return res.status(400).json({ message: "Question and answer are required" });
+  }
+  const faq = await Faq.create({
+    question: question.trim(),
+    answer: answer.trim(),
+    category: (category || "Orders & Shipping").trim(),
+    subcategory: (subcategory || "").trim(),
+    status: status || "Active",
+  });
   res.status(201).json(faq);
 });
 

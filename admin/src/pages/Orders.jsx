@@ -7,6 +7,7 @@ import {
 import OrderDetail from "./OrderDetail";
 import { ordersAPI, returnsAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
+import { useRealtimeOrders } from "../context/SocketContext";
 
 
 /* ═══════════════════════════════════════════
@@ -639,7 +640,7 @@ export default function Orders() {
                 name: it.title || it.productId?.title || "Product Item",
                 qty: it.quantity || 1,
                 price: it.price || 0,
-                img: it.productId?.images?.[0] || it.image || "📦",
+                img: it.image || it.productId?.images?.[0] || it.productId?.image || "📦",
                 productId: it.productId?._id || it.productId,
                 attributes: it.attributes || [],
               })),
@@ -666,6 +667,21 @@ export default function Orders() {
       clearInterval(interval);
     };
   }, []);
+
+  useRealtimeOrders({
+    onCreated: () => {
+      fetchOrders();
+    },
+    onStatusChanged: () => {
+      fetchOrders();
+    },
+    onCancelled: () => {
+      fetchOrders();
+    },
+    onReturnRequested: () => {
+      fetchOrders();
+    },
+  });
 
   const processingCount = orders.filter(o => o.delivery.toLowerCase() === "processing" || o.delivery.toLowerCase() === "shipped").length;
   const completedCount = orders.filter(o => o.delivery.toLowerCase() === "delivered").length;
@@ -767,11 +783,11 @@ export default function Orders() {
   });
 
   const updateTracking = async (orderId, data) => {
-    const targetOrder = orders.find(o => o.id === orderId || o._id === orderId);
-    if (!targetOrder) return;
+    const targetOrder = orders.find(o => o.id === orderId || o._id === orderId || o.orderNumber === orderId);
+    const rawId = targetOrder?._id || orderId;
+    if (!rawId) return;
     try {
-      const rawId = targetOrder._id || orderId;
-      if (rawId && data.status) {
+      if (data.status) {
         await ordersAPI.updateStatus(rawId, {
           orderStatus: data.status.toLowerCase(),
           status: data.status.toLowerCase(),
@@ -781,11 +797,42 @@ export default function Orders() {
           estimatedDelivery: data.estimatedDelivery,
         });
       }
+      const updatedStatus = data.status.toLowerCase();
       setOrders(prev => prev.map(o =>
-        (o.id !== orderId && o._id !== orderId) ? o : { ...o, delivery: data.status.toLowerCase(), tracking: { ...o.tracking, ...data } }
+        (o.id !== orderId && o._id !== orderId && o.orderNumber !== orderId)
+          ? o
+          : {
+              ...o,
+              delivery: updatedStatus,
+              orderStatus: updatedStatus,
+              carrier: data.carrier,
+              trackingNumber: data.trackingNo,
+              estimatedDelivery: data.estimatedDelivery,
+              tracking: {
+                ...o.tracking,
+                status: data.status,
+                carrier: data.carrier,
+                trackingNo: data.trackingNo,
+                estimatedDelivery: data.estimatedDelivery,
+              },
+            }
       ));
-      if (detailOrder?.id === orderId || detailOrder?._id === orderId) {
-        setDetailOrder(prev => ({ ...prev, delivery: data.status.toLowerCase(), tracking: { ...prev.tracking, ...data } }));
+      if (detailOrder?.id === orderId || detailOrder?._id === orderId || detailOrder?.orderNumber === orderId) {
+        setDetailOrder(prev => ({
+          ...prev,
+          delivery: updatedStatus,
+          orderStatus: updatedStatus,
+          carrier: data.carrier,
+          trackingNumber: data.trackingNo,
+          estimatedDelivery: data.estimatedDelivery,
+          tracking: {
+            ...prev.tracking,
+            status: data.status,
+            carrier: data.carrier,
+            trackingNo: data.trackingNo,
+            estimatedDelivery: data.estimatedDelivery,
+          },
+        }));
       }
       toast.success("Order status updated successfully");
       fetchOrders();

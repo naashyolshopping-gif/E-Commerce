@@ -1,4 +1,3 @@
-// const BASE = "http://localhost:5000";
 const BASE = process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com";
 
 function getToken(): string | null {
@@ -22,7 +21,7 @@ async function request<T>(
 
   let res: Response;
   try {
-    res = await fetch(url, { ...options, headers, credentials: "include" });
+    res = await fetch(url, { ...options, headers, credentials: "include", cache: options.cache || "no-store" });
   } catch (err: any) {
     console.error(`API Connection Error [${url}]:`, err);
     throw new Error(`Unable to connect to server at ${base}. Make sure backend is running.`);
@@ -61,6 +60,7 @@ export const authApi = {
     request<{ _id: string; name: string; email: string; phone?: string; avatar?: string; role: string; referralCode?: string; walletBalance?: number }>("/api/auth/me", { method: "PUT", body: JSON.stringify(body) }),
   deleteAccount: (password: string) =>
     request<{ message: string }>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+  exportData: () => request<any>("/api/auth/export-data"),
 };
 
 // Upload
@@ -268,9 +268,9 @@ export const ordersApi = {
 // Addresses
 export const addressesApi = {
   list: () => request<unknown[]>("/api/addresses"),
-  add: (body: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault?: boolean }) =>
+  add: (body: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault?: boolean; type?: string }) =>
     request<unknown>("/api/addresses", { method: "POST", body: JSON.stringify(body) }),
-  update: (id: string, body: Partial<{ fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault: boolean }>) =>
+  update: (id: string, body: Partial<{ fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault: boolean; type: string }>) =>
     request<unknown>(`/api/addresses/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: string) => request<unknown>(`/api/addresses/${id}`, { method: "DELETE" }),
 };

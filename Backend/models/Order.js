@@ -44,6 +44,16 @@ const orderSchema = new mongoose.Schema(
       required: true,
     },
 
+    taxRate: {
+      type: Number,
+      default: 0,
+    },
+
+    taxAmount: {
+      type: Number,
+      default: 0,
+    },
+
     deliveryCharge: {
       type: Number,
       default: 0,
@@ -80,9 +90,38 @@ const orderSchema = new mongoose.Schema(
 
     returnStatus: {
       type: String,
-      enum: ["none", "pending", "approved", "rejected", "refunded"],
       default: "none",
       index: true,
+    },
+
+    isForceReturn: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    forceReturnType: {
+      type: String,
+      default: "",
+    },
+
+    forceReturnReason: {
+      type: String,
+      default: "",
+    },
+
+    forceReturnAdminNotes: {
+      type: String,
+      default: "",
+    },
+
+    forceReturnDate: {
+      type: Date,
+    },
+
+    forceReturnInitiatedBy: {
+      type: String,
+      default: "Administrator",
     },
 
     returnId: {

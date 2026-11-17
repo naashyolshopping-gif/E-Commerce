@@ -87,31 +87,31 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
             ad.backgroundColor || "bg-gradient-to-r from-[var(--primary-color)] to-orange-600"
           } ${className}`}
         >
-          <div className="grid lg:grid-cols-2 gap-8 items-center p-8 lg:p-16">
-            <div className="flex flex-col justify-center space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 lg:gap-8 items-center p-4 sm:p-8 lg:p-14">
+            <div className="flex flex-col justify-center space-y-2.5 sm:space-y-4 md:space-y-6 text-center lg:text-left items-center lg:items-start">
               {ad.discount && (
-                <Badge className="w-fit bg-background text-[var(--primary-color)] hover:bg-background border-0 text-base px-4 py-1.5 font-bold">
+                <Badge className="w-fit bg-background text-[var(--primary-color)] hover:bg-background border-0 text-[10px] sm:text-sm md:text-base px-2.5 sm:px-4 py-0.5 sm:py-1.5 font-bold shadow-sm">
                   {ad.discount}
                 </Badge>
               )}
               <h2
-                className={`text-4xl lg:text-5xl font-bold leading-tight ${
+                className={`text-lg xs:text-xl sm:text-3xl lg:text-5xl font-bold leading-tight ${
                   ad.textColor || "text-inverse"
                 }`}
               >
                 {ad.title}
               </h2>
               <p
-                className={`text-xl leading-relaxed ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse"
+                className={`text-xs sm:text-sm md:text-base lg:text-xl leading-relaxed max-w-lg line-clamp-2 sm:line-clamp-none ${
+                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
                 }`}
               >
                 {ad.description}
               </p>
-              <div>
+              <div className="pt-1">
                 <Button
-                  size="lg"
-                  className="bg-background text-[var(--primary-color)] hover:bg-muted text-lg h-14 px-8 shadow-lg font-semibold"
+                  size="default"
+                  className="bg-background text-[var(--primary-color)] hover:bg-muted text-xs sm:text-sm md:text-base h-9 sm:h-12 lg:h-14 px-4 sm:px-7 shadow-lg font-semibold rounded-xl"
                   asChild={!ad.externalLink}
                 >
                   {ad.externalLink ? (
@@ -120,25 +120,25 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      {ad.buttonText}
-                      <ExternalLink className="size-5 ml-2" />
+                      {ad.buttonText || "Shop Now"}
+                      <ExternalLink className="size-4 sm:size-5 ml-2 inline" />
                     </a>
                   ) : (
                     <Link href={ad.buttonLink || "#"}>
-                      {ad.buttonText}
-                      <ArrowRight className="size-5 ml-2" />
+                      {ad.buttonText || "Shop Now"}
+                      <ArrowRight className="size-4 sm:size-5 ml-2 inline" />
                     </Link>
                   )}
                 </Button>
               </div>
             </div>
-            <div className="hidden lg:flex items-center justify-center">
-              <div className="relative">
-                <div className="absolute inset-0 bg-background/10 rounded-2xl blur-2xl"></div>
+            <div className="flex items-center justify-center w-full max-w-xs sm:max-w-sm lg:max-w-none mx-auto order-first lg:order-last">
+              <div className="relative w-full">
+                <div className="absolute inset-0 bg-background/10 rounded-2xl blur-xl"></div>
                 <ImageWithFallback
                   src={ad.image}
                   alt={ad.title}
-                  className="relative rounded-2xl shadow-2xl max-h-96 w-full object-cover border-4 border-white/20"
+                  className="relative rounded-2xl shadow-xl max-h-40 xs:max-h-48 sm:max-h-72 lg:max-h-96 w-full object-cover border-2 sm:border-4 border-white/20"
                 />
               </div>
             </div>
@@ -152,31 +152,31 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
             ad.backgroundColor || "bg-gradient-to-r from-purple-600 to-pink-600"
           } border-0 ${className}`}
         >
-          <div className="grid md:grid-cols-[1fr,auto] gap-6 items-center p-8 md:p-10">
-            <div className="flex flex-col justify-center space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr,auto] gap-5 sm:gap-6 items-center p-5 sm:p-8 md:p-10">
+            <div className="flex flex-col justify-center space-y-3 sm:space-y-4 text-center md:text-left items-center md:items-start">
               {ad.discount && (
-                <Badge className="w-fit bg-background text-purple-600 hover:bg-background border-0 font-bold px-3 py-1">
+                <Badge className="w-fit bg-background text-purple-600 hover:bg-background border-0 font-bold text-xs sm:text-sm px-2.5 sm:px-3 py-1">
                   {ad.discount}
                 </Badge>
               )}
               <h3
-                className={`text-3xl md:text-4xl font-bold ${
+                className={`text-lg xs:text-xl sm:text-2xl md:text-4xl font-bold leading-tight ${
                   ad.textColor || "text-inverse"
                 }`}
               >
                 {ad.title}
               </h3>
               <p
-                className={`text-lg ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse"
+                className={`text-xs sm:text-sm md:text-base lg:text-lg max-w-lg ${
+                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
                 }`}
               >
                 {ad.description}
               </p>
               <div>
                 <Button
-                  size="lg"
-                  className="bg-background text-foreground hover:bg-muted shadow-lg h-12 font-semibold"
+                  size="default"
+                  className="bg-background text-foreground hover:bg-muted shadow-lg h-9 sm:h-11 md:h-12 px-4 sm:px-6 text-xs sm:text-sm md:text-base font-semibold rounded-xl"
                   asChild={!ad.externalLink}
                 >
                   {ad.externalLink ? (
@@ -185,23 +185,23 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      {ad.buttonText}
-                      <ExternalLink className="size-5 ml-2" />
+                      {ad.buttonText || "Shop Now"}
+                      <ExternalLink className="size-4 ml-2 inline" />
                     </a>
                   ) : (
                     <Link href={ad.buttonLink || "#"}>
-                      {ad.buttonText}
-                      <ArrowRight className="size-5 ml-2" />
+                      {ad.buttonText || "Shop Now"}
+                      <ArrowRight className="size-4 ml-2 inline" />
                     </Link>
                   )}
                 </Button>
               </div>
             </div>
-            <div className="flex items-center justify-center md:justify-end">
+            <div className="flex items-center justify-center md:justify-end w-full max-w-xs md:max-w-none mx-auto">
               <ImageWithFallback
                 src={ad.image}
                 alt={ad.title}
-                className="rounded-xl max-h-64 w-auto object-cover shadow-xl border-4 border-white/20"
+                className="rounded-xl max-h-48 sm:max-h-64 w-auto max-w-full object-cover shadow-xl border-2 sm:border-4 border-white/20"
               />
             </div>
           </div>
@@ -214,32 +214,32 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
             ad.backgroundColor || "bg-gradient-to-br from-blue-600 to-cyan-600"
           } border-0 shadow-xl ${className}`}
         >
-          <div className="p-8 flex flex-col h-full min-h-[320px]">
-            <div className="flex-1 space-y-4">
+          <div className="p-5 sm:p-8 flex flex-col h-full min-h-[240px] sm:min-h-[300px]">
+            <div className="flex-1 space-y-3 sm:space-y-4">
               {ad.discount && (
-                <Badge className="w-fit bg-background text-blue-600 hover:bg-background border-0 font-bold px-3 py-1">
+                <Badge className="w-fit bg-background text-blue-600 hover:bg-background border-0 font-bold text-xs px-2.5 py-0.5 sm:py-1">
                   {ad.discount}
                 </Badge>
               )}
               <h3
-                className={`text-2xl lg:text-3xl font-bold leading-tight ${
+                className={`text-lg sm:text-2xl lg:text-3xl font-bold leading-tight ${
                   ad.textColor || "text-inverse"
                 }`}
               >
                 {ad.title}
               </h3>
               <p
-                className={`text-base leading-relaxed ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse"
+                className={`text-xs sm:text-sm md:text-base leading-relaxed ${
+                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
                 }`}
               >
                 {ad.description}
               </p>
             </div>
-            <div className="flex items-end justify-between gap-4 mt-6">
+            <div className="flex items-end justify-between gap-3 sm:gap-4 mt-4 sm:mt-6">
               <Button
-                size="lg"
-                className="bg-background text-foreground hover:bg-muted shadow-lg font-semibold"
+                size="default"
+                className="bg-background text-foreground hover:bg-muted shadow-lg h-9 sm:h-11 px-4 sm:px-6 text-xs sm:text-sm font-semibold rounded-xl"
                 asChild={!ad.externalLink}
               >
                 {ad.externalLink ? (
@@ -248,16 +248,16 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {ad.buttonText}
+                    {ad.buttonText || "Shop Now"}
                   </a>
                 ) : (
-                  <Link href={ad.buttonLink}>{ad.buttonText}</Link>
+                  <Link href={ad.buttonLink || "#"}>{ad.buttonText || "Shop Now"}</Link>
                 )}
               </Button>
               <ImageWithFallback
                 src={ad.image}
                 alt={ad.title}
-                className="size-24 rounded-xl object-cover shadow-lg border-2 border-white/30"
+                className="size-16 sm:size-24 rounded-xl object-cover shadow-lg border-2 border-white/30 shrink-0"
               />
             </div>
           </div>
@@ -270,36 +270,36 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
             ad.backgroundColor || "bg-gradient-to-r from-green-600 to-emerald-600"
           } border-0 shadow-lg ${className}`}
         >
-          <div className="flex flex-col sm:flex-row items-center gap-6 p-6 md:p-8">
+          <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 p-4 sm:p-6 md:p-8">
             <ImageWithFallback
               src={ad.image}
               alt={ad.title}
-              className="size-32 rounded-xl object-cover flex-shrink-0 shadow-lg border-4 border-white/30"
+              className="size-24 sm:size-32 rounded-xl object-cover flex-shrink-0 shadow-lg border-2 sm:border-4 border-white/30"
             />
-            <div className="flex-1 space-y-3 text-center sm:text-left">
+            <div className="flex-1 space-y-2 sm:space-y-3 text-center sm:text-left">
               {ad.discount && (
-                <Badge className="bg-background text-green-600 hover:bg-background border-0 font-bold px-3 py-1">
+                <Badge className="bg-background text-green-600 hover:bg-background border-0 font-bold text-xs px-2.5 py-0.5 sm:py-1">
                   {ad.discount}
                 </Badge>
               )}
               <h3
-                className={`text-2xl font-bold ${
+                className={`text-lg sm:text-2xl font-bold ${
                   ad.textColor || "text-inverse"
                 }`}
               >
                 {ad.title}
               </h3>
               <p
-                className={`text-base ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse"
+                className={`text-xs sm:text-base ${
+                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
                 }`}
               >
                 {ad.description}
               </p>
             </div>
             <Button
-              size="lg"
-              className="bg-background text-foreground hover:bg-muted flex-shrink-0 shadow-lg h-12 px-6 font-semibold"
+              size="default"
+              className="bg-background text-foreground hover:bg-muted flex-shrink-0 shadow-lg h-9 sm:h-11 md:h-12 px-4 sm:px-6 text-xs sm:text-sm font-semibold rounded-xl w-full sm:w-auto"
               asChild={!ad.externalLink}
             >
               {ad.externalLink ? (
@@ -308,10 +308,10 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  {ad.buttonText}
+                  {ad.buttonText || "Shop Now"}
                 </a>
               ) : (
-                <Link href={ad.buttonLink}>{ad.buttonLink}</Link>
+                <Link href={ad.buttonLink || "#"}>{ad.buttonText || "Shop Now"}</Link>
               )}
             </Button>
           </div>

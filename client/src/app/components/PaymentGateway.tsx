@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -6,6 +7,7 @@ import { Label } from "./ui/label";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { Separator } from "./ui/separator";
 import { Badge } from "./ui/badge";
+import { Checkbox } from "./ui/checkbox";
 import {
   CreditCard,
   Banknote,
@@ -25,6 +27,8 @@ interface PaymentGatewayProps {
   codCharge?: number;
   showTitle?: boolean;
   disabled?: boolean;
+  termsAccepted?: boolean;
+  onTermsChange?: (accepted: boolean) => void;
 }
 
 export function PaymentGateway({
@@ -36,6 +40,8 @@ export function PaymentGateway({
   codCharge = 0,
   showTitle = true,
   disabled = false,
+  termsAccepted = false,
+  onTermsChange,
 }: PaymentGatewayProps) {
   const [paymentMethod, setPaymentMethod] = useState("card");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -144,13 +150,13 @@ export function PaymentGateway({
         </div>
       </div>
 
-      {/* Payment Method Selection */}
-      <div className="mb-3">
-        <Label className="text-xs font-semibold mb-2 block text-foreground">
+      {/* Payment Method Selection - Larger, touch-friendly cards Per Issue 30 */}
+      <div className="mb-4">
+        <Label className="text-xs font-bold uppercase tracking-wider mb-2.5 block text-foreground">
           Select Payment Method
         </Label>
         <RadioGroup value={paymentMethod} onValueChange={handleMethodSelect}>
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-1 gap-2.5">
             {paymentMethods.map((method) => {
               const Icon = method.icon;
               const isSelected = paymentMethod === method.id;
@@ -158,51 +164,53 @@ export function PaymentGateway({
               return (
                 <div
                   key={method.id}
-                  className={`relative flex items-center space-x-2.5 border-2 rounded-xl p-2.5 cursor-pointer transition-all hover:shadow-sm ${isSelected
-                      ? "border-[var(--primary-color)] bg-[var(--primary-color)]/5 dark:bg-[var(--primary-color)]/10"
-                      : "border-gray-200 dark:border-gray-700 hover:border-[var(--primary-color)]/50"
-                    }`}
+                  className={`relative flex items-center gap-3.5 border-2 rounded-2xl p-4 sm:p-4.5 cursor-pointer transition-all duration-200 select-none ${
+                    isSelected
+                      ? "border-[var(--primary-color)] bg-[var(--primary-color)]/5 dark:bg-[var(--primary-color)]/10 shadow-sm ring-1 ring-[var(--primary-color)]"
+                      : "border-border bg-card hover:border-[var(--primary-color)]/40 hover:bg-muted/40"
+                  }`}
                   onClick={() => handleMethodSelect(method.id)}
                 >
-                  <RadioGroupItem value={method.id} id={method.id} className="flex-shrink-0" />
+                  <RadioGroupItem value={method.id} id={method.id} className="size-5 shrink-0" />
                   <Label
                     htmlFor={method.id}
                     className="flex-1 cursor-pointer"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
                       <div
-                        className={`p-1.5 rounded-lg flex-shrink-0 ${isSelected
-                            ? "bg-[var(--primary-color)] text-inverse"
+                        className={`p-2.5 rounded-xl flex-shrink-0 transition-colors ${
+                          isSelected
+                            ? "bg-[var(--primary-color)] text-white shadow-md shadow-[var(--primary-color)]/25"
                             : "bg-muted text-muted-foreground"
-                          }`}
+                        }`}
                       >
-                        <Icon className="size-4" />
+                        <Icon className="size-5" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-xs sm:text-sm text-foreground truncate">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm sm:text-base text-foreground">
                             {method.name}
                           </span>
                           {method.logos.map((logo, idx) => (
-                            <span key={idx} className="text-sm flex-shrink-0">
+                            <span key={idx} className="text-base shrink-0">
                               {logo}
                             </span>
                           ))}
                         </div>
-                        <p className="text-[11px] text-muted-foreground line-clamp-1">
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
                           {method.description}
                         </p>
                       </div>
                       <Badge
                         variant="secondary"
-                        className="text-[10px] bg-muted flex-shrink-0 hidden sm:flex py-0.5 px-1.5"
+                        className="text-[10px] bg-muted flex-shrink-0 hidden sm:flex py-1 px-2 font-medium"
                       >
                         {method.badge}
                       </Badge>
                     </div>
                   </Label>
                   {isSelected && (
-                    <CheckCircle2 className="absolute top-2 right-2 size-4 text-[var(--primary-color)]" />
+                    <CheckCircle2 className="absolute top-3 right-3 size-4 text-[var(--primary-color)]" />
                   )}
                 </div>
               );
@@ -266,7 +274,7 @@ export function PaymentGateway({
       <Separator className="my-3" />
 
       {/* Security Info */}
-      <div className="mb-3 p-2.5 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
+      <div className="mb-4 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl">
         <div className="flex items-start gap-2.5">
           <Shield className="size-4 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
           <div className="text-xs">
@@ -280,11 +288,33 @@ export function PaymentGateway({
         </div>
       </div>
 
+      {/* Terms and Conditions Checkbox Directly Above Place Order Button Per Issue 23 */}
+      {onTermsChange && (
+        <div className="mb-4 p-3.5 rounded-xl bg-muted/60 border border-border flex items-start gap-3">
+          <Checkbox
+            id="terms-gateway"
+            checked={termsAccepted}
+            onCheckedChange={(checked) => onTermsChange(!!checked)}
+            className="mt-0.5"
+          />
+          <Label htmlFor="terms-gateway" className="text-xs text-muted-foreground cursor-pointer leading-relaxed">
+            I agree to the{" "}
+            <Link href="/terms" className="text-[var(--primary-color)] font-semibold hover:underline">
+              Terms & Conditions
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className="text-[var(--primary-color)] font-semibold hover:underline">
+              Privacy Policy
+            </Link>
+          </Label>
+        </div>
+      )}
+
       {/* Pay / Place Order Button */}
       <Button
         size="lg"
         onClick={handlePayment}
-        className={`w-full bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white h-11 text-base font-semibold shadow-md hover:shadow-lg transition-all border-none ${disabled || isProcessing ? "opacity-50 cursor-not-allowed" : ""
+        className={`w-full bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white h-12 text-base font-bold shadow-md hover:shadow-lg transition-all border-none rounded-xl ${disabled || isProcessing ? "opacity-50 cursor-not-allowed" : ""
           }`}
       >
         {isProcessing ? (

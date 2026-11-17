@@ -10,6 +10,14 @@ export const getSettings = asyncHandler(async (req, res) => {
   settingsList.forEach((s) => {
     settingsMap[s.key] = s.value;
   });
+
+  // Ensure bidirectional synchronization between supportEmail and footerEmail
+  const syncedEmail = settingsMap.supportEmail || settingsMap.footerEmail;
+  if (syncedEmail !== undefined) {
+    settingsMap.supportEmail = syncedEmail;
+    settingsMap.footerEmail = syncedEmail;
+  }
+
   res.json(settingsMap);
 });
 
@@ -24,6 +32,14 @@ export const updateSettings = asyncHandler(async (req, res) => {
     throw new Error("Invalid settings payload");
   }
 
+  // Bidirectional sync between supportEmail and footerEmail:
+  // Whichever one was supplied in this update payload becomes the unified email for both
+  if (settings.supportEmail !== undefined || settings.footerEmail !== undefined) {
+    const unifiedEmail = settings.supportEmail !== undefined ? settings.supportEmail : settings.footerEmail;
+    settings.supportEmail = unifiedEmail;
+    settings.footerEmail = unifiedEmail;
+  }
+
   const updated = {};
   for (const [key, value] of Object.entries(settings)) {
     const setting = await Setting.findOneAndUpdate(
@@ -32,6 +48,15 @@ export const updateSettings = asyncHandler(async (req, res) => {
       { upsert: true, new: true }
     );
     updated[setting.key] = setting.value;
+  }
+
+  // Guarantee that if either was updated, both keys in DB have the synchronized value
+  if (settings.supportEmail !== undefined || settings.footerEmail !== undefined) {
+    const finalEmail = settings.supportEmail || settings.footerEmail || "";
+    await Setting.findOneAndUpdate({ key: "supportEmail" }, { key: "supportEmail", value: finalEmail }, { upsert: true });
+    await Setting.findOneAndUpdate({ key: "footerEmail" }, { key: "footerEmail", value: finalEmail }, { upsert: true });
+    updated.supportEmail = finalEmail;
+    updated.footerEmail = finalEmail;
   }
 
   res.json(updated);

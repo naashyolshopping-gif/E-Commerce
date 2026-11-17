@@ -259,7 +259,30 @@ export const updateCategory = asyncHandler(async (req, res) => {
     if (description !== undefined) category.description = description;
     if (icon) category.icon = icon;
     if (image !== undefined) category.image = image;
-    if (isActive !== undefined) category.isActive = Boolean(isActive);
+    if (isActive !== undefined) {
+      category.isActive = Boolean(isActive);
+      if (category.isActive) {
+        // Cascade activation to all embedded subcategories
+        if (Array.isArray(category.subCategories)) {
+          category.subCategories.forEach((sc) => {
+            sc.isActive = true;
+          });
+        }
+        // Cascade activation to standalone child categories and products
+        await Category.updateMany({ parentCategory: category._id }, { $set: { isActive: true } });
+        await Product.updateMany({ category: category._id }, { $set: { isActive: true } });
+      } else {
+        // Cascade deactivation to all embedded subcategories
+        if (Array.isArray(category.subCategories)) {
+          category.subCategories.forEach((sc) => {
+            sc.isActive = false;
+          });
+        }
+        // Cascade deactivation to standalone child categories and products
+        await Category.updateMany({ parentCategory: category._id }, { $set: { isActive: false } });
+        await Product.updateMany({ category: category._id }, { $set: { isActive: false } });
+      }
+    }
     if (Array.isArray(req.body.attributes)) category.attributes = req.body.attributes;
 
     const updatedCategory = await category.save();
@@ -389,6 +412,27 @@ export const toggleCategoryStatus = asyncHandler(async (req, res) => {
   const category = await Category.findById(id);
   if (category) {
     category.isActive = !category.isActive;
+
+    if (!category.isActive) {
+      // Deactivating parent category cascades to all its subcategories and associated products
+      if (Array.isArray(category.subCategories)) {
+        category.subCategories.forEach((sc) => {
+          sc.isActive = false;
+        });
+      }
+      await Category.updateMany({ parentCategory: category._id }, { $set: { isActive: false } });
+      await Product.updateMany({ category: category._id }, { $set: { isActive: false } });
+    } else {
+      // Activating parent category cascades to all its subcategories and associated products
+      if (Array.isArray(category.subCategories)) {
+        category.subCategories.forEach((sc) => {
+          sc.isActive = true;
+        });
+      }
+      await Category.updateMany({ parentCategory: category._id }, { $set: { isActive: true } });
+      await Product.updateMany({ category: category._id }, { $set: { isActive: true } });
+    }
+
     await category.save();
 
     return res.json({

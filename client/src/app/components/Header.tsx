@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, Search, ShoppingCart, User, Heart, Package, LogOut, ChevronDown, Sun, Moon, X, Gift, LayoutGrid } from "lucide-react";
+import { Menu, Search, ShoppingCart, User, Heart, Package, LogOut, ChevronDown, Sun, Moon, X, Gift, LayoutGrid, MapPin } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
@@ -27,7 +27,7 @@ import { useWishlist } from "../contexts/WishlistContext";
 import { useAuth } from "../contexts/AuthContext";
 import { CartDrawer } from "./CartDrawer";
 import { useTheme } from "../contexts/ThemeContext";
-import { categoriesApi, homePageApi } from "@/services/api";
+import { categoriesApi, homePageApi, settingsApi } from "@/services/api";
 
 const logoImage = "/logo.png";
 
@@ -100,6 +100,91 @@ export function Header() {
   const { wishlistCount } = useWishlist();
   const { items, updateQuantity, removeItem, openDrawer, isDrawerOpen } = useCart();
 
+  const [selectedLocation, setSelectedLocation] = useState<string>("");
+  const [deliveryLocations, setDeliveryLocations] = useState<string[]>([]);
+  const [showLocationModal, setShowLocationModal] = useState(false);
+  const locationContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showLocationModal) return;
+
+    const handleOutsideClick = (event: MouseEvent | TouchEvent) => {
+      if (
+        locationContainerRef.current &&
+        !locationContainerRef.current.contains(event.target as Node)
+      ) {
+        setShowLocationModal(false);
+      }
+    };
+
+    const handleWindowScroll = () => {
+      setShowLocationModal(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowLocationModal(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("touchstart", handleOutsideClick);
+    window.addEventListener("scroll", handleWindowScroll, { passive: true });
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("touchstart", handleOutsideClick);
+      window.removeEventListener("scroll", handleWindowScroll);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showLocationModal]);
+
+  useEffect(() => {
+    // Fetch admin-configured delivery locations from Settings
+    settingsApi
+      .get()
+      .then((data: any) => {
+        if (Array.isArray(data?.deliveryLocations) && data.deliveryLocations.length > 0) {
+          setDeliveryLocations(data.deliveryLocations);
+          if (typeof window !== "undefined") {
+            const saved = localStorage.getItem("delivery_location");
+            if (!saved || !data.deliveryLocations.includes(saved)) {
+              setSelectedLocation(data.deliveryLocations[0]);
+              localStorage.setItem("delivery_location", data.deliveryLocations[0]);
+            } else {
+              setSelectedLocation(saved);
+            }
+          }
+        }
+      })
+      .catch(() => {});
+
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("delivery_location");
+      if (saved) setSelectedLocation(saved);
+      const handleLoc = () => {
+        const val = localStorage.getItem("delivery_location");
+        if (val) setSelectedLocation(val);
+      };
+      window.addEventListener("storage", handleLoc);
+      window.addEventListener("location_changed", handleLoc);
+      return () => {
+        window.removeEventListener("storage", handleLoc);
+        window.removeEventListener("location_changed", handleLoc);
+      };
+    }
+  }, []);
+
+  const handleSelectLocation = (loc: string) => {
+    setSelectedLocation(loc);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("delivery_location", loc);
+      window.dispatchEvent(new Event("location_changed"));
+    }
+    setShowLocationModal(false);
+  };
+
   // Dynamic promotional messages from CMS
   const [currentPromoIndex, setCurrentPromoIndex] = useState(0);
   const [topBarOffers, setTopBarOffers] = useState<string[]>([
@@ -146,18 +231,18 @@ export function Header() {
       {isTopBarActive && (
         <div className="bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-10 text-sm font-medium">
+            <div className="flex items-center justify-between h-8 sm:h-9 md:h-10 text-xs sm:text-sm font-medium">
 
-              <div className="hidden md:block flex-1 overflow-hidden">
+              <div className="flex-1 overflow-hidden pr-2">
                 <p
                   key={currentPromoIndex}
-                  className="animate-[slideIn_0.5s_ease-in-out]"
+                  className="animate-[slideIn_0.5s_ease-in-out] truncate text-[11px] sm:text-xs md:text-sm"
                 >
                   {topBarOffers[currentPromoIndex] || topBarOffers[0]}
                 </p>
               </div>
 
-              <p className="md:ml-auto text-white/90">
+              <p className="shrink-0 text-white/90 text-[11px] sm:text-xs md:text-sm">
                 {supportText}
               </p>
 
@@ -168,15 +253,91 @@ export function Header() {
 
       {/* Main Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20 gap-4">
+        <div className="flex items-center justify-between h-14 sm:h-16 md:h-20 gap-2 sm:gap-4">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-2.5 flex-shrink-0">
+          <Link href="/" className="flex items-center gap-2 flex-shrink-0">
             <img
               src={logoImage}
               alt="NAASHYOL"
-              className="h-8 sm:h-10 md:h-12 w-auto object-contain dark:brightness-0 dark:invert"
+              className="h-7 xs:h-8 sm:h-10 md:h-12 w-auto object-contain dark:brightness-0 dark:invert"
             />
           </Link>
+
+          {/* Deliver To Location Selector - Desktop & Mobile */}
+          <div className="relative flex-shrink-0" ref={locationContainerRef}>
+            <button
+              type="button"
+              onClick={() => setShowLocationModal(!showLocationModal)}
+              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl hover:bg-muted/70 text-left transition-colors border border-border/40 hover:border-border cursor-pointer group"
+              title="Choose delivery location"
+            >
+              <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg bg-[var(--primary-color)]/10 text-[var(--primary-color)] flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform">
+                <MapPin className="size-3.5 sm:size-4" />
+              </div>
+              <div className="flex flex-col leading-tight">
+                <span className="text-[9px] sm:text-[10px] text-muted-foreground font-medium uppercase tracking-wider hidden xs:inline">Deliver to</span>
+                <span className="text-[11px] sm:text-xs font-bold text-foreground truncate max-w-[80px] xs:max-w-[100px] sm:max-w-[120px] flex items-center gap-0.5">
+                  {selectedLocation || "Select Location"}
+                  <ChevronDown className={`size-3 text-muted-foreground transition-transform duration-200 ${showLocationModal ? "rotate-180 text-[var(--primary-color)]" : ""}`} />
+                </span>
+              </div>
+            </button>
+
+            {/* Dropdown Menu directly under Deliver To button */}
+            {showLocationModal && (
+              <div className="absolute top-full left-0 mt-2 w-72 sm:w-88 max-w-[calc(100vw-2rem)] bg-card border border-border rounded-2xl shadow-2xl z-[150] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between p-3 sm:p-3.5 border-b border-border bg-muted/40">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 rounded-md bg-[var(--primary-color)]/15 text-[var(--primary-color)]">
+                      <MapPin className="size-3.5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-foreground">Select Delivery Location</h4>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowLocationModal(false)}
+                    className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    aria-label="Close location dropdown"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <div className="p-2 max-h-60 overflow-y-auto space-y-1 custom-scrollbar">
+                  {deliveryLocations.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground">
+                      No delivery locations configured in settings
+                    </div>
+                  ) : (
+                    deliveryLocations.map((loc) => {
+                      const isSelected = selectedLocation === loc;
+                      return (
+                        <button
+                          key={loc}
+                          type="button"
+                          onClick={() => handleSelectLocation(loc)}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                            isSelected
+                              ? "bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-white shadow-sm font-bold"
+                              : "bg-muted/40 hover:bg-muted text-foreground"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <MapPin className={`size-3.5 shrink-0 ${isSelected ? "text-white" : "text-[var(--primary-color)]"}`} />
+                            <span className="truncate">{loc}</span>
+                          </div>
+                          {isSelected && (
+                            <span className="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full shrink-0">Active</span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Search Bar - Desktop */}
           <div className="flex-1 max-w-2xl hidden md:block">
@@ -193,9 +354,9 @@ export function Header() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-1.5">
-            {/* Theme Toggle - Hidden on mobile */}
-            <div className="hidden md:block">
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            {/* Theme Toggle - Visible on BOTH Desktop and Mobile */}
+            <div className="flex items-center">
               <ThemeToggle />
             </div>
 
@@ -282,7 +443,7 @@ export function Header() {
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
-                      <Link href="/rewards" className="cursor-pointer">
+                      <Link href="/account?tab=rewards" className="cursor-pointer">
                         <Gift className="size-4 mr-2" />
                         Rewards & Coupons
                       </Link>
@@ -304,13 +465,14 @@ export function Header() {
               )}
             </div>
 
-            {/* Mobile Hamburger Menu - Visible ONLY on mobile */}
+            {/* Mobile Hamburger Menu has been removed per issue 11 */}
+            {false && (
             <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
               <SheetTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="md:hidden hover:bg-muted text-foreground active:scale-95 transition-transform touch-manipulation"
+                  className="hidden md:hidden hover:bg-muted text-foreground active:scale-95 transition-transform touch-manipulation"
                   style={{
                     WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
                     touchAction: 'manipulation',
@@ -504,7 +666,7 @@ export function Header() {
                       </Link>
 
                       <Link
-                        href="/rewards"
+                        href="/account?tab=rewards"
                         className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
                         onClick={() => setMobileMenuOpen(false)}
                         style={{
@@ -544,19 +706,20 @@ export function Header() {
                 </div>
               </SheetContent>
             </Sheet>
+            )}
           </div>
         </div>
 
         {/* Mobile Search Bar - Below logo on mobile only */}
-        <div className="md:hidden pb-4">
-          <form onSubmit={handleSearchSubmit} className="relative">
+        <div className="md:hidden pb-3 pt-1">
+          <form onSubmit={handleSearchSubmit} className="relative mb-2">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-5 text-muted-foreground pointer-events-none" />
             <Input
               type="search"
               placeholder="Search products, brands..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-11 pr-4 h-11 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground rounded-full touch-manipulation"
+              className="pl-11 pr-4 h-10 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground rounded-full touch-manipulation text-xs"
               style={{
                 WebkitUserSelect: 'text',
                 userSelect: 'text',

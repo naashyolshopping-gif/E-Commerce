@@ -144,6 +144,7 @@ import { useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { MoreVertical, Edit, Trash2, Ban, Eye, CheckCircle } from "lucide-react";
 import { customersAPI, ordersAPI } from "../services/api";
+import { useRealtimeCustomers } from "../context/SocketContext";
 
 
 const orderStatusColors = { Delivered: "bg-green-500", "In Transit": "bg-orange-400", Pending: "bg-yellow-400" };
@@ -526,6 +527,39 @@ export default function CustomersPage() {
 
     loadCustomers();
   }, []);
+
+  useRealtimeCustomers(() => {
+    // Reload customers list
+    Promise.all([customersAPI.getAll(), ordersAPI.getAll()]).then(([customersRes, ordersRes]) => {
+      const customerData = customersRes.users || customersRes || [];
+      const userCustomers = customerData.filter((u) => u.role === "user");
+      const orderData = ordersRes.orders || ordersRes || [];
+      const customerOrderStats = {};
+      orderData.forEach((order) => {
+        const userId = order.user?._id || order.user;
+        if (userId) {
+          if (!customerOrderStats[userId]) {
+            customerOrderStats[userId] = { totalOrders: 0, totalSpent: 0 };
+          }
+          customerOrderStats[userId].totalOrders += 1;
+          customerOrderStats[userId].totalSpent += order.totalAmount || 0;
+        }
+      });
+      const mapped = userCustomers.map((u) => ({
+        id: u._id,
+        name: u.name || "Customer",
+        email: u.email,
+        phone: u.phone || "—",
+        avatar: (u.name || u.email || "CU").trim().slice(0, 2).toUpperCase(),
+        totalOrders: customerOrderStats[u._id]?.totalOrders || 0,
+        totalSpent: customerOrderStats[u._id]?.totalSpent || 0,
+        joinedDate: u.createdAt ? new Date(u.createdAt).toISOString().split("T")[0] : "—",
+        status: u.isBlocked ? "banned" : "enabled",
+        verified: !!u.isVerified,
+      }));
+      setCustomers(mapped);
+    }).catch(() => {});
+  });
 
   useEffect(() => {
     const h = (e) => { if (dropdownRef.current && !dropdownRef.current.contains(e.target)) setDropdownOpen(false); };

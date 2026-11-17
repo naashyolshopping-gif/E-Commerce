@@ -11,10 +11,12 @@ import { Separator } from "../components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
+import { ShareModal } from "../components/ShareModal";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { useAuth } from "../contexts/AuthContext";
 import { productsApi, reviewsApi, referralsApi } from "@/services/api";
+import { useRealtimeProductLive } from "../contexts/SocketContext";
 
 const COLOR_HEX_MAP: Record<string, string> = {
   black: "#111827",
@@ -59,6 +61,17 @@ export function ProductDetailPage() {
   const searchParams = useSearchParams();
   const [productRefSettings, setProductRefSettings] = useState<any>(null);
   const [copiedProductLink, setCopiedProductLink] = useState(false);
+  const [touchStart, setTouchStart] = useState<number | null>(null);
+  const [touchEnd, setTouchEnd] = useState<number | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+
+  // Per Issue 19: Immediately scroll to top when entering product detail page
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+    router.prefetch("/checkout");
+  }, [id, router]);
 
   useEffect(() => {
     referralsApi.getSettings()
@@ -138,6 +151,33 @@ export function ProductDetailPage() {
     fetchData();
   }, [id]);
 
+  useRealtimeProductLive(typeof id === "string" ? id : null, {
+    onProductUpdated: (updated) => {
+      setProduct((prev: any) => (prev ? { ...prev, ...updated } : prev));
+    },
+    onInventoryUpdated: (stockData) => {
+      setProduct((prev: any) => {
+        if (!prev) return prev;
+        const variants = (prev.variants || []).map((v: any) => {
+          if (
+            (stockData.variantId && String(v._id) === String(stockData.variantId)) ||
+            (stockData.sku && v.sku === stockData.sku)
+          ) {
+            return { ...v, currentStock: stockData.currentStock };
+          }
+          return v;
+        });
+        return { ...prev, variants };
+      });
+    },
+    onReviewCreated: (review) => {
+      setReviews((prev: any) => [review, ...(prev || [])]);
+      if (review.productRating !== undefined) {
+        setProduct((prev: any) => (prev ? { ...prev, modeRating: review.productRating, totalReviews: review.totalReviews } : prev));
+      }
+    },
+  });
+
   // Find selected variant based on selected attributes
   const selectedVariant = useMemo(() => {
     if (!product || !product.variants || product.variants.length === 0) return null;
@@ -147,6 +187,21 @@ export function ProductDetailPage() {
     );
     return match || activeVariants[0] || product.variants[0];
   }, [product, selectedAttributes]);
+
+  // Gallery images dynamically switch when variant with multiple images is selected
+  const activeImages = useMemo(() => {
+    if (selectedVariant?.images && Array.isArray(selectedVariant.images) && selectedVariant.images.length > 0) {
+      return selectedVariant.images;
+    }
+    if (selectedVariant?.image) {
+      return [selectedVariant.image, ...(product?.images || []).filter((img: string) => img !== selectedVariant.image)];
+    }
+    return product?.images || [];
+  }, [selectedVariant, product]);
+
+  useEffect(() => {
+    setSelectedImage(0);
+  }, [selectedVariant]);
 
   // Dynamic attributes list
   const attributesMap = useMemo(() => {
@@ -330,6 +385,30 @@ export function ProductDetailPage() {
     }
   };
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    setTouchEnd(null);
+    setTouchStart(e.targetTouches[0].clientX);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    setTouchEnd(e.targetTouches[0].clientX);
+  };
+
+  const handleTouchEnd = () => {
+    if (!touchStart || !touchEnd) return;
+    const distance = touchStart - touchEnd;
+    const isLeftSwipe = distance > 50;
+    const isRightSwipe = distance < -50;
+    const totalImages = product?.images?.length || 0;
+    if (totalImages <= 1) return;
+
+    if (isLeftSwipe) {
+      setSelectedImage((prev) => (prev + 1) % totalImages);
+    } else if (isRightSwipe) {
+      setSelectedImage((prev) => (prev - 1 + totalImages) % totalImages);
+    }
+  };
+
   const handleAddToCart = async () => {
     if (!selectedVariant) {
       toast.error("Please select all options");
@@ -372,7 +451,9 @@ export function ProductDetailPage() {
     closeDrawer();
     setBuyingNow(true);
     try {
-      await addItem(
+      // Direct instant navigation to checkout with no delay
+      router.push("/checkout");
+      addItem(
         product._id,
         selectedVariant.sku,
         quantity,
@@ -389,9 +470,10 @@ export function ProductDetailPage() {
           },
         },
         false // Do not open side cart
-      );
+      ).catch((err) => {
+        console.error("Cart add error during Buy Now:", err);
+      });
       closeDrawer();
-      router.push("/checkout");
     } catch (err: any) {
       toast.error(err.message || "Failed to proceed to checkout");
     } finally {
@@ -399,29 +481,8 @@ export function ProductDetailPage() {
     }
   };
 
-  const handleShareProduct = async () => {
-    const url = typeof window !== "undefined" ? window.location.href : "";
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({
-          title: product.title,
-          text: `Check out ${product.title} on Nashyol!`,
-          url,
-        });
-        toast.success("Product shared!");
-        return;
-      } catch (err: any) {
-        if (err.name === "AbortError") return;
-      }
-    }
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(url);
-        toast.success("Product link copied to clipboard!");
-      } catch (_) {
-        toast.error("Failed to copy link");
-      }
-    }
+  const handleShareProduct = () => {
+    setShareModalOpen(true);
   };
 
   if (loading) return <div className="p-12 text-center">Loading product...</div>;
@@ -435,45 +496,65 @@ export function ProductDetailPage() {
   const stockCount = selectedVariant ? Number(selectedVariant.currentStock || 0) : 0;
 
   return (
-    <div className="min-h-screen bg-background dark:bg-transparent pt-20 pb-12">
+    <div className="min-h-screen bg-background dark:bg-transparent pt-4 sm:pt-8 pb-12">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Breadcrumb */}
-        <nav className="flex mb-8 text-sm font-medium text-muted-foreground">
+        <nav className="flex mb-4 sm:mb-6 text-xs sm:text-sm font-medium text-muted-foreground">
           <Link href="/" className="hover:text-primary transition-colors">Home</Link>
-          <ChevronLeft className="size-4 mx-2 rotate-180" />
+          <ChevronLeft className="size-3.5 sm:size-4 mx-1.5 sm:mx-2 rotate-180" />
           <Link href="/products" className="hover:text-primary transition-colors">Products</Link>
-          <ChevronLeft className="size-4 mx-2 rotate-180" />
+          <ChevronLeft className="size-3.5 sm:size-4 mx-1.5 sm:mx-2 rotate-180" />
           <span className="text-foreground truncate">{product.title}</span>
         </nav>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-          {/* Image Gallery */}
-          <div className="space-y-4">
-            <div className="aspect-square relative overflow-hidden bg-muted dark:bg-card [border-radius:0!important]">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12 items-start">
+          {/* Image Gallery Per Issues 15, 17, 54 */}
+          <div className="space-y-4 max-w-md mx-auto w-full">
+            <div
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+              className="aspect-square relative overflow-hidden bg-muted/60 dark:bg-card rounded-2xl sm:rounded-3xl border border-border shadow-md select-none touch-pan-y"
+            >
               <ImageWithFallback
-                src={selectedVariant?.image || product.images[selectedImage]}
+                src={activeImages[selectedImage] || selectedVariant?.image || product.images?.[0] || ""}
                 alt={product.title}
-                className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+                className="w-full h-full object-cover transition-all duration-300"
               />
               {product.offerPrice && (
-                <Badge className="absolute top-4 left-4 bg-red-600 text-inverse font-bold [border-radius:0!important]">
+                <Badge className="absolute top-4 left-4 bg-red-600 text-white font-bold rounded-lg shadow-sm">
                   SALE
                 </Badge>
               )}
+              {activeImages.length > 1 && (
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1 bg-black/40 backdrop-blur-md rounded-full">
+                  {activeImages.map((_: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className={`h-1.5 rounded-full transition-all ${
+                        selectedImage === idx ? "w-4 bg-white" : "w-1.5 bg-white/50"
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
-            <div className="grid grid-cols-4 gap-4">
-              {product.images.map((img: string, idx: number) => (
-                <button
-                  key={idx}
-                  onClick={() => setSelectedImage(idx)}
-                  className={`aspect-square relative overflow-hidden bg-muted dark:bg-card [border-radius:0!important] border-2 transition-all ${
-                    selectedImage === idx ? "border-primary" : "border-transparent opacity-70 hover:opacity-100"
-                  }`}
-                >
-                  <ImageWithFallback src={img} alt={`${product.title} ${idx + 1}`} className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
+            {activeImages.length > 1 && (
+              <div className="grid grid-cols-5 gap-2.5 sm:gap-3">
+                {activeImages.map((img: string, idx: number) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSelectedImage(idx)}
+                    className={`aspect-square relative overflow-hidden bg-muted dark:bg-card rounded-xl border-2 transition-all cursor-pointer ${
+                      selectedImage === idx ? "border-[var(--primary-color)] ring-2 ring-[var(--primary-color)]/20 scale-105" : "border-transparent opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    <ImageWithFallback src={img} alt={`${product.title} ${idx + 1}`} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Product Details */}
@@ -503,7 +584,7 @@ export function ProductDetailPage() {
                     <span className="text-xl text-muted-foreground line-through mb-1">AED {compareAtPrice}</span>
                   )}
                   {compareAtPrice && compareAtPrice > currentPrice && (
-                    <Badge className="mb-2 bg-emerald-600 text-white font-bold [border-radius:0!important]">
+                    <Badge className="mb-2 bg-emerald-600 text-white font-bold rounded-lg">
                       {Math.round(((compareAtPrice - currentPrice) / compareAtPrice) * 100)}% OFF
                     </Badge>
                   )}
@@ -541,7 +622,7 @@ export function ProductDetailPage() {
                             onClick={() => !isUnavailable && handleAttributeSelect(attrName, value)}
                             disabled={isUnavailable}
                             title={`${value}${isUnavailable ? " (Unavailable)" : isOOS ? " (Out of Stock)" : ""}`}
-                            className={`group relative flex items-center gap-2 px-3 py-2 border-2 transition-all [border-radius:0!important] ${
+                            className={`group relative flex items-center gap-2 px-3 py-2 border-2 transition-all rounded-xl ${
                               isSelected
                                 ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
                                 : isUnavailable
@@ -571,7 +652,7 @@ export function ProductDetailPage() {
                           type="button"
                           onClick={() => !isUnavailable && handleAttributeSelect(attrName, value)}
                           disabled={isUnavailable}
-                          className={`px-5 py-2.5 text-sm font-bold transition-all border-2 [border-radius:0!important] ${
+                          className={`px-5 py-2.5 text-sm font-bold transition-all border-2 rounded-xl ${
                             isSelected
                               ? "bg-primary border-primary text-white shadow-lg shadow-primary/20"
                               : isUnavailable
@@ -595,54 +676,55 @@ export function ProductDetailPage() {
             <div className="space-y-6">
               <div className="flex items-center gap-8">
                 <div>
-                  <h3 className="text-sm font-bold text-foreground uppercase tracking-widest mb-4">Quantity</h3>
-                  <div className="flex items-center border-2 border-border [border-radius:0!important]">
-                    <button onClick={() => setQuantity(q => Math.max(1, q - 1))} className="p-3 hover:text-primary transition-colors border-r border-border disabled:opacity-50"><Minus className="size-4" /></button>
-                    <span className="w-16 text-center font-bold text-foreground">{quantity}</span>
+                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider mb-2">Quantity</h3>
+                  <div className="flex items-center border border-border rounded-xl overflow-hidden bg-card">
+                    <button onClick={() => setQuantity(q => Math.max(1, q - 1))} className="p-2.5 hover:text-primary transition-colors border-r border-border disabled:opacity-50"><Minus className="size-4" /></button>
+                    <span className="w-12 text-center font-bold text-foreground text-sm">{quantity}</span>
                     <button 
                       onClick={() => setQuantity(q => Math.min(selectedVariant?.currentStock || 1, q + 1))} 
                       disabled={!selectedVariant || quantity >= selectedVariant.currentStock}
-                      className="p-3 hover:text-primary transition-colors border-l border-border disabled:opacity-30 disabled:cursor-not-allowed"
+                      className="p-2.5 hover:text-primary transition-colors border-l border-border disabled:opacity-30 disabled:cursor-not-allowed"
                     >
                       <Plus className="size-4" />
                     </button>
                   </div>
                 </div>
-                <div className="pt-8">
+                <div className="pt-6">
                   {inStock ? (
-                    <span className="text-green-600 font-bold flex items-center gap-2">
-                      <Check className="size-5" /> In Stock ({stockCount} available)
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold text-sm flex items-center gap-1.5">
+                      <Check className="size-4" /> In Stock ({stockCount} available)
                     </span>
                   ) : (
-                    <span className="text-red-600 font-bold">Out of Stock</span>
+                    <span className="text-red-500 font-bold text-sm">Out of Stock</span>
                   )}
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3">
+              {/* Action Buttons: Add to Cart, Buy Now, Share, Wishlist */}
+              <div className="flex flex-col sm:flex-row items-center gap-2.5">
                 <Button 
                   onClick={handleAddToCart} 
-                  className="flex-1 h-14 sm:h-16 text-base sm:text-lg font-black uppercase tracking-wider transition-transform active:scale-95 bg-orange-600 hover:bg-orange-700 text-white shadow-lg"
+                  className="w-full sm:flex-1 h-12 text-sm font-bold uppercase tracking-wide transition-all active:scale-95 bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-md border-0"
                   disabled={!inStock}
                 >
-                  <ShoppingCart className="size-5 mr-2 sm:mr-3" /> Add to Cart
+                  <ShoppingCart className="size-4 mr-2" /> Add to Cart
                 </Button>
                 <Button 
                   onClick={handleBuyNow} 
                   disabled={!inStock || buyingNow}
-                  className="flex-1 h-14 sm:h-16 text-base sm:text-lg font-black uppercase tracking-wider transition-transform active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg"
+                  className="w-full sm:flex-1 h-12 text-sm font-bold uppercase tracking-wide transition-all active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl shadow-md border-0"
                 >
-                  <Zap className="size-5 mr-2 sm:mr-3 fill-white" />
+                  <Zap className="size-4 mr-2 fill-white" />
                   {buyingNow ? "Processing..." : "Buy Now"}
                 </Button>
-                <div className="flex gap-2 justify-end sm:justify-start">
+                <div className="flex gap-2 w-full sm:w-auto justify-end">
                   <Button 
                     variant="outline" 
                     onClick={handleShareProduct} 
-                    className="size-14 sm:size-16 p-0 transition-all border-2 border-border hover:border-blue-500 hover:text-blue-500"
+                    className="size-12 rounded-xl p-0 transition-all border border-border hover:border-blue-500 hover:text-blue-500 shrink-0"
                     title="Share this product"
                   >
-                    <Share2 className="size-6" />
+                    <Share2 className="size-5" />
                   </Button>
                   <Button 
                     variant="outline" 
@@ -654,14 +736,14 @@ export function ProductDetailPage() {
                       image: selectedVariant?.image || product.images?.[0],
                       category: product.category?.name || product.category || product.brand,
                     })} 
-                    className={`size-14 sm:size-16 p-0 transition-all border-2 ${
+                    className={`size-12 rounded-xl p-0 transition-all border shrink-0 ${
                       isInWishlist(product._id) 
-                        ? "border-red-500 bg-red-500 text-white hover:bg-red-600" 
+                        ? "border-red-500 bg-red-500 text-white hover:bg-red-600 shadow-sm" 
                         : "border-border hover:border-red-500 hover:text-red-500"
                     }`}
                     title={isInWishlist(product._id) ? "Remove from wishlist" : "Add to wishlist"}
                   >
-                    <Heart className={`size-6 ${isInWishlist(product._id) ? "fill-white text-white" : ""}`} />
+                    <Heart className={`size-5 ${isInWishlist(product._id) ? "fill-white text-white" : ""}`} />
                   </Button>
                 </div>
               </div>
@@ -704,7 +786,7 @@ export function ProductDetailPage() {
                 { icon: RotateCcw, label: "Easy Returns", sub: "30-day return policy" },
               ].map((item, idx) => (
                 <div key={idx} className="text-center">
-                  <div className="bg-muted p-4 inline-block mb-3 [border-radius:0!important]">
+                  <div className="bg-muted p-4 inline-block mb-3 rounded-2xl">
                     <item.icon className="size-6 text-primary" />
                   </div>
                   <h4 className="text-sm font-bold text-foreground mb-1">{item.label}</h4>
@@ -716,37 +798,60 @@ export function ProductDetailPage() {
         </div>
 
         {/* Tabs Content */}
-        <div className="mt-20">
+        <div className="mt-8 sm:mt-14">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full" id="product-tabs">
-            <TabsList className="w-full justify-start border-b bg-transparent h-14 p-0 gap-8 [border-radius:0!important]">
-              <TabsTrigger value="description" className="h-14 border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent [border-radius:0!important] font-bold uppercase tracking-widest px-0">Description</TabsTrigger>
-              <TabsTrigger value="specifications" className="h-14 border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent [border-radius:0!important] font-bold uppercase tracking-widest px-0">Specifications</TabsTrigger>
-              <TabsTrigger value="reviews" className="h-14 border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent [border-radius:0!important] font-bold uppercase tracking-widest px-0">Reviews ({reviews.length})</TabsTrigger>
+            <TabsList className="grid grid-cols-4 w-full h-auto p-1 bg-muted/60 rounded-xl border border-border">
+              <TabsTrigger
+                value="description"
+                className="py-2.5 px-1 sm:px-3 rounded-lg font-bold text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm transition-all truncate"
+              >
+                <span className="sm:hidden">Overview</span>
+                <span className="hidden sm:inline">Description</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="specifications"
+                className="py-2.5 px-1 sm:px-3 rounded-lg font-bold text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm transition-all truncate"
+              >
+                <span className="sm:hidden">Specs</span>
+                <span className="hidden sm:inline">Specifications</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="faqs"
+                className="py-2.5 px-1 sm:px-3 rounded-lg font-bold text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm transition-all truncate"
+              >
+                <span>FAQs</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="reviews"
+                className="py-2.5 px-1 sm:px-3 rounded-lg font-bold text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm transition-all truncate"
+              >
+                <span>Reviews ({reviews.length})</span>
+              </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="description" className="mt-12">
+            <TabsContent value="description" className="mt-6 sm:mt-8">
               <div className="max-w-3xl">
-                <p className="text-muted-foreground text-lg leading-relaxed mb-8">{product.description}</p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <p className="text-muted-foreground text-sm sm:text-base leading-relaxed mb-6">{product.description}</p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {product.specifications?.map((spec: any, idx: number) => (
-                    <div key={idx} className="flex items-start gap-4">
-                      <div className="size-6 bg-primary/10 flex items-center justify-center flex-shrink-0 mt-1">
-                        <Check className="size-4 text-primary" />
+                    <div key={idx} className="flex items-start gap-3 p-3 rounded-xl bg-card border border-border/60">
+                      <div className="size-5 bg-primary/10 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
+                        <Check className="size-3 text-primary" />
                       </div>
-                      <span className="text-muted-foreground font-medium">{spec.key}: {spec.value}</span>
+                      <span className="text-xs sm:text-sm text-foreground font-medium">{spec.key}: <span className="text-muted-foreground">{spec.value}</span></span>
                     </div>
                   ))}
                 </div>
               </div>
             </TabsContent>
 
-            <TabsContent value="specifications" className="mt-12">
+            <TabsContent value="specifications" className="mt-6 sm:mt-8">
               {product.specifications && product.specifications.length > 0 ? (
-                <div className="max-w-2xl border-2 border-gray-100 dark:border-gray-900">
+                <div className="w-full max-w-3xl rounded-xl border border-border overflow-hidden divide-y divide-border bg-card">
                   {product.specifications.map((spec: any, idx: number) => (
-                    <div key={idx} className={`flex border-b border-gray-100 dark:border-gray-900 last:border-0 ${idx % 2 === 0 ? "bg-muted/50 dark:bg-card/50" : ""}`}>
-                      <div className="w-1/3 p-4 font-bold text-foreground uppercase tracking-wider text-xs border-r border-gray-100 dark:border-gray-900">{spec.key}</div>
-                      <div className="w-2/3 p-4 text-muted-foreground text-sm">{spec.value}</div>
+                    <div key={idx} className={`flex items-center text-xs sm:text-sm ${idx % 2 === 0 ? "bg-muted/30" : ""}`}>
+                      <div className="w-2/5 sm:w-1/3 p-3 sm:p-4 font-semibold text-muted-foreground border-r border-border truncate">{spec.key}</div>
+                      <div className="w-3/5 sm:w-2/3 p-3 sm:p-4 text-foreground font-medium">{spec.value}</div>
                     </div>
                   ))}
                 </div>
@@ -757,11 +862,45 @@ export function ProductDetailPage() {
               )}
             </TabsContent>
 
-            <TabsContent value="reviews" className="mt-12">
+            <TabsContent value="faqs" className="mt-6 sm:mt-8">
+              <div className="max-w-3xl space-y-3">
+                <h3 className="text-base sm:text-lg font-bold text-foreground mb-3">Product FAQs</h3>
+                {(Array.isArray(product.faqs) && product.faqs.length > 0 ? product.faqs : [
+                  {
+                    question: "How long does delivery take for this item?",
+                    answer: "Standard delivery across UAE takes 1–3 business days. Same-day or next-day express delivery is available for select locations in Dubai and Abu Dhabi.",
+                  },
+                  {
+                    question: "What is the return and replacement policy?",
+                    answer: "We offer a 30-day easy return policy for all eligible items. Products must be unused and in original packaging with proof photos.",
+                  },
+                  {
+                    question: "Are the products 100% authentic and genuine?",
+                    answer: "Yes, 100% genuine guaranteed. All products on NAASHYOL are sourced directly from verified manufacturers and authorized distributors.",
+                  },
+                  {
+                    question: "Is Cash on Delivery (COD) supported?",
+                    answer: "Yes! Cash on Delivery is supported alongside Visa, Mastercard, and online card payments.",
+                  },
+                ]).map((faq: any, idx: number) => (
+                  <div key={idx} className="p-3.5 sm:p-4 rounded-xl bg-card border border-border shadow-xs">
+                    <h4 className="text-xs sm:text-sm font-bold text-foreground mb-1 flex items-start gap-2">
+                      <span className="text-[var(--primary-color)] font-black">Q:</span>
+                      <span>{faq.question || faq.q}</span>
+                    </h4>
+                    <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed pl-5">
+                      {faq.answer || faq.a}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="reviews" className="mt-6 sm:mt-8">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
                 {/* Review Stats */}
                 <div className="lg:col-span-1 space-y-6">
-                  <div className="bg-muted p-8 text-center [border-radius:0!important]">
+                  <div className="bg-muted p-8 text-center rounded-2xl border border-border">
                     <h3 className="text-5xl font-black text-foreground mb-2">{avgRating}</h3>
                     <div className="flex justify-center gap-1 mb-4">
                       {[1, 2, 3, 4, 5].map((s) => (
@@ -782,7 +921,7 @@ export function ProductDetailPage() {
                   <Button
                     onClick={handleOpenReviewModal}
                     disabled={checkingEligibility}
-                    className="w-full h-14 font-bold uppercase tracking-widest [border-radius:0!important] bg-[var(--primary-color)] hover:bg-orange-600 text-white flex items-center justify-center gap-2"
+                    className="w-full h-12 font-bold uppercase tracking-wider rounded-xl bg-[var(--primary-color)] hover:bg-orange-600 text-white flex items-center justify-center gap-2 shadow-md border-0"
                   >
                     {checkingEligibility ? (
                       <>
@@ -978,7 +1117,44 @@ export function ProductDetailPage() {
             </div>
           </div>
         )}
+      {/* Mobile Fixed Bottom Action Bar Per Issue 54 */}
+      <div className="fixed bottom-0 left-0 right-0 z-50 p-3 bg-background/95 dark:bg-card/95 backdrop-blur-xl border-t border-border shadow-[0_-4px_25px_rgba(0,0,0,0.15)] flex items-center gap-2.5 md:hidden safe-area-inset-bottom">
+        <div className="flex flex-col min-w-[85px] leading-tight">
+          <span className="text-[10px] text-muted-foreground uppercase font-medium">Price</span>
+          <span className="text-base font-extrabold text-[var(--primary-color)]">
+            AED {currentPrice.toFixed(2)}
+          </span>
+        </div>
+        <Button
+          variant="outline"
+          onClick={handleAddToCart}
+          disabled={!inStock}
+          className="flex-1 h-11 text-xs font-bold border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 rounded-xl"
+        >
+          <ShoppingCart className="size-3.5 mr-1.5" />
+          Add to Cart
+        </Button>
+        <Button
+          onClick={handleBuyNow}
+          disabled={!inStock || buyingNow}
+          className="flex-1 h-11 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-md border-0 rounded-xl"
+        >
+          <Zap className="size-3.5 mr-1.5 fill-white" />
+          {buyingNow ? "Opening..." : "Buy Now"}
+        </Button>
       </div>
+
+      </div>
+
+      {/* Social Share Sheet Modal per Issue 34 */}
+      <ShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        title={product.title}
+        url={typeof window !== "undefined" ? window.location.href : ""}
+        image={product.images?.[0]}
+        description={`Check out ${product.title} on Global Premium - Nashyol!`}
+      />
     </div>
   );
 }

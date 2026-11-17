@@ -71,7 +71,7 @@ export function OrderPlacedModal({
   const handleDownloadReceipt = () => {
     if (!orderData) return;
 
-    const pdf = new jsPDF();
+    const pdf = new jsPDF({ unit: "mm", format: "a5" });
     const pageWidth = pdf.internal.pageSize.getWidth();
     let y = 22;
 

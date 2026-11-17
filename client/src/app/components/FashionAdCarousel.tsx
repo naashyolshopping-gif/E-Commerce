@@ -82,9 +82,9 @@ export function FashionAdCarousel() {
     return (
       <button
         onClick={onClick}
-        className="absolute left-4 top-1/2 -translate-y-1/2 z-10 size-10 rounded-full bg-background/90 dark:bg-card/90 backdrop-blur-sm shadow-lg hover:scale-110 transition-all duration-300 flex items-center justify-center group"
+        className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-10 size-7 sm:size-10 rounded-full bg-black/30 hover:bg-black/60 text-white backdrop-blur-md border border-white/25 shadow-md hover:scale-105 transition-all duration-200 flex items-center justify-center group"
       >
-        <ChevronLeft className="size-6 text-foreground group-hover:text-[var(--primary-color)]" />
+        <ChevronLeft className="size-4 sm:size-5 text-white" />
       </button>
     );
   };
@@ -94,9 +94,9 @@ export function FashionAdCarousel() {
     return (
       <button
         onClick={onClick}
-        className="absolute right-4 top-1/2 -translate-y-1/2 z-10 size-10 rounded-full bg-background/90 dark:bg-card/90 backdrop-blur-sm shadow-lg hover:scale-110 transition-all duration-300 flex items-center justify-center group"
+        className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-10 size-7 sm:size-10 rounded-full bg-black/30 hover:bg-black/60 text-white backdrop-blur-md border border-white/25 shadow-md hover:scale-105 transition-all duration-200 flex items-center justify-center group"
       >
-        <ChevronRight className="size-6 text-foreground group-hover:text-[var(--primary-color)]" />
+        <ChevronRight className="size-4 sm:size-5 text-white" />
       </button>
     );
   };
@@ -120,10 +120,10 @@ export function FashionAdCarousel() {
     ),
     customPaging: (i: number) => (
       <div
-        className={`w-2 h-2 rounded-full transition-all duration-300 ${
+        className={`h-1.5 rounded-full transition-all duration-300 ${
           i === currentSlide
-            ? "bg-[var(--primary-color)] w-8"
-            : "bg-background/50 hover:bg-background/80"
+            ? "bg-[var(--primary-color)] w-5 sm:w-7"
+            : "w-1.5 sm:w-2 bg-background/60 hover:bg-background/90"
         }`}
       />
     ),

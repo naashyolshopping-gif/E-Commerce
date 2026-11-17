@@ -24,6 +24,29 @@
 	.sidebar-scrollbar::-webkit-scrollbar-thumb:hover {
 		background: #6b7280;
 	}
+
+	.notification-scrollbar {
+		scrollbar-color: rgba(249, 115, 22, 0.4) transparent;
+		scrollbar-width: thin;
+	}
+
+	.notification-scrollbar::-webkit-scrollbar {
+		width: 4px;
+	}
+
+	.notification-scrollbar::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	.notification-scrollbar::-webkit-scrollbar-thumb {
+		background: rgba(249, 115, 22, 0.35);
+		border-radius: 9999px;
+		transition: background 0.2s ease;
+	}
+
+	.notification-scrollbar::-webkit-scrollbar-thumb:hover {
+		background: rgba(249, 115, 22, 0.7);
+	}
 }
 
 /* Toast Close Button & Visibility */

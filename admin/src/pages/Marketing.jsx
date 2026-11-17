@@ -470,12 +470,23 @@ const CreateModal = ({ onClose, onSuccess }) => {
           <input className="mc-form-input" value={link} onChange={e => setLink(e.target.value)} placeholder="/products/..." />
         </div>
         <div className="mc-form-section">
-          <label className="mc-form-label">Placement</label>
+          <label className="mc-form-label">Placement & Trigger</label>
           <select className="mc-form-select" value={placement} onChange={e => setPlacement(e.target.value)}>
-            <option>Homepage Hero</option>
-            <option>Category Page</option>
-            <option>Product Grid</option>
-            <option>Exit Intent</option>
+            {adType === "popup" ? (
+              <>
+                <option value="Homepage - Immediate / On Load">Homepage - Immediate / On Load (after 2s)</option>
+                <option value="Homepage - Scroll 40% (Mid Page)">Homepage - Scroll 40% (Mid Page)</option>
+                <option value="Homepage - Scroll 80% (Bottom Page)">Homepage - Scroll 80% (Bottom Page)</option>
+                <option value="Homepage - Exit Intent">Homepage - Exit Intent</option>
+                <option value="Bottom Corner Float">Bottom Corner Float (Non-blocking)</option>
+              </>
+            ) : (
+              <>
+                <option>Homepage Hero</option>
+                <option>Category Page</option>
+                <option>Product Grid</option>
+              </>
+            )}
           </select>
         </div>
         <div className="mc-form-actions">

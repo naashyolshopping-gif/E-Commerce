@@ -4,6 +4,7 @@ import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Newsletter from "../models/Newsletter.js";
 import User from "../models/User.js";
+import { calculateModeRating } from "./productController.js";
 
 // Helper: Seed default home page sections matching current design and content 1:1
 export const getInitialSectionsData = async () => {
@@ -556,64 +557,36 @@ export const getInitialSectionsData = async () => {
       },
       items: [],
     },
-    {
-      sectionKey: "rewards",
-      sectionType: "rewards",
-      title: "Join Our Rewards Program",
-      description: "Earn points with every purchase and get exclusive discounts. Refer friends and get even more rewards!",
-      isActive: true,
-      displayOrder: 17,
-      settings: {
-        buttonText: "Learn More",
-        buttonLink: "/rewards",
-      },
-      items: [],
-    },
-    {
-      sectionKey: "newsletter",
-      sectionType: "newsletter",
-      title: "📧 Subscribe to Our Newsletter",
-      description: "Get the latest deals and exclusive offers delivered to your inbox",
-      isActive: true,
-      displayOrder: 18,
-      settings: {
-        placeholder: "Enter your email",
-        buttonText: "Subscribe",
-      },
-      items: [],
-    },
   ];
 };
 
 // ── GET PUBLIC HOME PAGE ──
 export const getPublicHomePage = asyncHandler(async (req, res) => {
-  const fakeKeys = ["promo_carousel", "quick_categories", "loved_ones", "promotional_cards", "clearance_offers", "special_offers", "panchami_specials"];
-
-  let sections = await HomePageSection.find({
+  const query = {
     isActive: true,
-    sectionKey: { $nin: fakeKeys },
-    sectionType: { $nin: fakeKeys },
-  })
+    sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
+  };
+
+  let sections = await HomePageSection.find(query)
     .sort({ displayOrder: 1 })
     .populate("settings.category", "name slug image")
     .populate("items.category", "name slug image")
     .populate("items.product", "title name price offerPrice images variants category")
     .lean();
 
-  // If no sections in DB, seed defaults automatically so home page never renders blank
+  // If no sections in DB at all, seed defaults automatically on initial run
   if (!sections || sections.length === 0) {
-    const defaultData = await getInitialSectionsData();
-    await HomePageSection.insertMany(defaultData);
-    sections = await HomePageSection.find({
-      isActive: true,
-      sectionKey: { $nin: fakeKeys },
-      sectionType: { $nin: fakeKeys },
-    })
-      .sort({ displayOrder: 1 })
-      .populate("settings.category", "name slug image")
-      .populate("items.category", "name slug image")
-      .populate("items.product", "title name price offerPrice images variants category")
-      .lean();
+    const totalInDb = await HomePageSection.countDocuments();
+    if (totalInDb === 0) {
+      const defaultData = await getInitialSectionsData();
+      await HomePageSection.insertMany(defaultData);
+      sections = await HomePageSection.find(query)
+        .sort({ displayOrder: 1 })
+        .populate("settings.category", "name slug image")
+        .populate("items.category", "name slug image")
+        .populate("items.product", "title name price offerPrice images variants category")
+        .lean();
+    }
   }
 
   // Populate dynamic product data for category/product sections without N+1 overhead
@@ -622,7 +595,7 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
       // 1. Populate real categories for shop_by_category
       if (sec.sectionType === "shop_by_category") {
         try {
-          const liveCategories = await Category.find({ isActive: true }).sort({ order: 1, name: 1 }).lean();
+          const liveCategories = await Category.find({ isActive: { $ne: false } }).sort({ order: 1, name: 1 }).lean();
           const gradients = [
             "from-blue-500 to-blue-600",
             "from-pink-500 to-pink-600",
@@ -671,15 +644,37 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
             const catId = sec.settings.category._id || sec.settings.category;
             categoryDoc = await Category.findById(catId).lean();
           }
+          if (!categoryDoc && sec.settings?.categoryName) {
+            categoryDoc = await Category.findOne({
+              $or: [
+                { name: new RegExp(`^${sec.settings.categoryName}$`, "i") },
+                { slug: new RegExp(`^${sec.settings.categoryName}$`, "i") },
+              ],
+            }).lean();
+          }
           if (!categoryDoc && sec.title) {
             const cleanTitle = sec.title.replace(/\s*Products$/i, "").trim();
             categoryDoc = await Category.findOne({
               $or: [
-                { name: new RegExp(`^${cleanTitle}`, "i") },
-                { slug: new RegExp(`^${cleanTitle}`, "i") },
+                { name: new RegExp(`^${cleanTitle}$`, "i") },
+                { slug: new RegExp(`^${cleanTitle}$`, "i") },
+                { name: new RegExp(cleanTitle, "i") },
               ],
-              isActive: true,
             }).lean();
+          }
+          if (!categoryDoc && sec.sectionKey) {
+            const keyPrefix = sec.sectionKey.replace(/_products$/i, "").trim();
+            categoryDoc = await Category.findOne({
+              $or: [
+                { slug: new RegExp(`^${keyPrefix}`, "i") },
+                { name: new RegExp(`^${keyPrefix}`, "i") },
+              ],
+            }).lean();
+          }
+
+          // If category is disabled, hide this section completely from the homepage
+          if (categoryDoc && categoryDoc.isActive === false) {
+            return null;
           }
           if (categoryDoc && Array.isArray(categoryDoc.subCategories)) {
             subCategories = categoryDoc.subCategories
@@ -695,33 +690,113 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
           }
         } catch (_) { }
 
+        const isMostPurchased =
+          sourceType === "most_purchased" ||
+          sourceType === "purchased" ||
+          sec.sectionKey === "most_purchased" ||
+          sec.title?.toLowerCase().includes("most purchased");
+
+        const isMostRated =
+          sourceType === "most_rated" ||
+          sec.sectionKey === "most_rated" ||
+          sec.title?.toLowerCase().includes("most rated");
+
         try {
-          const products = await Product.find(query)
-            .populate("category", "name")
-            .sort(sort)
-            .limit(Number(productLimit))
-            .lean();
+          let products = [];
+
+          if (isMostPurchased) {
+            const Order = (await import("../models/Order.js")).default;
+            const completedOrders = await Order.find({
+              $or: [
+                { orderStatus: "delivered" },
+                { paymentStatus: "paid" },
+              ],
+              status: { $ne: "cancelled" },
+              orderStatus: { $ne: "cancelled" },
+            }).select("items.productId items.quantity").lean();
+
+            const purchaseCountMap = new Map();
+            completedOrders.forEach((o) => {
+              if (Array.isArray(o.items)) {
+                o.items.forEach((item) => {
+                  const pid = String(item.productId || "");
+                  if (pid) {
+                    purchaseCountMap.set(pid, (purchaseCountMap.get(pid) || 0) + (Number(item.quantity) || 1));
+                  }
+                });
+              }
+            });
+
+            const topPurchasedIds = Array.from(purchaseCountMap.entries())
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, Number(productLimit) || 8)
+              .map((entry) => entry[0]);
+
+            if (topPurchasedIds.length > 0) {
+              const rawProds = await Product.find({ _id: { $in: topPurchasedIds }, isActive: true })
+                .populate("category", "name")
+                .lean();
+              // Preserve exact descending purchase order
+              products = topPurchasedIds
+                .map((id) => rawProds.find((p) => String(p._id) === String(id)))
+                .filter(Boolean);
+            }
+          } else {
+            products = await Product.find(query)
+              .populate("category", "name")
+              .sort(sort)
+              .limit(isMostRated ? 40 : Number(productLimit))
+              .lean();
+          }
+
+          const pIds = products.map((p) => p._id);
+          const Review = (await import("../models/Review.js")).default;
+          const dbReviews = await Review.find({
+            product: { $in: pIds },
+            isApproved: { $ne: false },
+            status: { $ne: "disabled" },
+          }).select("product rating").lean();
+
+          const reviewMap = new Map();
+          dbReviews.forEach((r) => {
+            const k = String(r.product);
+            if (!reviewMap.has(k)) reviewMap.set(k, []);
+            reviewMap.get(k).push(r);
+          });
 
           return {
             ...sec,
             items: [], // Never return hardcoded mock items
             subCategories,
+            title: categoryDoc ? `${categoryDoc.name} Products` : sec.title,
             categoryName: categoryDoc ? categoryDoc.name : (sec.title || "").replace(/\s*Products$/i, "").trim(),
-            dynamicProducts: products.map((p) => {
-              const firstVariant = p.variants?.[0] || {};
-              return {
-                id: p._id,
-                name: p.title || p.name,
-                category: p.category?.name || sec.title || "",
-                price: p.offerPrice || firstVariant.sellingPrice || p.price || 0,
-                originalPrice: p.offerPrice ? p.price : undefined,
-                image: firstVariant.image || p.images?.[0] || "",
-                badge: p.offerPrice ? "Sale" : p.featured ? "Featured" : undefined,
-                rating: 4.8,
-                reviews: p.reviews?.length || 0,
-                inStock: (firstVariant.currentStock ?? 1) > 0,
-              };
-            }),
+            dynamicProducts: products
+              .map((p) => {
+                const firstVariant = p.variants?.[0] || {};
+                const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
+                const { rating, count } = calculateModeRating(revs);
+                return {
+                  id: p._id,
+                  name: p.title || p.name,
+                  category: p.category?.name || sec.title || "",
+                  price: p.offerPrice || firstVariant.sellingPrice || p.price || 0,
+                  originalPrice: p.offerPrice ? p.price : undefined,
+                  image: firstVariant.image || p.images?.[0] || "",
+                  badge: p.offerPrice ? "Sale" : p.featured ? "Featured" : undefined,
+                  rating,
+                  reviews: count,
+                  inStock: (firstVariant.currentStock ?? 1) > 0,
+                };
+              })
+              .filter((p) => (isMostRated ? p.rating > 0 : true))
+              .sort((a, b) => {
+                if (isMostRated) {
+                  if (b.rating !== a.rating) return b.rating - a.rating;
+                  return (b.reviews || 0) - (a.reviews || 0);
+                }
+                return 0;
+              })
+              .slice(0, Number(productLimit) || 8),
           };
         } catch (err) {
           console.error(`Error resolving products for section ${sec.sectionKey}:`, err);
@@ -732,8 +807,9 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
     })
   );
 
-  // Filter out any category_products section that has 0 dynamic products
+  // Filter out null sections (e.g. deactivated categories) or sections with 0 products
   const finalSections = enrichedSections.filter((sec) => {
+    if (!sec) return false;
     if (sec.sectionType === "category_products" || sec.sectionType === "product_grid") {
       return Array.isArray(sec.dynamicProducts) && sec.dynamicProducts.length > 0;
     }
@@ -748,21 +824,28 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
 
 // ── GET ADMIN SECTIONS (ALL) ──
 export const getAdminSections = asyncHandler(async (req, res) => {
-  let sections = await HomePageSection.find()
+  const query = {
+    sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
+  };
+
+  let sections = await HomePageSection.find(query)
     .sort({ displayOrder: 1 })
     .populate("settings.category", "name slug")
     .populate("settings.products", "title images variants");
 
   if (!sections || sections.length === 0) {
-    const defaultData = await getInitialSectionsData();
-    await HomePageSection.insertMany(defaultData);
-    sections = await HomePageSection.find()
-      .sort({ displayOrder: 1 })
-      .populate("settings.category", "name slug")
-      .populate("settings.products", "title images variants");
+    const totalInDb = await HomePageSection.countDocuments();
+    if (totalInDb === 0) {
+      const defaultData = await getInitialSectionsData();
+      await HomePageSection.insertMany(defaultData);
+      sections = await HomePageSection.find(query)
+        .sort({ displayOrder: 1 })
+        .populate("settings.category", "name slug")
+        .populate("settings.products", "title images variants");
+    }
   }
 
-  res.json(sections);
+  res.json(sections || []);
 });
 
 // ── GET SINGLE SECTION BY ID ──
@@ -1047,7 +1130,7 @@ export const updateTopBarOffers = asyncHandler(async (req, res) => {
     { sectionKey: "top_bar_offers" },
     {
       sectionKey: "top_bar_offers",
-      sectionType: "custom",
+      sectionType: "top_bar_config",
       title: "Top Bar Announcements & Offers",
       subtitle: supportText || "24/7 Customer Support 🎧",
       isActive: isActive !== false,

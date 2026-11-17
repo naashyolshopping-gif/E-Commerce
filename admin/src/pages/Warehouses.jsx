@@ -11,6 +11,7 @@ import {
   Package, 
   CheckCircle, 
   AlertCircle, 
+  AlertTriangle,
   Trash2, 
   Eye, 
   Plus, 
@@ -180,6 +181,9 @@ export default function Warehouses() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [editingWarehouseId, setEditingWarehouseId] = useState(null);
+  const [moveStockModalWarehouse, setMoveStockModalWarehouse] = useState(null);
+  const [selectedTargetWarehouseId, setSelectedTargetWarehouseId] = useState("");
+  const [transferringStock, setTransferringStock] = useState(false);
   const [formErrors, setFormErrors] = useState({});
   const [form, setForm] = useState({
     name: "",
@@ -216,7 +220,9 @@ export default function Warehouses() {
   const totalWarehouses = warehouses.length;
   const activeWarehouses = warehouses.filter(w => w.status === "active").length;
   const totalCapacity = warehouses.reduce((sum, w) => sum + (Number(w.capacity) || 0), 0);
+  const totalOccupied = warehouses.reduce((sum, w) => sum + (Number(w.currentOccupancy) || 0), 0);
   const activeRate = totalWarehouses > 0 ? ((activeWarehouses / totalWarehouses) * 100).toFixed(1) : "0.0";
+  const occupiedRate = totalCapacity > 0 ? ((totalOccupied / totalCapacity) * 100).toFixed(1) : "0.0";
 
   const filtered = warehouses.filter(w => {
     const q = search.toLowerCase();
@@ -397,6 +403,28 @@ export default function Warehouses() {
     }
   };
 
+  const handleMoveStockAndDelete = async () => {
+    if (!moveStockModalWarehouse) return;
+    if (!selectedTargetWarehouseId) {
+      toast.error("Please select a destination warehouse to transfer the stock.");
+      return;
+    }
+    setTransferringStock(true);
+    try {
+      const res = await warehousesAPI.delete(moveStockModalWarehouse._id, {
+        targetWarehouseId: selectedTargetWarehouseId,
+      });
+      toast.success(res?.message || "Stock transferred and warehouse deleted successfully.");
+      setMoveStockModalWarehouse(null);
+      setSelectedTargetWarehouseId("");
+      loadWarehouses();
+    } catch (err) {
+      toast.error(err.message || "Failed to transfer stock and delete warehouse");
+    } finally {
+      setTransferringStock(false);
+    }
+  };
+
   const handleAction = async (action, warehouse) => {
     setOpenMenu(null);
     if (action === "view") {
@@ -414,6 +442,12 @@ export default function Warehouses() {
         await warehousesAPI.update(warehouse._id, { status: "maintenance" });
         toast.success("Warehouse status set to Maintenance");
       } else if (action === "delete") {
+        if ((warehouse.currentOccupancy || 0) > 0) {
+          setMoveStockModalWarehouse(warehouse);
+          const others = warehouses.filter(w => w._id !== warehouse._id && w.status !== "inactive");
+          setSelectedTargetWarehouseId(others[0]?._id || "");
+          return;
+        }
         if (window.confirm(`Are you sure you want to delete "${warehouse.name}"?`)) {
           await warehousesAPI.delete(warehouse._id);
           toast.success("Warehouse deleted successfully");
@@ -496,7 +530,9 @@ export default function Warehouses() {
         <div style={{ background: "#fff", borderRadius: 16, padding: "24px 28px", boxShadow: "0 1px 4px rgba(0,0,0,0.06)" }}>
           <p style={{ margin: "0 0 10px", fontSize: 14, color: "#6b7280" }}>Total Storage Capacity</p>
           <p style={{ margin: "0 0 8px", fontSize: 42, fontWeight: 500, color: "#111", lineHeight: 1 }}>{totalCapacity.toLocaleString()}</p>
-          <span style={{ background: AMBER, color: "#fff", padding: "4px 14px", borderRadius: 20, fontSize: 13, fontWeight: 600 }}>Units capability</span>
+          <span style={{ background: AMBER, color: "#fff", padding: "4px 14px", borderRadius: 20, fontSize: 13, fontWeight: 600 }}>
+            {totalOccupied.toLocaleString()} units stored ({occupiedRate}% used)
+          </span>
         </div>
       </div>
 
@@ -574,14 +610,38 @@ export default function Warehouses() {
                   <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>{w.phone || w.email || "No direct phone"}</div>
                 </td>
                 <td style={{ padding: "16px 24px" }}>
-                  <div style={{ fontWeight: 700, fontSize: 15, color: "#111" }}>
-                    {(w.capacity || 0).toLocaleString()} <span style={{ fontSize: 12, fontWeight: 400, color: "#6b7280" }}>units</span>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
+                    <span style={{ fontWeight: 700, fontSize: 15, color: "#111" }}>
+                      {(w.currentOccupancy || 0).toLocaleString()}
+                    </span>
+                    <span style={{ fontSize: 12, fontWeight: 500, color: "#6b7280" }}>
+                      / {(w.capacity || 0).toLocaleString()} units
+                    </span>
                   </div>
-                  {w.currentOccupancy !== undefined && (
-                    <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
-                      {((w.currentOccupancy / (w.capacity || 1)) * 100).toFixed(0)}% used
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 5 }}>
+                    <div style={{ width: 85, height: 6, borderRadius: 3, background: "#e5e7eb", overflow: "hidden", flexShrink: 0 }}>
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.max((w.currentOccupancy || 0) > 0 ? 3 : 0, (((w.currentOccupancy || 0) / (w.capacity || 1)) * 100)))}%`,
+                          height: "100%",
+                          background:
+                            ((w.currentOccupancy || 0) / (w.capacity || 1)) > 0.9 ? "#ef4444" :
+                            ((w.currentOccupancy || 0) / (w.capacity || 1)) > 0.7 ? "#f59e0b" : "#10b981",
+                          borderRadius: 3,
+                          transition: "width 0.3s ease"
+                        }}
+                      />
                     </div>
-                  )}
+                    <span style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: ((w.currentOccupancy || 0) / (w.capacity || 1)) > 0.9 ? "#dc2626" : "#6b7280"
+                    }}>
+                      {(w.currentOccupancy || 0) > 0 && ((w.currentOccupancy || 0) / (w.capacity || 1)) < 0.001
+                        ? "<0.1% used"
+                        : `${(((w.currentOccupancy || 0) / (w.capacity || 1)) * 100).toFixed(1)}% used`}
+                    </span>
+                  </div>
                 </td>
                 <td style={{ padding: "16px 24px" }}>
                   <StatusBadge status={w.status} />
@@ -862,7 +922,8 @@ export default function Warehouses() {
               ["Phone", detailWarehouse.phone || "Not specified"],
               ["Email", detailWarehouse.email || "Not specified"],
               ["Storage Capacity", `${(detailWarehouse.capacity || 0).toLocaleString()} units`],
-              ["Current Occupancy", `${(detailWarehouse.currentOccupancy || 0).toLocaleString()} units`],
+              ["Current Occupancy", `${(detailWarehouse.currentOccupancy || 0).toLocaleString()} units (${(((detailWarehouse.currentOccupancy || 0) / (detailWarehouse.capacity || 1)) * 100).toFixed(1)}% used)`],
+              ["Available Space", `${Math.max(0, (detailWarehouse.capacity || 0) - (detailWarehouse.currentOccupancy || 0)).toLocaleString()} units`],
               ["City / State", `${detailWarehouse.city || ""} ${detailWarehouse.state ? `, ${detailWarehouse.state}` : ""}`.trim() || "N/A"],
               ["Pincode", detailWarehouse.pincode || "N/A"],
               ["Address", detailWarehouse.address || "N/A"],
@@ -876,6 +937,144 @@ export default function Warehouses() {
               <button onClick={() => setDetailWarehouse(null)}
                 style={{ padding: "11px 28px", background: AMBER, color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 15 }}>
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Move Stock & Delete Warehouse Modal */}
+      {moveStockModalWarehouse && (
+        <div style={overlay} onClick={() => !transferringStock && setMoveStockModalWarehouse(null)}>
+          <div style={{ ...modalBox, maxWidth: 540 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 40, height: 40, borderRadius: 10, background: "#fef3c7", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <AlertTriangle size={22} color="#d97706" />
+                </div>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "#111" }}>Move Stock & Delete Warehouse</h2>
+                  <p style={{ margin: "2px 0 0", fontSize: 13, color: "#6b7280" }}>Stock must be relocated before this facility can be deleted</p>
+                </div>
+              </div>
+              <button
+                disabled={transferringStock}
+                onClick={() => setMoveStockModalWarehouse(null)}
+                style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", color: "#9ca3af" }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Warning callout */}
+            <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#92400e", marginBottom: 4 }}>
+                Warehouse Holds Active Stock
+              </div>
+              <p style={{ margin: 0, fontSize: 13, color: "#b45309", lineHeight: 1.5 }}>
+                <b>{moveStockModalWarehouse.name} ({moveStockModalWarehouse.code})</b> currently holds{" "}
+                <span style={{ fontWeight: 800, textDecoration: "underline" }}>
+                  {(moveStockModalWarehouse.currentOccupancy || 0).toLocaleString()} units
+                </span>{" "}
+                of inventory. You cannot delete a warehouse with existing stock. Select an active destination warehouse below to transfer all items before deletion.
+              </p>
+            </div>
+
+            {/* Destination Warehouse Selector */}
+            {(() => {
+              const availableDestinations = warehouses.filter(w => w._id !== moveStockModalWarehouse._id && w.status !== "inactive");
+              if (availableDestinations.length === 0) {
+                return (
+                  <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 16, marginBottom: 20, color: "#b91c1c", fontSize: 13 }}>
+                    <b>No destination warehouse available!</b>
+                    <p style={{ margin: "4px 0 0" }}>
+                      There are no other active warehouses to receive this stock. Please create or activate another warehouse first.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div style={{ marginBottom: 24 }}>
+                  <label style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#374151", marginBottom: 8 }}>
+                    Select Destination Warehouse <span style={{ color: "#ef4444" }}>*</span>
+                  </label>
+                  <select
+                    value={selectedTargetWarehouseId}
+                    onChange={e => setSelectedTargetWarehouseId(e.target.value)}
+                    disabled={transferringStock}
+                    style={{
+                      width: "100%",
+                      padding: "12px 14px",
+                      borderRadius: 10,
+                      border: "1.5px solid #d1d5db",
+                      background: "#fff",
+                      fontSize: 14,
+                      fontWeight: 500,
+                      color: "#111",
+                      outline: "none",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <option value="">-- Choose destination warehouse --</option>
+                    {availableDestinations.map(dw => {
+                      const freeCapacity = Math.max(0, (dw.capacity || 0) - (dw.currentOccupancy || 0));
+                      return (
+                        <option key={dw._id} value={dw._id}>
+                          {dw.name} ({dw.code}) — {freeCapacity.toLocaleString()} units free capacity
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              );
+            })()}
+
+            {/* Action buttons */}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
+              <button
+                type="button"
+                disabled={transferringStock}
+                onClick={() => setMoveStockModalWarehouse(null)}
+                style={{
+                  padding: "10px 20px",
+                  background: "#f3f4f6",
+                  color: "#374151",
+                  border: "none",
+                  borderRadius: 10,
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  fontSize: 14
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!selectedTargetWarehouseId || transferringStock}
+                onClick={handleMoveStockAndDelete}
+                style={{
+                  padding: "10px 22px",
+                  background: !selectedTargetWarehouseId || transferringStock ? "#9ca3af" : RED,
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 10,
+                  cursor: !selectedTargetWarehouseId || transferringStock ? "not-allowed" : "pointer",
+                  fontWeight: 700,
+                  fontSize: 14,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8
+                }}
+              >
+                {transferringStock ? (
+                  <>
+                    <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid #fff", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 1s linear infinite" }} />
+                    Moving Stock & Deleting...
+                  </>
+                ) : (
+                  <>Move Stock & Delete Warehouse</>
+                )}
               </button>
             </div>
           </div>

@@ -197,36 +197,17 @@ export function OrderSuccessPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-orange-50/30 to-gray-50 dark:bg-transparent dark:from-transparent dark:via-transparent dark:to-transparent">
-      {/* Header */}
+      {/* Header with Celebrate Button */}
       <div className="container mx-auto px-4 py-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-end mb-6">
           <Button
-            variant="ghost"
-            onClick={() => router.push("/")}
-            className="gap-2"
+            variant="outline"
+            onClick={handleCelebrate}
+            className="gap-2 bg-gradient-to-r from-[var(--primary-color)]/10 to-orange-500/10 hover:from-[var(--primary-color)]/20 hover:to-orange-500/20 border-[var(--primary-color)]/30 font-semibold"
           >
-            <ArrowLeft className="size-4" />
-            Continue Shopping
-            <ArrowRight className="size-4 ml-2" />
+            <PartyPopper className="size-4 text-[var(--primary-color)]" />
+            Celebrate!
           </Button>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              onClick={handleCelebrate}
-              className="gap-2 bg-gradient-to-r from-[var(--primary-color)]/10 to-orange-500/10 hover:from-[var(--primary-color)]/20 hover:to-orange-500/20 border-[var(--primary-color)]/30"
-            >
-              <PartyPopper className="size-4 text-[var(--primary-color)]" />
-              Celebrate!
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => router.push("/orders")}
-              className="gap-2"
-            >
-              <Package className="size-4" />
-              View All Orders
-            </Button>
-          </div>
         </div>
       </div>
 

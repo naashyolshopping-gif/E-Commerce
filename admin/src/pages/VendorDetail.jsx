@@ -312,7 +312,7 @@ function EditProductModal({ product, vendorName, categories = [], warehouses = [
             <FormField label="Warehouse (Destination) *">
               <select value={form.warehouse} onChange={e => set("warehouse", e.target.value)} className="vd2-select">
                 <option value="">Select warehouse</option>
-                {warehouses.map(w => <option key={w._id || w.name} value={w.name}>{w.name}</option>)}
+                {warehouses.map(w => <option key={w._id || w.name} value={w.name}>{w.name} ({w.code})</option>)}
               </select>
             </FormField>
           </div>
@@ -1030,9 +1030,28 @@ export default function VendorDetail() {
               sellingPrice: Number(updated.price) || 0,
               currentStock: Number(updated.stock) || 0,
               currentVendor: id || vendorData?._id,
+              warehouse: updated.warehouse,
             }
           ]
         });
+
+        // Also sync linked inventory item if present
+        try {
+          if (updated.sku) {
+            const invData = await inventoryAPI.getAll({ search: updated.sku });
+            const matchingInv = (invData.items || invData || []).find(i => i.sku === updated.sku);
+            if (matchingInv) {
+              await inventoryAPI.update(matchingInv._id, {
+                title: updated.name,
+                warehouse: updated.warehouse,
+                currentStock: Number(updated.stock) || 0,
+                price: Number(updated.price) || 0,
+                paidAmount: Number(updated.paidAmount) || 0,
+              });
+            }
+          }
+        } catch (_) {}
+
         toast.success("Purchased product updated successfully");
         await loadVendorDetails();
       }
@@ -1591,7 +1610,7 @@ export default function VendorDetail() {
                     onChange={e => setNewProduct({...newProduct, warehouse: e.target.value})}
                     className="vd2-select">
                     <option value="">Select warehouse</option>
-                    {warehouses.map(w => <option key={w._id || w.name} value={w.name}>{w.name}</option>)}
+                    {warehouses.map(w => <option key={w._id || w.name} value={w.name}>{w.name} ({w.code})</option>)}
                   </select>
                 </FormField>
               </div>
