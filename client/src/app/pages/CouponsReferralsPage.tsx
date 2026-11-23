@@ -18,12 +18,21 @@ import {
   ShoppingBag,
   Loader2,
   CheckCircle2,
+  Globe,
+  Link2,
+  ExternalLink,
+  ArrowRight,
+  Info,
+  Eye,
+  Percent,
 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Badge } from "../components/ui/badge";
 import { toast } from "sonner";
-import { referralsApi, couponsApi } from "@/services/api";
+import { referralsApi, couponsApi, productsApi } from "@/services/api";
+import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { useAuth } from "../contexts/AuthContext";
 
 interface CouponsReferralsPageProps {
@@ -41,15 +50,24 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
   const [loading, setLoading] = useState(true);
   const [applyCode, setApplyCode] = useState("");
   const [applying, setApplying] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<"all" | "general" | "product">("all");
+  const [customProductLinkInput, setCustomProductLinkInput] = useState("");
+  const [generatedProductLink, setGeneratedProductLink] = useState("");
+  const [copiedCustomLink, setCopiedCustomLink] = useState(false);
+  const [topProducts, setTopProducts] = useState<any[]>([]);
+  const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
 
   const fetchData = async () => {
     try {
-      const [data, coupons] = await Promise.all([
+      const [data, coupons, prodsRes] = await Promise.all([
         referralsApi.stats().catch(() => null),
         couponsApi.list().catch(() => []),
+        productsApi.list({ limit: 6 }).catch(() => null),
       ]);
       setStats(data);
       setAvailableCoupons(Array.isArray(coupons) ? coupons : []);
+      const prods = Array.isArray(prodsRes) ? prodsRes : (prodsRes?.products || []);
+      setTopProducts(prods);
     } catch (err) {
       console.error("Error loading rewards data:", err);
     } finally {
@@ -72,12 +90,101 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
       ? `${window.location.origin}/register?ref=${referralCode}`
       : "";
   const rewardPoints = stats?.referrerRewardValue || 100;
-  const points = stats?.points ?? stats?.referralPoints ?? user?.referralPoints ?? user?.walletBalance ?? 0;
+  const generalPoints = stats?.generalReferralPoints ?? 0;
+  const productPoints = stats?.productReferralPoints ?? 0;
+  const points = stats?.points ?? stats?.referralPoints ?? (generalPoints + productPoints);
   const referralCount =
     stats?.referralCount ?? user?.referralCount ?? (stats?.referrals?.length || 0);
   const walletBalance =
     stats?.walletBalance ?? user?.walletBalance ?? points ?? 0;
   const referrals = stats?.referrals || [];
+
+  const isFixedProductReward = String(stats?.productReferrerRewardType || "").toLowerCase().includes("fix");
+  const productRewardRate = isFixedProductReward
+    ? `AED ${stats?.productReferrerRewardValue || 25}`
+    : `${stats?.productReferrerRewardValue || 5}%`;
+
+  const generalReferrals = referrals.filter((r: any) => r.type !== "product");
+  const productReferrals = referrals.filter((r: any) => r.type === "product");
+
+  const filteredReferrals = referrals.filter((r: any) => {
+    if (activityFilter === "general") return r.type !== "product";
+    if (activityFilter === "product") return r.type === "product";
+    return true;
+  });
+
+  const handleGenerateCustomLink = () => {
+    const input = customProductLinkInput.trim();
+    if (!input) {
+      toast.error("Please enter a product URL, slug, or ID");
+      return;
+    }
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    try {
+      if (input.startsWith("http://") || input.startsWith("https://")) {
+        const urlObj = new URL(input);
+        urlObj.searchParams.set("pref", referralCode);
+        setGeneratedProductLink(urlObj.toString());
+        toast.success("Product referral link generated!");
+        return;
+      }
+    } catch (e) {}
+
+    const cleanPath = input.startsWith("/products/") ? input : input.startsWith("/") ? `/products${input}` : `/products/${input}`;
+    const full = `${origin}${cleanPath}${cleanPath.includes("?") ? "&" : "?"}pref=${referralCode}`;
+    setGeneratedProductLink(full);
+    toast.success("Product referral link generated!");
+  };
+
+  const handleCopyCustomLink = () => {
+    if (!generatedProductLink) return;
+    navigator.clipboard.writeText(generatedProductLink);
+    setCopiedCustomLink(true);
+    toast.success("Product referral link copied!");
+    setTimeout(() => setCopiedCustomLink(false), 2000);
+  };
+
+  const handleShareCustomLink = async () => {
+    if (!generatedProductLink) return;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: "Recommended Product on NASHYOL",
+          text: `Check out this product on NASHYOL!`,
+          url: generatedProductLink,
+        });
+        toast.success("Shared successfully!");
+        return;
+      } catch (err) {}
+    }
+    handleCopyCustomLink();
+  };
+
+  const handleCopyProductRef = (prod: any) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const link = `${origin}/products/${prod.slug || prod._id || prod.id}?pref=${referralCode}`;
+    navigator.clipboard.writeText(link);
+    setCopiedProductId(prod._id || prod.id);
+    toast.success(`Referral link for "${prod.title}" copied!`);
+    setTimeout(() => setCopiedProductId(null), 2000);
+  };
+
+  const handleShareProductRef = async (prod: any) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const link = `${origin}/products/${prod.slug || prod._id || prod.id}?pref=${referralCode}`;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: prod.title,
+          text: `Check out ${prod.title} on NASHYOL!`,
+          url: link,
+        });
+        toast.success("Shared successfully!");
+        return;
+      } catch (e) {}
+    }
+    handleCopyProductRef(prod);
+  };
 
   const handleCopyCode = () => {
     if (!referralCode) return;
@@ -159,20 +266,20 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
 
   const content = (
     <div className="space-y-6">
-      {/* 1. Hero Card: Unique Referral Code */}
+      {/* 1. Hero Card: Unique Referral Code (Website Referral) */}
       <div className="relative overflow-hidden bg-gradient-to-br from-orange-600 via-amber-600 to-amber-500 text-white p-6 md:p-8 rounded-3xl shadow-2xl">
         <div className="absolute top-0 right-0 -mt-10 -mr-10 w-48 h-48 bg-white/10 rounded-full blur-2xl pointer-events-none" />
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold tracking-wider uppercase">
-              <Gift className="size-3.5" /> Refer & Earn Rewards
+              <Globe className="size-3.5" /> Website Referral Program
             </div>
             <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-              Your Unique Referral Code
+              Your Unique Website Referral Code
             </h2>
             <p className="text-white/90 text-sm md:text-base leading-relaxed">
-              Give this code to friends when they register an account. You earn{" "}
-              <strong>{rewardPoints} referral points</strong> for each user who signs up with your code!
+              Give this code or registration link to friends. When they create an account, you earn{" "}
+              <strong>{rewardPoints} referral points</strong> added straight to your Rewards Wallet!
             </p>
           </div>
 
@@ -186,7 +293,7 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
             <div className="flex items-center gap-2 w-full">
               <Button
                 onClick={handleCopyCode}
-                className="flex-1 bg-white text-orange-600 hover:bg-white/90 font-bold rounded-xl shadow-md gap-1.5 h-10 px-4 active:scale-95 transition-transform"
+                className="flex-1 bg-white text-orange-600 hover:bg-white/90 font-bold rounded-xl shadow-md gap-1.5 h-10 px-4 active:scale-95 transition-transform cursor-pointer"
               >
                 {copiedCode ? <Check className="size-4" /> : <Copy className="size-4" />}
                 <span>{copiedCode ? "Copied" : "Copy Code"}</span>
@@ -194,7 +301,7 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
               <Button
                 onClick={handleShareOrCopyLink}
                 variant="outline"
-                className="bg-white/20 hover:bg-white/30 text-white border-white/40 rounded-xl font-bold h-10 px-3 active:scale-95 transition-transform"
+                className="bg-white/20 hover:bg-white/30 text-white border-white/40 rounded-xl font-bold h-10 px-3 active:scale-95 transition-transform cursor-pointer"
                 title="Share or copy referral registration link"
               >
                 {copiedLink ? <Check className="size-4" /> : <Share2 className="size-4" />}
@@ -204,70 +311,10 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
         </div>
       </div>
 
-      {/* 2. Referral Stats Summary Row */}
+      {/* 2. Referral Stats Summary Row - Wallet & Source Breakdown */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-        {/* Card 1: Total Points */}
-        <div className="glass-card p-4 sm:p-5 md:p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl bg-gradient-to-br from-orange-500/10 to-transparent">
-          <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
-            <div className="p-2 sm:p-2.5 bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-xl shrink-0">
-              <Zap className="size-4 sm:size-5" />
-            </div>
-            <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
-              Total Referral Points
-            </p>
-          </div>
-          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
-            {points}
-            <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
-              pts
-            </span>
-          </p>
-          <p className="text-[11px] sm:text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-1 truncate">
-            Shown in rewards wallet
-          </p>
-        </div>
-
-        {/* Card 2: Friends Referred */}
-        <div className="glass-card p-4 sm:p-5 md:p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl">
-          <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
-            <div className="p-2 sm:p-2.5 bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl shrink-0">
-              <Users className="size-4 sm:size-5" />
-            </div>
-            <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
-              Friends Referred
-            </p>
-          </div>
-          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
-            {referralCount}
-            <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
-              registered
-            </span>
-          </p>
-          <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 truncate">
-            +{rewardPoints} pts for each signup
-          </p>
-        </div>
-
-        {/* Card 3: Referral Status */}
-        <div className="glass-card p-4 sm:p-5 md:p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl">
-          <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
-            <div className="p-2 sm:p-2.5 bg-purple-500/20 text-purple-600 dark:text-purple-400 rounded-xl shrink-0">
-              <Award className="size-4 sm:size-5" />
-            </div>
-            <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
-              Referral Status
-            </p>
-          </div>
-          <p className="text-xl sm:text-2xl md:text-3xl font-extrabold text-foreground truncate">
-            Active Member
-          </p>
-          <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 truncate">
-            Earn rewards on every friend
-          </p>
-        </div>
-
-        {/* Card 4: Wallet Balance */}
-        <div className="glass-card p-4 sm:p-5 md:p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl bg-gradient-to-br from-emerald-500/10 to-transparent">
+        {/* Card 1: Total Rewards Wallet Balance */}
+        <div className="glass-card p-4 sm:p-5 md:p-6 border border-emerald-500/30 dark:border-emerald-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-transparent">
           <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
             <div className="p-2 sm:p-2.5 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl shrink-0">
               <Wallet className="size-4 sm:size-5" />
@@ -276,11 +323,76 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
               Rewards Wallet
             </p>
           </div>
-          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
+          <p className="text-2xl sm:text-3xl md:text-4xl font-black text-emerald-600 dark:text-emerald-400">
             AED {Number(walletBalance).toFixed(2)}
           </p>
-          <p className="text-[11px] sm:text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-1 truncate">
-            Redeemable at checkout
+          <div className="flex items-center gap-1.5 mt-1">
+            <span className="text-[10px] sm:text-xs text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+              ✓ Redeemable at checkout
+            </span>
+          </div>
+        </div>
+
+        {/* Card 2: Website Referral Points */}
+        <div className="glass-card p-4 sm:p-5 md:p-6 border border-blue-500/30 dark:border-blue-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-blue-500/10 to-transparent">
+          <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
+            <div className="p-2 sm:p-2.5 bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl shrink-0">
+              <Globe className="size-4 sm:size-5" />
+            </div>
+            <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
+              Website Referral Pts
+            </p>
+          </div>
+          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
+            {generalPoints}
+            <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
+              pts
+            </span>
+          </p>
+          <p className="text-[11px] sm:text-xs text-blue-600 dark:text-blue-400 font-medium mt-1 truncate">
+            From {generalReferrals.length || referralCount} friend registrations
+          </p>
+        </div>
+
+        {/* Card 3: Product Referral Points */}
+        <div className="glass-card p-4 sm:p-5 md:p-6 border border-purple-500/30 dark:border-purple-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-purple-500/10 to-transparent">
+          <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
+            <div className="p-2 sm:p-2.5 bg-purple-500/20 text-purple-600 dark:text-purple-400 rounded-xl shrink-0">
+              <ShoppingBag className="size-4 sm:size-5" />
+            </div>
+            <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
+              Product Referral Pts
+            </p>
+          </div>
+          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
+            {productPoints}
+            <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
+              pts
+            </span>
+          </p>
+          <p className="text-[11px] sm:text-xs text-purple-600 dark:text-purple-400 font-medium mt-1 truncate">
+            From {productReferrals.length} product sales ({productRewardRate})
+          </p>
+        </div>
+
+        {/* Card 4: Total Referral Activities */}
+        <div className="glass-card p-4 sm:p-5 md:p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl">
+          <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
+            <div className="p-2 sm:p-2.5 bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-xl shrink-0">
+              <Award className="size-4 sm:size-5" />
+            </div>
+            <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
+              Total Referrals
+            </p>
+          </div>
+          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground truncate">
+            {referrals.length}
+            <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
+              events
+            </span>
+          </p>
+          <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 truncate">
+            Active Member · 1 pt = AED 1.00
           </p>
         </div>
       </div>
@@ -313,7 +425,7 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
             <Button
               type="submit"
               disabled={applying || !applyCode.trim()}
-              className="h-12 px-6 font-bold rounded-xl bg-primary hover:bg-orange-600 text-white shrink-0 shadow-md active:scale-95 transition-transform"
+              className="h-12 px-6 font-bold rounded-xl bg-primary hover:bg-orange-600 text-white shrink-0 shadow-md active:scale-95 transition-transform cursor-pointer"
             >
               {applying ? (
                 <>
@@ -328,9 +440,175 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
         )}
       </div>
 
-      {/* 4. Referral Points & Activity */}
+      {/* NEW: Dedicated Product Referral Section */}
+      <div className="glass-card p-6 md:p-8 border border-purple-500/30 dark:border-purple-500/20 shadow-xl rounded-3xl bg-gradient-to-br from-purple-950/20 via-background to-background relative overflow-hidden space-y-6">
+        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-44 h-44 bg-purple-500/10 rounded-full blur-2xl pointer-events-none" />
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/60 pb-5">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-xs font-bold uppercase tracking-wider">
+              <ShoppingBag className="size-3.5" /> Product Referral Program
+            </div>
+            <h2 className="text-2xl md:text-3xl font-extrabold text-foreground tracking-tight">
+              Refer Specific Products & Earn Commission
+            </h2>
+            <p className="text-muted-foreground text-sm max-w-2xl leading-relaxed">
+              Share individual products with friends and on social media. When someone buys a product using your link, you earn <strong>{productRewardRate} in referral points</strong> directly credited to your Rewards Wallet!
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0 bg-purple-500/10 border border-purple-500/30 px-4 py-2.5 rounded-2xl">
+            <Percent className="size-5 text-purple-600 dark:text-purple-400 shrink-0" />
+            <div>
+              <span className="text-[10px] text-muted-foreground uppercase font-bold block">Reward Rate</span>
+              <span className="text-sm font-extrabold text-foreground">{productRewardRate} Points / Sale</span>
+            </div>
+          </div>
+        </div>
+
+        {/* 1. Custom Product Referral Link Generator */}
+        <div className="p-4 sm:p-5 bg-card/80 border border-border rounded-2xl space-y-3">
+          <div className="flex items-center gap-2 text-foreground font-bold text-sm">
+            <Link2 className="size-4 text-purple-600 dark:text-purple-400" />
+            <span>Generate Referral Link for Any Product</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Paste any product link or product ID from our store below to generate your unique personal referral tracking link:
+          </p>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <Input
+              placeholder="e.g. /products/6aef0db6cd4ce06c73a57eaa or paste product URL..."
+              value={customProductLinkInput}
+              onChange={(e) => setCustomProductLinkInput(e.target.value)}
+              className="h-11 rounded-xl bg-background border-border text-xs sm:text-sm font-medium"
+            />
+            <Button
+              type="button"
+              onClick={handleGenerateCustomLink}
+              className="h-11 px-5 font-bold rounded-xl bg-purple-600 hover:bg-purple-700 text-white shrink-0 active:scale-95 transition-transform cursor-pointer"
+            >
+              Generate Link
+            </Button>
+          </div>
+
+          {generatedProductLink && (
+            <div className="p-3 bg-muted/40 rounded-xl border border-purple-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">
+              <span className="text-xs font-mono text-purple-600 dark:text-purple-400 truncate select-all flex-1">
+                {generatedProductLink}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  onClick={handleCopyCustomLink}
+                  className="bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg text-xs h-8 px-3 cursor-pointer"
+                >
+                  {copiedCustomLink ? <Check className="size-3.5 mr-1" /> : <Copy className="size-3.5 mr-1" />}
+                  <span>{copiedCustomLink ? "Copied" : "Copy Link"}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleShareCustomLink}
+                  className="border-purple-500/40 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 font-bold rounded-lg text-xs h-8 px-2.5 cursor-pointer"
+                >
+                  <Share2 className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 2. Popular Products to Refer (1-Click Share) */}
+        {topProducts.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Sparkles className="size-3.5 text-purple-500" /> Top Products Ready to Refer (1-Click Share)
+              </span>
+              <Link
+                href="/products"
+                className="text-xs text-purple-600 dark:text-purple-400 hover:underline font-bold flex items-center gap-1"
+              >
+                Browse All Products <ArrowRight className="size-3" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {topProducts.slice(0, 6).map((prod) => {
+                const prodId = prod._id || prod.id;
+                const isCopied = copiedProductId === prodId;
+                const price = Number(prod.offerPrice || prod.price || 0);
+                const estReward = isFixedProductReward
+                  ? productRewardRate
+                  : `AED ${((price * (stats?.productReferrerRewardValue || 5)) / 100).toFixed(2)}`;
+
+                return (
+                  <div
+                    key={prodId}
+                    className="p-3 bg-card border border-border/80 hover:border-purple-500/40 rounded-2xl flex gap-3 items-center justify-between transition-all hover:shadow-md"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-12 h-12 rounded-xl overflow-hidden bg-muted shrink-0 border border-border">
+                        <ImageWithFallback
+                          src={prod.images?.[0] || prod.image || ""}
+                          alt={prod.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-foreground truncate">{prod.title}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          AED {price.toFixed(2)}{" "}
+                          <span className="text-emerald-600 dark:text-emerald-400 font-bold ml-1">
+                            • Earn ~{estReward}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="sm"
+                        onClick={() => handleCopyProductRef(prod)}
+                        title="Copy Referral Link for this product"
+                        className={`h-8 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          isCopied
+                            ? "bg-emerald-600 text-white"
+                            : "bg-purple-600 hover:bg-purple-700 text-white"
+                        }`}
+                      >
+                        {isCopied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                        <span className="ml-1 hidden sm:inline">{isCopied ? "Copied" : "Copy"}</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleShareProductRef(prod)}
+                        title="Share Product Referral"
+                        className="h-8 px-2 border-border text-foreground hover:bg-muted rounded-lg cursor-pointer"
+                      >
+                        <Share2 className="size-3.5" />
+                      </Button>
+                      <Link
+                        href={`/products/${prod.slug || prodId}`}
+                        title="View Product"
+                        className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted cursor-pointer"
+                      >
+                        <ExternalLink className="size-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4. Referral Points & Activity with Clear Source Indicator */}
       <div className="glass-card p-6 md:p-8 border border-gray-200/50 dark:border-gray-700/50 shadow-xl rounded-2xl space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 shadow-lg rounded-xl">
               <Gift className="size-6 text-inverse" />
@@ -340,71 +618,162 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
                 Referral Points & Activity
               </h2>
               <p className="text-sm text-muted-foreground">
-                Friends who registered using your referral code and points earned
+                Track whether each point in your wallet was earned from a <strong>Website Referral</strong> or a <strong>Product Referral</strong>
               </p>
             </div>
           </div>
-          {referrals.length > 0 && (
-            <Badge variant="outline" className="font-semibold text-xs">
-              {referrals.length} Activities
-            </Badge>
-          )}
+
+          {/* Activity Source Filter Tabs */}
+          <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border shrink-0 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setActivityFilter("all")}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activityFilter === "all"
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All ({referrals.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivityFilter("general")}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activityFilter === "general"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              🌐 Website ({generalReferrals.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivityFilter("product")}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activityFilter === "product"
+                  ? "bg-purple-600 text-white shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              🛍️ Products ({productReferrals.length})
+            </button>
+          </div>
         </div>
 
-        {referrals.length > 0 ? (
+        {/* Wallet Aggregation Informational Alert */}
+        <div className="flex items-center gap-2.5 p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-xl text-blue-700 dark:text-blue-300 text-xs font-medium">
+          <Info className="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+          <span>
+            <strong>Rewards Wallet Summary:</strong> All points from Website Signups (<strong>{generalPoints} pts</strong>) and Product Purchases (<strong>{productPoints} pts</strong>) accumulate into your unified Rewards Wallet (<strong>AED {Number(walletBalance).toFixed(2)}</strong>), ready to apply at checkout.
+          </span>
+        </div>
+
+        {filteredReferrals.length > 0 ? (
           <div className="space-y-3">
-            {referrals.map((ref: any, idx: number) => (
-              <div
-                key={ref._id || idx}
-                className="flex items-center justify-between p-4 bg-card border border-border rounded-xl hover:shadow-md transition-shadow"
-              >
-                <div className="flex items-center gap-4">
-                  <div className="p-2.5 bg-orange-100 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 rounded-xl font-bold text-sm shrink-0">
-                    {ref.type === "product" ? (
-                      <ShoppingBag className="size-5" />
-                    ) : (
-                      (ref.name || "F").charAt(0).toUpperCase()
-                    )}
-                  </div>
-                  <div>
-                    <p className="font-bold text-foreground">{ref.name || "Friend"}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {ref.type === "product"
-                        ? "Product Referral Purchase"
-                        : `Joined using your referral code · ${ref.date}`}
-                    </p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
-                    +{ref.points || rewardPoints} pts
-                  </span>
-                  <div className="text-[11px] mt-0.5">
-                    <Badge
-                      variant="outline"
-                      className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold text-[10px]"
+            {filteredReferrals.map((ref: any, idx: number) => {
+              const isProduct = ref.type === "product";
+
+              return (
+                <div
+                  key={ref._id || idx}
+                  className="flex items-center justify-between p-4 bg-card border border-border rounded-xl hover:shadow-md transition-shadow"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {/* Icon or Thumbnail */}
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 border ${
+                        isProduct
+                          ? "bg-purple-100 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border-purple-500/30 overflow-hidden"
+                          : "bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                      }`}
                     >
-                      {ref.status || "Rewarded"}
-                    </Badge>
+                      {isProduct ? (
+                        ref.productImage ? (
+                          <img
+                            src={ref.productImage}
+                            alt={ref.productTitle || "Product"}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <ShoppingBag className="size-5" />
+                        )
+                      ) : (
+                        (ref.name || "F").charAt(0).toUpperCase()
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-bold text-foreground truncate text-sm">
+                          {isProduct ? (ref.productTitle || ref.name || "Shared Product") : (ref.name || "Friend")}
+                        </p>
+                        {/* Clear Source Badge */}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                            isProduct
+                              ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                              : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                          }`}
+                        >
+                          {isProduct ? "🛍️ Product Referral" : "🌐 Website Referral"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        {isProduct
+                          ? `Commission earned from friend purchasing this product · ${ref.date}`
+                          : `Friend registered with your website referral code (${ref.email || "User"}) · ${ref.date}`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 ml-3">
+                    <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
+                      +{ref.points || rewardPoints} pts
+                    </span>
+                    <div className="text-[11px] mt-0.5">
+                      <Badge
+                        variant="outline"
+                        className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold text-[10px]"
+                      >
+                        {ref.status || "Rewarded"}
+                      </Badge>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="text-center py-10 px-4 border border-dashed border-border rounded-2xl bg-muted/20">
             <div className="w-12 h-12 rounded-full bg-orange-100 dark:bg-orange-950/40 text-orange-600 mx-auto flex items-center justify-center mb-3">
-              <Users className="size-6" />
+              {activityFilter === "product" ? <ShoppingBag className="size-6" /> : <Users className="size-6" />}
             </div>
-            <h3 className="font-bold text-foreground text-lg mb-1">No referrals yet</h3>
+            <h3 className="font-bold text-foreground text-lg mb-1">
+              {activityFilter === "product"
+                ? "No product referrals yet"
+                : activityFilter === "general"
+                ? "No website signups yet"
+                : "No referrals yet"}
+            </h3>
             <p className="text-sm text-muted-foreground max-w-md mx-auto mb-4">
-              Share your unique referral code with friends and family. As soon as they register, you will receive referral points right here!
+              {activityFilter === "product"
+                ? "Share individual product referral links with friends. Once they purchase, your product referral points will appear here!"
+                : "Share your referral code or registration link with friends and family. As soon as they sign up, you earn points right here!"}
             </p>
             <Button
-              onClick={handleCopyCode}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl active:scale-95 transition-transform"
+              onClick={activityFilter === "product" ? handleGenerateCustomLink : handleCopyCode}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl active:scale-95 transition-transform cursor-pointer"
             >
-              <Copy className="size-4 mr-2" /> Copy Your Referral Code
+              {activityFilter === "product" ? (
+                <>
+                  <Share2 className="size-4 mr-2" /> Share Products
+                </>
+              ) : (
+                <>
+                  <Copy className="size-4 mr-2" /> Copy Referral Code
+                </>
+              )}
             </Button>
           </div>
         )}

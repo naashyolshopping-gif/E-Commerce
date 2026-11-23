@@ -44,6 +44,11 @@ const inventorySchema = new mongoose.Schema(
       default: "Generic",
       trim: true,
     },
+    vendor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Vendor",
+      default: null,
+    },
     category: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Category",
@@ -86,6 +91,10 @@ const inventorySchema = new mongoose.Schema(
     maxCapacity: {
       type: Number,
       default: 100,
+    },
+    purchasedStock: {
+      type: Number,
+      default: 0,
     },
     price: {
       type: Number,

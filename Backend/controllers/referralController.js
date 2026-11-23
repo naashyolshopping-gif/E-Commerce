@@ -284,6 +284,7 @@ export const getReferralStats = asyncHandler(async (req, res) => {
   // 1. Fetch existing Referral documents
   let referrals = await Referral.find({ referrer: user._id })
     .populate("referredUser", "name email phone createdAt")
+    .populate("productId", "title price images slug")
     .sort({ createdAt: -1 });
 
   // 2. Also check if any users in User collection have referredBy === user._id
@@ -373,14 +374,16 @@ export const getReferralStats = asyncHandler(async (req, res) => {
     productReferralPoints,
     referrals: referrals.map((r) => ({
       _id: r._id,
-      name: r.type === "product" ? `Product: ${r.productTitle || "Shared Product"}` : (r.referredUser?.name || "Friend"),
+      name: r.type === "product" ? `Product: ${r.productTitle || r.productId?.title || "Shared Product"}` : (r.referredUser?.name || "Friend"),
       email: r.referredUser?.email || (r.referredUser?.phone ? `+91 ${r.referredUser.phone}` : "—"),
       date: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : "Recent",
       points: r.rewardAmount || defaultRewardValue,
       rewardGranted: r.rewardGranted !== false,
       status: r.rewardGranted !== false ? "Rewarded" : "Pending",
       type: r.type || "general",
-      productTitle: r.productTitle || "",
+      productTitle: r.productTitle || r.productId?.title || "",
+      productImage: r.productId?.images?.[0] || "",
+      productId: r.productId?._id || r.productId || null,
     })),
   });
 });

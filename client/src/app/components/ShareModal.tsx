@@ -175,12 +175,12 @@ export function ShareModal({
         </DialogHeader>
 
         {/* Product Snippet */}
-        <div className="my-3 p-3 rounded-2xl bg-muted/40 border border-border flex items-center gap-3">
+        <div className="my-3 p-3 rounded-2xl bg-card border border-border flex items-center gap-3 shadow-xs">
           {image && (
             <img
               src={image}
               alt={title}
-              className="size-14 rounded-xl object-cover shrink-0 border border-border/50"
+              className="size-14 rounded-xl object-cover shrink-0 border border-border/50 bg-muted"
             />
           )}
           <div className="min-w-0 flex-1">

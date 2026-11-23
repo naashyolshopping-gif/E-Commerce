@@ -12,6 +12,9 @@ import {
   adminUpdateRevenue,
   adminCreateVendor,
   adminUpdateVendor,
+  getVendorPayments,
+  recordVendorPayment,
+  deleteVendorPayment,
 } from "../controllers/vendorController.js";
 import { protect } from "../middlewares/authMiddleware.js";
 
@@ -27,6 +30,9 @@ router.post("/", adminCreateVendor);                 // POST /api/vendor
 router.put("/:id", adminUpdateVendor);               // PUT /api/vendor/:id
 router.patch("/:id", adminUpdateVendor);             // PATCH /api/vendor/:id
 router.put("/:id/status", adminUpdateApprovalStatus); // PUT /api/vendor/:id/status
+router.get("/:id/payments", getVendorPayments);        // GET /api/vendor/:id/payments
+router.post("/:id/payments", recordVendorPayment);      // POST /api/vendor/:id/payments
+router.delete("/:id/payments/:paymentId", deleteVendorPayment); // DELETE /api/vendor/:id/payments/:paymentId
 router.delete("/:id", adminDeleteVendor);           // DELETE /api/vendor/:id
 router.get("/:id", getVendorById);                  // GET /api/vendor/:id
 

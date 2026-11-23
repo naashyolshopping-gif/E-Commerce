@@ -412,10 +412,18 @@ export default function AdminUsers() {
                 <span className="text-sm">Require 2FA</span>
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={require2FA}
                   onClick={() => setRequire2FA(!require2FA)}
-                  className={`w-11 h-6 flex items-center rounded-full p-1 transition ${require2FA ? "bg-orange-500" : "bg-gray-300"}`}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    require2FA ? "bg-orange-500 shadow-sm" : "bg-slate-300"
+                  }`}
                 >
-                  <div className={`bg-white w-4 h-4 rounded-full shadow-md transform transition ${require2FA ? "translate-x-5" : ""}`} />
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                      require2FA ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
                 </button>
               </div>
             </div>

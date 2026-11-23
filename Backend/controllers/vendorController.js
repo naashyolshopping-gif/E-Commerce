@@ -2,6 +2,7 @@ import Vendor from "../models/Vendor.js";
 import User from "../models/User.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
+import VendorPayment from "../models/VendorPayment.js";
 
 // Helper to compute live sales from orders and product count
 const enrichVendorsWithSalesAndProducts = async (vendors) => {
@@ -30,7 +31,13 @@ const enrichVendorsWithSalesAndProducts = async (vendors) => {
     }
   }
 
-  const products = await Product.find().select("variants vendor brand").lean();
+  const products = await Product.find().select("variants vendor brand inventory").lean();
+  let inventories = [];
+  try {
+    const InventoryModel = (await import("../models/Inventory.js")).default;
+    inventories = await InventoryModel.find().select("brand vendor product isAddedToProducts sku").lean();
+  } catch (_) {}
+
   const productCountMap = {};
   for (const p of products) {
     const vIds = new Set();
@@ -47,6 +54,24 @@ const enrichVendorsWithSalesAndProducts = async (vendors) => {
     }
     for (const vId of vIds) {
       productCountMap[vId] = (productCountMap[vId] || 0) + 1;
+    }
+  }
+
+  // Also include inventory products created for the vendor that are not yet in the Product catalog
+  for (const inv of inventories) {
+    if (inv.isAddedToProducts || inv.product) continue;
+    let invVendorId = null;
+    const invBrandStr = (inv.brand || "").toString().trim().toLowerCase();
+    const invVendorStr = (inv.vendor || "").toString().trim().toLowerCase();
+    if (invVendorStr && vendorNameMap[invVendorStr]) {
+      invVendorId = vendorNameMap[invVendorStr];
+    } else if (invBrandStr && vendorNameMap[invBrandStr]) {
+      invVendorId = vendorNameMap[invBrandStr];
+    } else if (invVendorStr && invVendorStr.match(/^[0-9a-fA-F]{24}$/)) {
+      invVendorId = invVendorStr;
+    }
+    if (invVendorId) {
+      productCountMap[invVendorId] = (productCountMap[invVendorId] || 0) + 1;
     }
   }
 
@@ -485,6 +510,326 @@ export const adminUpdateRevenue = async (req, res) => {
     res.status(500).json({ message: "Server error.", error: error.message });
   }
 };
+
+/**
+ * GET /api/vendor/:id/payments
+ * Get all payment records and financial balance for a vendor.
+ */
+export const getVendorPayments = async (req, res) => {
+  try {
+    const vendorId = req.params.id;
+    const vendor = await Vendor.findById(vendorId);
+    if (!vendor) {
+      return res.status(404).json({ message: "Vendor not found." });
+    }
+
+    const payments = await VendorPayment.find({ vendor: vendorId })
+      .sort({ paymentDate: -1, createdAt: -1 })
+      .lean();
+
+    const vendorIdStr = vendorId.toString().toLowerCase();
+    const vendorNameStr = (vendor.storeName || "").trim().toLowerCase();
+
+    const allProducts = await Product.find().lean();
+    let allInventories = [];
+    try {
+      const InventoryModel = (await import("../models/Inventory.js")).default;
+      allInventories = await InventoryModel.find().lean();
+    } catch (_) {}
+
+    const vendorProducts = allProducts.filter((p) => {
+      const pVendorStr = (p.vendor ? p.vendor.toString() : "").toLowerCase();
+      const pBrandStr = (p.brand || "").toLowerCase();
+      const hasMatchingVariant = (p.variants || []).some((v) => {
+        const vVendorId = (v.currentVendor ? v.currentVendor.toString() : "").toLowerCase();
+        return vVendorId === vendorIdStr || (vendorNameStr && vVendorId === vendorNameStr);
+      });
+      return (
+        hasMatchingVariant ||
+        pVendorStr === vendorIdStr ||
+        (vendorNameStr && (pVendorStr === vendorNameStr || pBrandStr === vendorNameStr))
+      );
+    });
+
+    // Also include inventory items created for this vendor that are not yet in the Product catalog (e.g. added via Inventory + Add Product)
+    const inventoryOnlyItems = allInventories.filter((inv) => {
+      const invVendorStr = (inv.vendor ? inv.vendor.toString() : "").toLowerCase();
+      const invBrandStr = (inv.brand || "").toLowerCase();
+      const matchesVendor = (vendorIdStr && invVendorStr === vendorIdStr) ||
+                            (vendorNameStr && (invVendorStr === vendorNameStr || invBrandStr === vendorNameStr));
+      if (!matchesVendor) return false;
+      const alreadyInCatalog = vendorProducts.some((p) => {
+        const pInvId = (p.inventory ? p.inventory.toString() : "");
+        const invId = inv._id.toString();
+        const pSku = String(p.sku || p.variants?.[0]?.sku || "");
+        return (pInvId && pInvId === invId) || (pSku && pSku === inv.sku);
+      });
+      return !alreadyInCatalog;
+    }).map((inv) => {
+      const initialIntake = inv.movements?.find(m => m.type === "in" && (m.reason?.toLowerCase().includes("initial") || m.reason?.toLowerCase().includes("intake") || m.reason?.toLowerCase().includes("supplier shipment")));
+      const purchasedQty = Number(inv.purchasedStock || initialIntake?.units || inv.currentStock || 0);
+      return {
+        _id: inv._id,
+        id: inv._id,
+        title: inv.title,
+        brand: inv.brand,
+        vendor: inv.vendor,
+        category: inv.categoryName || inv.category,
+        subCategory: inv.subCategory || "",
+        warehouse: inv.warehouse || "Central Warehouse",
+        price: Number(inv.price || 0),
+        stock: Number(inv.currentStock || 0),
+        purchasedStock: purchasedQty,
+        purchasedQty,
+        paidAmount: Number(inv.paidAmount || 0),
+        description: inv.description || "",
+        images: inv.images || [],
+        movements: inv.movements || [],
+        variants: [],
+        sku: inv.sku || "",
+        isInventoryItem: true,
+      };
+    });
+
+    const combinedVendorItems = [...vendorProducts, ...inventoryOnlyItems];
+
+    let totalPurchases = 0;
+    let productPaidTotal = 0;
+
+    const enrichedProducts = combinedVendorItems.map((p) => {
+      const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : [];
+      let totalStock = 0;
+      let productTotal = 0;
+      let minPrice = Infinity;
+      let maxPrice = -Infinity;
+
+      if (variants.length > 0) {
+        variants.forEach((v) => {
+          const vStock = Number(v.currentStock || 0);
+          const vPrice = Number(v.sellingPrice != null ? v.sellingPrice : p.price || 0);
+          totalStock += vStock;
+          productTotal += vPrice * vStock;
+          if (vPrice < minPrice) minPrice = vPrice;
+          if (vPrice > maxPrice) maxPrice = vPrice;
+        });
+      } else {
+        const pPrice = Number(p?.price || 0);
+        const pStock = Number(p?.stock ?? p?.currentStock ?? 0);
+        totalStock = pStock;
+        productTotal = pPrice * pStock;
+        minPrice = pPrice;
+        maxPrice = pPrice;
+      }
+
+      if (minPrice === Infinity) {
+        minPrice = Number(p?.price || 0);
+        maxPrice = Number(p?.price || 0);
+      }
+
+      const priceDisplay = minPrice === maxPrice
+        ? `AED ${minPrice.toFixed(2)}`
+        : `AED ${minPrice.toFixed(2)} - AED ${maxPrice.toFixed(2)}`;
+
+      const purchasedQty = Number(
+        p.purchasedStock != null && p.purchasedStock > 0
+          ? p.purchasedStock
+          : (p.initialStock != null && p.initialStock > 0
+              ? p.initialStock
+              : (p.maxStock != null && p.maxStock > 0
+                  ? p.maxStock
+                  : totalStock))
+      );
+
+      if (purchasedQty > 0 && totalStock > 0 && purchasedQty !== totalStock) {
+        const avgPrice = productTotal / totalStock;
+        productTotal = Math.round(avgPrice * purchasedQty * 100) / 100;
+      } else if (purchasedQty > 0 && totalStock === 0 && minPrice > 0) {
+        productTotal = Math.round(minPrice * purchasedQty * 100) / 100;
+      }
+
+      const paid = Number(p.paidAmount || 0) || 0;
+      const pending = Math.max(0, productTotal - paid);
+      totalPurchases += productTotal;
+      productPaidTotal += paid;
+
+      const matchingInv = p.movements && p.movements.length > 0
+        ? null
+        : allInventories.find(inv => String(inv._id) === String(p.inventory) || (inv.sku && inv.sku === p.sku));
+      const itemMovements = (p.movements && p.movements.length > 0) ? p.movements : (matchingInv?.movements || []);
+
+      return {
+        _id: p._id,
+        id: p._id,
+        name: typeof p.title === "object" ? (p.title?.name || "Product") : String(p.title || p.name || "Product"),
+        sku: String(variants[0]?.sku || p.sku || ""),
+        price: minPrice,
+        priceDisplay,
+        minPrice,
+        maxPrice,
+        stock: totalStock,
+        purchasedQty,
+        purchasedStock: purchasedQty,
+        total: productTotal,
+        totalValue: productTotal,
+        paidAmount: paid,
+        pendingAmount: pending,
+        paymentStatus: paid >= productTotal && productTotal > 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Pending",
+        warehouse: p.warehouse || variants[0]?.warehouse || "Central Warehouse",
+        category: typeof p.category === "object" && p.category !== null ? (p.category.name || "General") : (p.category || "General"),
+        subCategory: p.subCategory || "",
+        variants,
+        attributes: Array.isArray(p.attributes) ? p.attributes : [],
+        images: Array.isArray(p.images) ? p.images : [],
+        description: p.description || "",
+        movements: itemMovements,
+        isInventoryItem: Boolean(p.isInventoryItem),
+      };
+    });
+
+    const recordedPaymentsTotal = payments.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0);
+    const totalPaid = Math.max(recordedPaymentsTotal, productPaidTotal);
+    const totalPending = Math.max(0, totalPurchases - totalPaid);
+
+    res.status(200).json({
+      payments,
+      totalPurchases,
+      totalPaid,
+      totalPending,
+      products: enrichedProducts,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Server error.", error: error.message });
+  }
+};
+
+/**
+ * POST /api/vendor/:id/payments
+ * Record a payment made to a vendor (either against a specific product or general balance).
+ */
+export const recordVendorPayment = async (req, res) => {
+  try {
+    const vendorId = req.params.id;
+    const {
+      amount,
+      paymentDate,
+      paymentMethod,
+      referenceNumber,
+      notes,
+      productId,
+      status,
+    } = req.body;
+
+    const numericAmount = Number(amount);
+    if (isNaN(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ message: "Valid payment amount is required." });
+    }
+
+    const vendor = await Vendor.findById(vendorId);
+    if (!vendor) {
+      return res.status(404).json({ message: "Vendor not found." });
+    }
+
+    let targetProduct = null;
+    let prodName = "";
+    let prodSku = "";
+
+    if (productId) {
+      targetProduct = await Product.findById(productId);
+      if (targetProduct) {
+        prodName = typeof targetProduct.title === "object" ? (targetProduct.title?.name || "") : String(targetProduct.title || targetProduct.name || "");
+        prodSku = targetProduct.variants?.[0]?.sku || targetProduct.sku || "";
+        targetProduct.paidAmount = (Number(targetProduct.paidAmount) || 0) + numericAmount;
+        if (paymentMethod) targetProduct.paymentMethod = paymentMethod;
+        await targetProduct.save();
+      }
+    } else {
+      // General payment: allocate to vendor's products with pending balance in order
+      const vendorIdStr = vendorId.toString().toLowerCase();
+      const vendorNameStr = (vendor.storeName || "").trim().toLowerCase();
+      const allProducts = await Product.find();
+
+      const vendorProds = allProducts.filter((p) => {
+        const pVendorStr = (p.vendor ? p.vendor.toString() : "").toLowerCase();
+        const pBrandStr = (p.brand || "").toLowerCase();
+        const hasMatchingVariant = (p.variants || []).some((v) => {
+          const vVendorId = (v.currentVendor ? v.currentVendor.toString() : "").toLowerCase();
+          return vVendorId === vendorIdStr || (vendorNameStr && vVendorId === vendorNameStr);
+        });
+        return (
+          hasMatchingVariant ||
+          pVendorStr === vendorIdStr ||
+          (vendorNameStr && (pVendorStr === vendorNameStr || pBrandStr === vendorNameStr))
+        );
+      });
+
+      let remainingToAllocate = numericAmount;
+      for (const p of vendorProds) {
+        if (remainingToAllocate <= 0) break;
+        const firstVariant = p.variants?.[0] || {};
+        const price = Number(firstVariant.sellingPrice || p.price || 0) || 0;
+        const stock = Number(firstVariant.currentStock ?? p.stock ?? 0) || 0;
+        const productTotal = price * stock;
+        const currentPaid = Number(p.paidAmount || 0) || 0;
+        const pending = productTotal - currentPaid;
+
+        if (pending > 0) {
+          const allocation = Math.min(pending, remainingToAllocate);
+          p.paidAmount = currentPaid + allocation;
+          remainingToAllocate -= allocation;
+          await p.save();
+        }
+      }
+    }
+
+    const paymentRecord = await VendorPayment.create({
+      vendor: vendorId,
+      product: targetProduct?._id || null,
+      productName: prodName,
+      sku: prodSku,
+      amount: numericAmount,
+      paymentDate: paymentDate || new Date(),
+      paymentMethod: paymentMethod || "Bank Transfer",
+      referenceNumber: referenceNumber || `VP-${Date.now().toString().slice(-6)}`,
+      notes: notes || "",
+      status: status || "Paid",
+    });
+
+    res.status(201).json({
+      message: "Payment recorded successfully.",
+      payment: paymentRecord,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Server error.", error: error.message });
+  }
+};
+
+/**
+ * DELETE /api/vendor/:id/payments/:paymentId
+ * Delete/reverse a payment record.
+ */
+export const deleteVendorPayment = async (req, res) => {
+  try {
+    const { id: vendorId, paymentId } = req.params;
+    const payment = await VendorPayment.findOne({ _id: paymentId, vendor: vendorId });
+    if (!payment) {
+      return res.status(404).json({ message: "Payment record not found." });
+    }
+
+    if (payment.product) {
+      const prod = await Product.findById(payment.product);
+      if (prod) {
+        prod.paidAmount = Math.max(0, (Number(prod.paidAmount) || 0) - payment.amount);
+        await prod.save();
+      }
+    }
+
+    await VendorPayment.findByIdAndDelete(paymentId);
+    res.status(200).json({ message: "Payment record deleted successfully." });
+  } catch (error) {
+    res.status(500).json({ message: "Server error.", error: error.message });
+  }
+};
+
 
 
 

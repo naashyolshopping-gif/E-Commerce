@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, Suspense } from "react";
+import { usePathname } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { Header } from "./Header";
 import { Footer } from "./Footer";
@@ -13,7 +14,9 @@ import { toast } from "sonner";
 import { useRealtimeCustomerNotifications } from "../contexts/SocketContext";
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [isMaintenance, setIsMaintenance] = useState(false);
+  const isAccountPage = pathname === "/account" || pathname?.startsWith("/account");
 
   useRealtimeCustomerNotifications((notif) => {
     if (notif?.title) {
@@ -69,8 +72,10 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-1 pb-16 md:pb-0">
         {children}
       </main>
-      {/* Footer - visible on all devices */}
-      <Footer />
+      {/* Footer - On mobile (<md), only displayed on /account page per specification */}
+      <div className={isAccountPage ? "block" : "hidden md:block"}>
+        <Footer />
+      </div>
       {/* Bottom nav - only on mobile */}
       <div className="md:hidden">
         <Suspense fallback={null}>

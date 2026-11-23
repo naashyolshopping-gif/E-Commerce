@@ -50,7 +50,9 @@ function App() {
           <Route path="/returns" element={<Returns/>}/>
            <Route path="/settings" element={<Settings/>}/>
            <Route path="/vendors"  element={<VendorDashboard/>}/>
+           <Route path="/vendors/:id" element={<VendorDetail />} />
            <Route path="/vendorsdetails/:id" element={<VendorDetail />} />
+           <Route path="/vendorsdetails/:id/payments" element={<VendorDetail initialTab="payments" />} />
            <Route path="/warehouses" element={<Warehouses />} />
            <Route path="/admin-users"  element={<AdminUsers/>}/>
            <Route path="/cms"  element={<Cms/>}/>

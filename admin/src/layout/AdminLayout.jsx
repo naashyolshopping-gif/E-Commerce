@@ -73,23 +73,24 @@ export function AdminLayout() {
         {/* Logo */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-[#1F2937] shrink-0">
           {sidebarOpen ? (
-            <div className="flex items-center gap-2.5">
+            <Link to="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
               <img
-                src="/favicon.png"
+                src="/logo.png"
                 alt="NAASHYOL"
-                className="w-8 h-8 rounded-full object-cover shrink-0 shadow-md"
+                className="h-8 max-w-[140px] w-auto object-contain brightness-0 invert shrink-0"
               />
-              <span className="font-bold text-base tracking-wide text-white">NAASHYOL</span>
-            </div>
+            </Link>
           ) : (
-            <img
-              src="/favicon.png"
-              alt="NAASHYOL"
-              className="w-8 h-8 rounded-full object-cover shrink-0"
-            />
+            <Link to="/dashboard" className="flex items-center justify-center w-full">
+              <img
+                src="/logo.png"
+                alt="NAASHYOL"
+                className="h-8 w-auto max-w-[36px] object-contain brightness-0 invert shrink-0"
+              />
+            </Link>
           )}
 
-          <button onClick={() => setSidebarOpen(!sidebarOpen)}>
+          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-1 hover:bg-[#1f2937] rounded-lg transition-colors">
             {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>

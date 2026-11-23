@@ -106,6 +106,23 @@ const referralCouponSchema = new mongoose.Schema({
     type: Number,
     default: 1,
   },
+  usageLimit: Number,
+  perCustomerLimit: {
+    type: Number,
+    default: 1,
+  },
+  usedBy: [
+    {
+      userId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+      count: {
+        type: Number,
+        default: 0,
+      },
+    },
+  ],
   expiry: Date,
   status: {
     type: String,
@@ -220,6 +237,11 @@ const productSchema = new mongoose.Schema(
     warehouse: {
       type: String,
       default: "",
+    },
+
+    purchasedStock: {
+      type: Number,
+      default: 0,
     },
 
     vendor: {

@@ -1,5 +1,33 @@
 import { useState, useEffect } from "react";
-import { Search, ShoppingCart, MapPin, ChevronDown, ShoppingBag, TrendingUp, Truck, Shield, Headphones, RotateCcw, Star, ArrowRight, Heart, Home, Grid3x3, User, Sun, Moon } from "lucide-react";
+import {
+  Search,
+  ShoppingCart,
+  MapPin,
+  ChevronDown,
+  ShoppingBag,
+  TrendingUp,
+  Truck,
+  Shield,
+  Headphones,
+  RotateCcw,
+  Star,
+  ArrowRight,
+  Heart,
+  Home,
+  Grid3x3,
+  User,
+  Sun,
+  Moon,
+  Sparkles,
+  CreditCard,
+  Zap,
+  Award,
+  Lock,
+  Clock,
+  Gift,
+  Percent,
+  HeartHandshake,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
@@ -13,6 +41,24 @@ import { useWishlist } from "../contexts/WishlistContext";
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
+
+const MOBILE_SERVICE_ICON_MAP: Record<string, any> = {
+  Truck,
+  RotateCcw,
+  Shield,
+  Headphones,
+  ShoppingBag,
+  Sparkles,
+  CreditCard,
+  Zap,
+  Award,
+  Lock,
+  Clock,
+  Gift,
+  Percent,
+  HeartHandshake,
+};
+
 const heroBanner = null;
 
 export function MobileHomeView({
@@ -529,18 +575,37 @@ export function MobileHomeView({
                 ? featuresSection.items
                 : features
               ).map((feature: any, index: number) => {
-                const IconComp = feature.icon === "Truck" ? Truck : feature.icon === "RotateCcw" ? RotateCcw : feature.icon === "Shield" ? Shield : Headphones;
-                return (
-                  <div key={feature._id || index} className="flex flex-col items-center text-center p-3 bg-muted rounded-xl">
-                    <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-full mb-2">
-                      <IconComp className="size-5 text-inverse" />
+                const IconComp = MOBILE_SERVICE_ICON_MAP[feature.icon] || Truck;
+                const hasPngImage = Boolean(feature.image && typeof feature.image === "string" && feature.image.trim());
+                const CardBody = (
+                  <div className="flex flex-col items-center text-center p-3 bg-muted rounded-xl h-full">
+                    <div className="p-2.5 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-full mb-2 flex items-center justify-center size-11 shadow-sm shrink-0">
+                      {hasPngImage ? (
+                        <img
+                          src={feature.image}
+                          alt={feature.title || feature.name || "Icon"}
+                          className="size-5 object-contain"
+                        />
+                      ) : (
+                        <IconComp className="size-5 text-white" />
+                      )}
                     </div>
                     <h3 className="text-sm font-semibold text-foreground mb-1">
                       {feature.title || feature.name}
                     </h3>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground line-clamp-2">
                       {feature.description || feature.subtitle}
                     </p>
+                  </div>
+                );
+
+                return feature.link ? (
+                  <Link key={feature._id || index} href={feature.link} className="block h-full">
+                    {CardBody}
+                  </Link>
+                ) : (
+                  <div key={feature._id || index} className="h-full">
+                    {CardBody}
                   </div>
                 );
               })}

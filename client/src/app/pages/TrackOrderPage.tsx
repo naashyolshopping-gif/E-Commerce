@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -30,30 +30,31 @@ import { ordersApi } from "@/services/api";
 export function TrackOrderPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const orderFromUrl = searchParams.get("order");
+  const orderFromUrl = searchParams.get("order") || searchParams.get("track") || "";
 
   const [orderNumber, setOrderNumber] = useState(orderFromUrl || "");
   const [trackingData, setTrackingData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
-  const handleTrackOrder = async () => {
-    if (!orderNumber.trim()) {
+  const performTracking = useCallback(async (targetNum: string) => {
+    const cleanNum = targetNum.trim();
+    if (!cleanNum) {
       toast.error("Please enter an order number");
       return;
     }
 
     setLoading(true);
     try {
-      const order: any = await ordersApi.getById(orderNumber);
-      if (order && order._id) {
+      const order: any = await ordersApi.getById(cleanNum);
+      if (order && (order._id || order.orderNumber)) {
         setTrackingData({
           orderNumber: order.orderNumber || order._id,
-          status: order.status || "Processing",
+          status: order.status || order.orderStatus || "Processing",
           statusColor: "blue",
           currentLocation: order.shippingAddress?.city ? `${order.shippingAddress.city}, ${order.shippingAddress.state || ''}` : "Fulfillment Center",
           estimatedDelivery: order.estimatedDeliveryDate || "In 3-5 business days",
           orderDate: order.createdAt ? new Date(order.createdAt).toLocaleDateString() : "",
-          trackingNumber: order.trackingNumber || `TRK-${order._id.substring(0, 8).toUpperCase()}`,
+          trackingNumber: order.trackingNumber || `TRK-${(order._id || cleanNum).toString().substring(0, 8).toUpperCase()}`,
           carrier: order.carrier || "Standard Shipping",
           items: (order.items || []).map((item: any) => ({
             id: item.productId?._id || item._id,
@@ -62,12 +63,12 @@ export function TrackOrderPage() {
             image: item.variant?.image || item.productId?.images?.[0] || "https://placehold.co/100x100?text=Product",
           })),
           shippingAddress: {
-            name: order.shippingAddress?.fullName || order.user?.name || "Customer",
+            name: order.shippingAddress?.fullName || order.shippingAddress?.name || order.user?.name || "Customer",
             street: order.shippingAddress?.street || order.shippingAddress?.addressLine1 || "",
             city: order.shippingAddress?.city || "",
             state: order.shippingAddress?.state || "",
             zip: order.shippingAddress?.zipCode || order.shippingAddress?.postalCode || "",
-            phone: order.shippingAddress?.phoneNumber || "",
+            phone: order.shippingAddress?.phoneNumber || order.shippingAddress?.phone || "",
             email: order.user?.email || "",
           },
           timeline: [
@@ -90,18 +91,27 @@ export function TrackOrderPage() {
               current: order.status === "Processing",
             },
             {
-              status: "In Transit",
+              status: "Shipped",
               description: "Package is on the way",
-              location: "Carrier Facility",
+              location: "Courier Hub",
               date: "",
               time: "",
               completed: order.status === "Shipped" || order.status === "Delivered",
               current: order.status === "Shipped",
             },
             {
+              status: "Out for Delivery",
+              description: "Driver is delivering your package",
+              location: "Local Courier Center",
+              date: "",
+              time: "",
+              completed: order.status === "Delivered",
+              current: false,
+            },
+            {
               status: "Delivered",
-              description: "Package delivered",
-              location: "Destination",
+              description: "Package was delivered",
+              location: order.shippingAddress?.city || "Destination",
               date: "",
               time: "",
               completed: order.status === "Delivered",
@@ -109,17 +119,25 @@ export function TrackOrderPage() {
             },
           ],
         });
-        toast.success("Order details loaded!");
       } else {
-        toast.error("Order not found. Please check your order ID.");
-        setTrackingData(null);
+        toast.error("Order not found. Please verify the order number.");
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to fetch order tracking info.");
-      setTrackingData(null);
+      toast.error(err.message || "Failed to find order details");
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (orderFromUrl) {
+      setOrderNumber(orderFromUrl);
+      performTracking(orderFromUrl);
+    }
+  }, [orderFromUrl, performTracking]);
+
+  const handleTrackOrder = async () => {
+    performTracking(orderNumber);
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {

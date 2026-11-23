@@ -34,6 +34,25 @@ const couponStatusStyle = (s) => {
   return { bg: "#e5e7eb", color: "#374151" };
 };
 
+const COLOR_HEX_MAP = {
+  black: "#111827",
+  white: "#f9fafb",
+  blue: "#2563eb",
+  navy: "#0f172a",
+  red: "#dc2626",
+  green: "#16a34a",
+  grey: "#6b7280",
+  gray: "#6b7280",
+  silver: "#cbd5e1",
+  gold: "#eab308",
+  yellow: "#eab308",
+  orange: "#ea580c",
+  purple: "#9333ea",
+  brown: "#78350f",
+  coffee: "#6f4e37",
+  beige: "#f5f5dc",
+};
+
 const formatRevenue = (n) =>
   n >= 1000 ? `AED ${(n / 1000).toFixed(1)}k` : `AED ${n}`;
 
@@ -44,9 +63,16 @@ const escapeCSV = (value) => {
 
 export const getImageUrl = (img) => {
   if (!img) return "https://placehold.co/300x300?text=No+Image";
+  const backendBase = (
+    import.meta.env.VITE_BACKEND_URL ||
+    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
+    "https://naashyol-backend.onrender.com"
+  ).replace(/\/+$/, "");
+  if (img.includes("localhost:5000") || img.includes("127.0.0.1:5000")) {
+    return img.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
+  }
   if (img.startsWith("http://") || img.startsWith("https://") || img.startsWith("data:")) return img;
-  const baseUrl = "https://naashyol-backend.onrender.com";
-  return `${baseUrl}${img.startsWith("/") ? "" : "/"}${img}`;
+  return `${backendBase}${img.startsWith("/") ? "" : "/"}${img}`;
 };
 
 /** Normalise backend product shape → UI-friendly shape */
@@ -217,6 +243,7 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
   const [newCouponDiscountType, setNewCouponDiscountType] = useState("flat"); // "flat" | "percentage"
   const [newCouponDiscount, setNewCouponDiscount] = useState("10");
   const [newCouponTotal, setNewCouponTotal] = useState("50");
+  const [newCouponPerUser, setNewCouponPerUser] = useState("1");
   const [savingCoupon, setSavingCoupon] = useState(false);
   const [analyticsMetric, setAnalyticsMetric] = useState("sales");
 
@@ -245,6 +272,9 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
         rewardValue: discountVal,
         used: 0,
         total: Number(newCouponTotal) || 50,
+        usageLimit: Number(newCouponTotal) || 50,
+        perCustomerLimit: Number(newCouponPerUser) || 1,
+        usagePerCustomer: Number(newCouponPerUser) || 1,
         status: "Active",
         expiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       };
@@ -256,6 +286,7 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
       setNewCouponDiscountType("flat");
       setNewCouponDiscount("10");
       setNewCouponTotal("50");
+      setNewCouponPerUser("1");
       refetchDetails?.();
     } catch (err) {
       toast.error(err.message || "Failed to add coupon rule");
@@ -456,12 +487,37 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
                         const pct = Math.min(100, (c.used / (c.total || 1)) * 100);
                         return (
                           <tr key={c.code || i} style={{ borderBottom: i < product.referralCoupons.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                            <td style={{ padding: "14px 16px" }}><div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 12, color: "#111827" }}>{c.code}</span><button style={{ background: "none", border: "none", cursor: "pointer", color: "#d1d5db", padding: 0, display: "flex" }}><Copy size={12} /></button></div></td>
+                            <td style={{ padding: "14px 16px" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 12, color: "#111827" }}>{c.code}</span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigator.clipboard.writeText(c.code);
+                                    toast.success(`Coupon code "${c.code}" copied to clipboard!`);
+                                  }}
+                                  title="Copy coupon code"
+                                  style={{ background: "none", border: "none", cursor: "pointer", color: "#6b7280", padding: "2px", display: "flex" }}
+                                  className="hover:text-orange-600 transition-colors"
+                                >
+                                  <Copy size={13} />
+                                </button>
+                              </div>
+                            </td>
                             <td style={{ padding: "14px 16px" }}><p style={{ margin: 0, fontWeight: 600, color: "#111827", fontSize: 13 }}>{c.email || "Direct Store Rule"}</p></td>
                             <td style={{ padding: "14px 16px", fontWeight: 700, color: "#f97316", fontSize: 13, whiteSpace: "nowrap" }}>
                               {c.discountType === "percentage" ? `${c.discountValue || 10}%` : `${c.discountPrefix || "AED "}${c.discountValue || 10}`}
                             </td>
-                            <td style={{ padding: "14px 16px" }}><span style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>{c.used}/{c.total}</span><div style={{ width: 90, height: 4, background: "#e5e7eb", borderRadius: 9999, marginTop: 5 }}><div className="prog-fill" style={{ width: `${pct}%`, height: 4, background: "#f97316", borderRadius: 9999 }} /></div></td>
+                            <td style={{ padding: "14px 16px" }}>
+                              <span style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>{c.used}/{c.total}</span>
+                              <span style={{ fontSize: 10, color: "#9ca3af", marginLeft: 4 }}>
+                                (Max {c.perCustomerLimit || c.usagePerCustomer || 1}/cust)
+                              </span>
+                              <div style={{ width: 90, height: 4, background: "#e5e7eb", borderRadius: 9999, marginTop: 5 }}>
+                                <div className="prog-fill" style={{ width: `${pct}%`, height: 4, background: "#f97316", borderRadius: 9999 }} />
+                              </div>
+                            </td>
                             <td style={{ padding: "14px 16px", fontSize: 12, color: "#6b7280", whiteSpace: "nowrap" }}>{c.expiry ? new Date(c.expiry).toLocaleDateString() : "—"}</td>
                             <td style={{ padding: "14px 16px" }}><span style={{ background: cs.bg, color: cs.color, fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 9999 }}>{c.status}</span></td>
                             <td style={{ padding: "14px 16px" }}><div style={{ display: "flex", gap: 10 }}><button onClick={() => handleDeleteCoupon(c.code)} title="Delete coupon rule" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", padding: 0, display: "flex" }}><Trash2 size={14} /></button></div></td>
@@ -611,25 +667,49 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
                       </div>
                     </div>
 
-                    {/* Discount Value & Usage Limit */}
+                    {/* Discount Value */}
+                    <div style={{ marginBottom: 14 }}>
+                      <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
+                        Discount {newCouponDiscountType === "percentage" ? "(%)" : "(AED)"} *
+                      </label>
+                      <input
+                        type="number"
+                        value={newCouponDiscount}
+                        onChange={e => setNewCouponDiscount(e.target.value)}
+                        placeholder={newCouponDiscountType === "percentage" ? "e.g. 15" : "10"}
+                        min="1"
+                        max={newCouponDiscountType === "percentage" ? "100" : undefined}
+                        style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }}
+                      />
+                    </div>
+
+                    {/* Total Usage Limit & Usage Limit Per Customer */}
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 18 }}>
                       <div>
                         <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
-                          Discount {newCouponDiscountType === "percentage" ? "(%)" : "(AED)"} *
+                          Total Usage Limit *
                         </label>
                         <input
                           type="number"
-                          value={newCouponDiscount}
-                          onChange={e => setNewCouponDiscount(e.target.value)}
-                          placeholder={newCouponDiscountType === "percentage" ? "e.g. 15" : "10"}
                           min="1"
-                          max={newCouponDiscountType === "percentage" ? "100" : undefined}
+                          value={newCouponTotal}
+                          onChange={e => setNewCouponTotal(e.target.value)}
+                          placeholder="e.g. 50"
                           style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>Usage Limit *</label>
-                        <input type="number" min="1" value={newCouponTotal} onChange={e => setNewCouponTotal(e.target.value)} placeholder="50" style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }} />
+                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
+                          Usage Limit Per Customer *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={newCouponPerUser}
+                          onChange={e => setNewCouponPerUser(e.target.value)}
+                          placeholder="e.g. 1"
+                          style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }}
+                        />
                       </div>
                     </div>
 
@@ -987,7 +1067,11 @@ function ProductFormModal({ product, onClose, onSuccess }) {
     deliveryCharge: product?.deliveryCharge?.toString() ?? "",
     status: product?.status === "approved" ? "Approved" : product?.status === "pending" ? "Pending" : "Out of Stock",
   });
-  const [images, setImages] = useState(product?.images || (product?.image ? [product.image] : []));
+  const [images, setImages] = useState(() => {
+    const raw = product?.images || (product?.image ? [product.image] : []);
+    return (Array.isArray(raw) ? raw : [raw]).filter(img => img && typeof img === "string" && !img.includes("placehold.co"));
+  });
+  const [randomImageSelection, setRandomImageSelection] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [specifications, setSpecifications] = useState(
     Array.isArray(product?.specifications) && product.specifications.length > 0
@@ -1063,6 +1147,7 @@ function ProductFormModal({ product, onClose, onSuccess }) {
   const [bulkStock, setBulkStock] = useState("");
   const [bulkCompareAt, setBulkCompareAt] = useState("");
   const [newAttrValueInput, setNewAttrValueInput] = useState({});
+  const [selectedColorFilter, setSelectedColorFilter] = useState("all");
 
   // Auto-fetch suggested attributes for category
   useEffect(() => {
@@ -1195,6 +1280,23 @@ function ProductFormModal({ product, onClose, onSuccess }) {
         .filter(Boolean)
         .join("-");
 
+      // Inherit images from any existing variant with matching color
+      const colorAttr = combAttrs.find(a => ["colour", "color", "shade"].includes(a.name.toLowerCase()));
+      let inheritedImages = [];
+      if (colorAttr) {
+        for (const existingVar of productVariants) {
+          const eColor = (existingVar.attributes || []).find(a => ["colour", "color", "shade"].includes(a.name.toLowerCase()));
+          if (eColor && eColor.value.toLowerCase() === colorAttr.value.toLowerCase()) {
+            const imgs = Array.isArray(existingVar.images) && existingVar.images.length > 0 ? existingVar.images : (existingVar.image ? [existingVar.image] : []);
+            if (imgs.length > 0) {
+              inheritedImages = imgs;
+              break;
+            }
+          }
+        }
+      }
+      const variantImgs = inheritedImages.length > 0 ? inheritedImages : (images[0] ? [images[0]] : []);
+
       return {
         sku: `${baseSkuClean}-${suffix || idx + 1}`,
         attributes: combAttrs,
@@ -1202,8 +1304,8 @@ function ProductFormModal({ product, onClose, onSuccess }) {
         sellingPrice: form.price ? String(form.price) : "0",
         compareAtPrice: "",
         currentStock: form.stock ? String(form.stock) : "10",
-        image: images[0] || "",
-        images: images[0] ? [images[0]] : [],
+        image: variantImgs[0] || "",
+        images: variantImgs,
         warehouse: form.warehouse || selectedInventoryItem?.warehouse || "",
         isActive: true,
       };
@@ -1346,6 +1448,82 @@ function ProductFormModal({ product, onClose, onSuccess }) {
       return updated;
     });
   };
+
+  // Helper: detect Color attribute from a variant
+  const getColorAttr = (variant) => {
+    return (variant?.attributes || []).find(a => ["colour", "color", "shade"].includes((a?.name || "").toLowerCase()));
+  };
+
+  // Helper: copy images from one variant to all variants sharing the same color
+  const copyVariantImagesToColor = (colorValue, imagesToCopy) => {
+    if (!colorValue) return;
+    const cleanImages = Array.isArray(imagesToCopy) ? imagesToCopy.filter(Boolean) : (imagesToCopy ? [imagesToCopy] : []);
+    if (cleanImages.length === 0) {
+      toast.error(`No images to copy for color "${colorValue}"`);
+      return;
+    }
+    setProductVariants(prev => prev.map(v => {
+      const c = getColorAttr(v);
+      if (c && c.value.toLowerCase() === colorValue.toLowerCase()) {
+        return {
+          ...v,
+          image: cleanImages[0] || "",
+          images: [...cleanImages],
+        };
+      }
+      return v;
+    }));
+    toast.success(`Copied ${cleanImages.length} image(s) to all "${colorValue}" variants!`);
+  };
+
+  // Extract all images uploaded across all variant combinations
+  const allVariantImages = useMemo(() => {
+    const set = new Set();
+    productVariants.forEach(v => {
+      if (Array.isArray(v.images)) {
+        v.images.forEach(img => {
+          if (img && typeof img === "string" && !img.includes("placehold.co")) set.add(img);
+        });
+      }
+      if (v.image && typeof v.image === "string" && !v.image.includes("placehold.co")) {
+        set.add(v.image);
+      }
+    });
+    return Array.from(set);
+  }, [productVariants]);
+
+  // Sync random standard image selection from variant photos
+  useEffect(() => {
+    if (allVariantImages.length > 0) {
+      if (!randomImageSelection || !allVariantImages.includes(randomImageSelection)) {
+        const randomIdx = Math.floor(Math.random() * allVariantImages.length);
+        setRandomImageSelection(allVariantImages[randomIdx]);
+      }
+    } else {
+      setRandomImageSelection("");
+    }
+  }, [allVariantImages, randomImageSelection]);
+
+  const pickAnotherRandomImage = () => {
+    if (allVariantImages.length <= 1) {
+      toast("Only 1 variant image available", { icon: "ℹ️" });
+      return;
+    }
+    const pool = allVariantImages.filter(img => img !== randomImageSelection);
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    setRandomImageSelection(picked);
+    toast.success("Random standard image updated!");
+  };
+
+  // Distinct colors list
+  const distinctColors = useMemo(() => {
+    const set = new Set();
+    productVariants.forEach(v => {
+      const c = getColorAttr(v);
+      if (c && c.value) set.add(c.value);
+    });
+    return Array.from(set);
+  }, [productVariants]);
 
 
   // Inventory Integration
@@ -1632,6 +1810,42 @@ function ProductFormModal({ product, onClose, onSuccess }) {
           isActive: v.isActive !== false,
         });
       }
+
+      const maxPurchasedStock = Number(
+        selectedInventoryItem?.purchasedStock ??
+        selectedInventoryItem?.currentStock ??
+        product?.purchasedStock ??
+        product?.stock ??
+        form.stock ??
+        0
+      );
+
+      if (maxPurchasedStock > 0 && totalStockCalculated > maxPurchasedStock) {
+        toast.error(`Cannot save: Total variant stock (${totalStockCalculated}) exceeds purchased vendor stock (${maxPurchasedStock}). Maximum allowed is ${maxPurchasedStock} units. Please reduce variant stock.`);
+        return;
+      }
+    }
+
+    const maxStockCap = Number(
+      selectedInventoryItem?.purchasedStock ??
+      selectedInventoryItem?.currentStock ??
+      product?.purchasedStock ??
+      product?.stock ??
+      form.stock ??
+      0
+    );
+
+    let finalImages = [];
+    if (images.length > 0) {
+      finalImages = images;
+    } else if (allVariantImages.length > 0) {
+      const chosen = (randomImageSelection && allVariantImages.includes(randomImageSelection))
+        ? randomImageSelection
+        : allVariantImages[Math.floor(Math.random() * allVariantImages.length)];
+      const remaining = allVariantImages.filter(img => img !== chosen);
+      finalImages = [chosen, ...remaining];
+    } else {
+      finalImages = ["https://placehold.co/300x300?text=No+Image"];
     }
 
     const payload = {
@@ -1642,11 +1856,12 @@ function ProductFormModal({ product, onClose, onSuccess }) {
       warehouse: form.warehouse || selectedInventoryItem?.warehouse || "",
       price: cleanVariants.length > 0 ? cleanVariants[0].sellingPrice : (Number(form.price) || 0),
       stock: cleanVariants.length > 0 ? totalStockCalculated : (Number(form.stock) || 0),
+      purchasedStock: maxStockCap,
       description: form.description,
       paidAmount: Number(form.paidAmount) || 0,
       deliveryCharge: Number(form.deliveryCharge) || 0,
       isActive: form.status === "Approved",
-      images: images.length > 0 ? images : ["https://placehold.co/300x300?text=No+Image"],
+      images: finalImages,
       specifications: cleanSpecs,
       faqs: cleanFaqs,
       inventoryId: selectedInventoryId || undefined,
@@ -1665,7 +1880,8 @@ function ProductFormModal({ product, onClose, onSuccess }) {
         currentStock: Number(form.stock) || 0,
         sellingPrice: Number(form.price) || 0,
         compareAtPrice: null,
-        image: images[0] || "",
+        image: finalImages[0] || "",
+        images: finalImages,
         isActive: true,
       }],
     };
@@ -2421,10 +2637,10 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                 overflow: "hidden",
                 boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
               }}>
-                {/* Table Header Bar with Bulk Actions */}
+                {/* Table Header Bar with Bulk Actions & Flipkart View Mode Switcher */}
                 <div style={{ padding: "12px 16px", background: "#f9fafb", borderBottom: "1px solid #e5e7eb" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                       <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>
                         Variant Combinations ({productVariants.length})
                       </span>
@@ -2433,19 +2649,46 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                       </span>
                     </div>
 
-                    {/* Search Variants */}
-                    <input
-                      type="text"
-                      placeholder="Filter combinations (e.g. Black)..."
-                      value={variantSearch}
-                      onChange={(e) => setVariantSearch(e.target.value)}
-                      style={{
-                        ...iS,
-                        width: 220,
-                        padding: "5px 10px",
-                        fontSize: 12,
-                      }}
-                    />
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      {/* Filter by Color */}
+                      {distinctColors.length > 0 && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7280" }}>Color:</span>
+                          <select
+                            value={selectedColorFilter}
+                            onChange={(e) => setSelectedColorFilter(e.target.value)}
+                            style={{
+                              ...iS,
+                              padding: "4px 8px",
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: "#111827",
+                              background: "#fff",
+                            }}
+                          >
+                            <option value="all">All Colors ({productVariants.length})</option>
+                            {distinctColors.map(c => {
+                              const count = productVariants.filter(v => getColorAttr(v)?.value?.toLowerCase() === c.toLowerCase()).length;
+                              return <option key={c} value={c}>{c} ({count})</option>;
+                            })}
+                          </select>
+                        </div>
+                      )}
+
+                      {/* Search Variants */}
+                      <input
+                        type="text"
+                        placeholder="Filter combinations (e.g. Black)..."
+                        value={variantSearch}
+                        onChange={(e) => setVariantSearch(e.target.value)}
+                        style={{
+                          ...iS,
+                          width: 180,
+                          padding: "4px 8px",
+                          fontSize: 12,
+                        }}
+                      />
+                    </div>
                   </div>
 
                   {/* Bulk Actions Toolbar */}
@@ -2460,7 +2703,7 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                     border: "1px solid #e5e7eb",
                     fontSize: 12,
                   }}>
-                    <span style={{ fontWeight: 700, color: "#4b5563" }}>⚡ Bulk Apply:</span>
+                    <span style={{ fontWeight: 700, color: "#4b5563" }}>⚡ Global Bulk Apply:</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <input
                         type="number"
@@ -2556,95 +2799,161 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                   </div>
                 </div>
 
-                {/* Variants Table Content */}
-                <div style={{ maxHeight: 380, overflowY: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
-                    <thead>
-                      <tr style={{ background: "#f9fafb", borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>
-                        <th style={{ padding: "8px 12px", width: "22%" }}>Combination</th>
-                        <th style={{ padding: "8px 12px", width: "13%" }}>Price (AED)</th>
-                        <th style={{ padding: "8px 12px", width: "13%" }}>Stock</th>
-                        <th style={{ padding: "8px 12px", width: "40%" }}>Variant Images (Multi)</th>
-                        <th style={{ padding: "8px 12px", width: "12%" }}>Status</th>
-                        <th style={{ padding: "8px 12px", width: 40 }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {productVariants
-                        .filter(v => {
-                          if (!variantSearch.trim()) return true;
-                          const s = variantSearch.toLowerCase();
-                          return (
-                            (v.sku || "").toLowerCase().includes(s) ||
-                            (v.attributes || []).some(a => (a.value || "").toLowerCase().includes(s) || (a.name || "").toLowerCase().includes(s))
-                          );
-                        })
-                        .map((v, idx) => {
-                          // Find original index in productVariants
-                          const realIdx = productVariants.findIndex(orig => orig === v);
-                          const isActive = v.isActive !== false;
-                          return (
-                            <tr
-                              key={realIdx}
-                              style={{
-                                borderBottom: "1px solid #f3f4f6",
-                                background: isActive ? "#fff" : "#fafafa",
-                                opacity: isActive ? 1 : 0.6,
-                              }}
-                            >
-                              <td style={{ padding: "8px 12px" }}>
-                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                  {(v.attributes || []).map((a, aI) => (
-                                    <span
-                                      key={aI}
-                                      style={{
-                                        fontSize: 11,
-                                        fontWeight: 600,
-                                        background: "#eff6ff",
-                                        color: "#1d4ed8",
-                                        padding: "2px 6px",
-                                        borderRadius: 4,
-                                        border: "1px solid #dbeafe",
-                                      }}
-                                    >
-                                      {a.name}: {a.value}
-                                    </span>
-                                  ))}
-                                </div>
-                              </td>
+                {/* Stock Allocation & Purchased Vendor Stock Limit Indicator */}
+                {(() => {
+                  const maxPurchased = Number(
+                    selectedInventoryItem?.purchasedStock ??
+                    selectedInventoryItem?.currentStock ??
+                    product?.purchasedStock ??
+                    product?.stock ??
+                    form.stock ??
+                    0
+                  );
+                  const totalAllocated = productVariants
+                    .filter(v => v.isActive !== false)
+                    .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+                  const remaining = maxPurchased - totalAllocated;
+                  const isExceeded = maxPurchased > 0 && totalAllocated > maxPurchased;
 
-                              {/* Price */}
-                              <td style={{ padding: "8px 12px" }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={v.sellingPrice ?? ""}
-                                  onChange={(e) => handleVariantChange(realIdx, "sellingPrice", e.target.value)}
-                                  style={{ ...iS, width: 95, padding: "5px 8px", fontSize: 12 }}
-                                />
-                              </td>
+                  return (
+                    <div style={{
+                      padding: "10px 16px",
+                      background: isExceeded ? "#fef2f2" : "#f8fafc",
+                      borderBottom: isExceeded ? "1.5px solid #fecaca" : "1px solid #e2e8f0",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 12,
+                    }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Purchased From Vendor:</span>
+                          <span style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>{maxPurchased} units</span>
+                        </div>
+                        <span style={{ color: "#cbd5e1" }}>•</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Allocated in Variants:</span>
+                          <span style={{ fontSize: 13, fontWeight: 800, color: isExceeded ? "#ef4444" : "#ea580c" }}>{totalAllocated} units</span>
+                        </div>
+                        <span style={{ color: "#cbd5e1" }}>•</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Remaining:</span>
+                          <span style={{
+                            fontSize: 12,
+                            fontWeight: 800,
+                            color: isExceeded ? "#dc2626" : remaining === 0 ? "#16a34a" : "#0284c7",
+                            background: isExceeded ? "#fee2e2" : remaining === 0 ? "#dcfce7" : "#e0f2fe",
+                            padding: "2px 8px",
+                            borderRadius: 12,
+                          }}>
+                            {isExceeded ? `Exceeded by ${totalAllocated - maxPurchased} units!` : `${remaining} units unallocated`}
+                          </span>
+                        </div>
+                      </div>
 
-                              {/* Stock */}
-                              <td style={{ padding: "8px 12px" }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={v.currentStock ?? ""}
-                                  onChange={(e) => handleVariantChange(realIdx, "currentStock", e.target.value)}
-                                  style={{ ...iS, width: 85, padding: "5px 8px", fontSize: 12 }}
-                                />
-                              </td>
+                      {isExceeded && (
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#dc2626", display: "flex", alignItems: "center", gap: 4 }}>
+                          ⚠️ Variant stock exceeds purchased stock ({maxPurchased}). Adjust to save!
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
-                              {/* Variant Image (Multi-image support for device upload or link) */}
-                              <td style={{ padding: "8px 12px" }}>
-                                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                  {/* Thumbnails of all images attached to this variant */}
-                                  {(() => {
-                                    const variantImagesList = Array.isArray(v.images) && v.images.length > 0
-                                      ? v.images
-                                      : (v.image ? [v.image] : []);
-                                    return variantImagesList.length > 0 ? (
+                {/* COMBINATIONS TABLE VIEW */}
+                <div style={{ maxHeight: 440, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                      <thead>
+                        <tr style={{ background: "#f9fafb", borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>
+                          <th style={{ padding: "8px 12px", width: "22%" }}>Combination</th>
+                          <th style={{ padding: "8px 12px", width: "13%" }}>Price (AED)</th>
+                          <th style={{ padding: "8px 12px", width: "13%" }}>Stock</th>
+                          <th style={{ padding: "8px 12px", width: "40%" }}>Variant Images (Multi)</th>
+                          <th style={{ padding: "8px 12px", width: "12%" }}>Status</th>
+                          <th style={{ padding: "8px 12px", width: 40 }}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productVariants
+                          .filter(v => {
+                            if (selectedColorFilter !== "all") {
+                              const c = getColorAttr(v);
+                              if (c && c.value.toLowerCase() !== selectedColorFilter.toLowerCase()) return false;
+                            }
+                            if (!variantSearch.trim()) return true;
+                            const s = variantSearch.toLowerCase();
+                            return (
+                              (v.sku || "").toLowerCase().includes(s) ||
+                              (v.attributes || []).some(a => (a.value || "").toLowerCase().includes(s) || (a.name || "").toLowerCase().includes(s))
+                            );
+                          })
+                          .map((v, idx) => {
+                            const realIdx = productVariants.findIndex(orig => orig === v);
+                            const isActive = v.isActive !== false;
+                            const colorVal = getColorAttr(v)?.value;
+                            const variantImagesList = Array.isArray(v.images) && v.images.length > 0
+                              ? v.images
+                              : (v.image ? [v.image] : []);
+
+                            return (
+                              <tr
+                                key={realIdx}
+                                style={{
+                                  borderBottom: "1px solid #f3f4f6",
+                                  background: isActive ? "#fff" : "#fafafa",
+                                  opacity: isActive ? 1 : 0.6,
+                                }}
+                              >
+                                <td style={{ padding: "8px 12px" }}>
+                                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                    {(v.attributes || []).map((a, aI) => (
+                                      <span
+                                        key={aI}
+                                        style={{
+                                          fontSize: 11,
+                                          fontWeight: 600,
+                                          background: "#eff6ff",
+                                          color: "#1d4ed8",
+                                          padding: "2px 6px",
+                                          borderRadius: 4,
+                                          border: "1px solid #dbeafe",
+                                        }}
+                                      >
+                                        {a.name}: {a.value}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </td>
+
+                                {/* Price */}
+                                <td style={{ padding: "8px 12px" }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={v.sellingPrice ?? ""}
+                                    onChange={(e) => handleVariantChange(realIdx, "sellingPrice", e.target.value)}
+                                    style={{ ...iS, width: 95, padding: "5px 8px", fontSize: 12 }}
+                                  />
+                                </td>
+
+                                {/* Stock */}
+                                <td style={{ padding: "8px 12px" }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={v.currentStock ?? ""}
+                                    onChange={(e) => handleVariantChange(realIdx, "currentStock", e.target.value)}
+                                    style={{ ...iS, width: 85, padding: "5px 8px", fontSize: 12 }}
+                                  />
+                                </td>
+
+                                {/* Variant Image (Multi-image support for device upload or link) */}
+                                <td style={{ padding: "8px 12px" }}>
+                                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                    {/* Thumbnails of all images attached to this variant */}
+                                    {variantImagesList.length > 0 ? (
                                       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                         {variantImagesList.map((imgUrl, imgIdx) => (
                                           <div
@@ -2700,118 +3009,138 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                                         <span style={{ fontSize: 11, color: "#9ca3af", fontWeight: 500 }}>
                                           ({variantImagesList.length} image{variantImagesList.length > 1 ? "s" : ""})
                                         </span>
-                                      </div>
-                                    ) : null;
-                                  })()}
 
-                                  {/* Input row: Paste URL (Enter to add) + Multi-file upload */}
-                                  <div style={{ position: "relative", minWidth: 220, display: "flex", alignItems: "center" }}>
-                                    <input
-                                      type="text"
-                                      placeholder="Paste URL (press Enter to add) →"
-                                      defaultValue=""
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                          e.preventDefault();
+                                        {/* Copy to all [Color] one-click button */}
+                                        {colorVal && (
+                                          <button
+                                            type="button"
+                                            onClick={() => copyVariantImagesToColor(colorVal, variantImagesList)}
+                                            title={`Copy these ${variantImagesList.length} image(s) to all "${colorVal}" variants`}
+                                            style={{
+                                              fontSize: 10,
+                                              fontWeight: 700,
+                                              color: "#ea580c",
+                                              background: "#fff7ed",
+                                              border: "1px solid #fed7aa",
+                                              borderRadius: 4,
+                                              padding: "2px 6px",
+                                              cursor: "pointer",
+                                            }}
+                                          >
+                                            ⚡ Copy to all "{colorVal}"
+                                          </button>
+                                        )}
+                                      </div>
+                                    ) : null}
+
+                                    {/* Input row: Paste URL (Enter to add) + Multi-file upload */}
+                                    <div style={{ position: "relative", minWidth: 220, display: "flex", alignItems: "center" }}>
+                                      <input
+                                        type="text"
+                                        placeholder="Paste URL (press Enter to add) →"
+                                        defaultValue=""
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            if (e.target.value && e.target.value.trim()) {
+                                              handleAddVariantImageUrl(realIdx, e.target.value.trim());
+                                              e.target.value = "";
+                                            }
+                                          }
+                                        }}
+                                        onBlur={(e) => {
                                           if (e.target.value && e.target.value.trim()) {
                                             handleAddVariantImageUrl(realIdx, e.target.value.trim());
                                             e.target.value = "";
                                           }
-                                        }
-                                      }}
-                                      onBlur={(e) => {
-                                        if (e.target.value && e.target.value.trim()) {
-                                          handleAddVariantImageUrl(realIdx, e.target.value.trim());
-                                          e.target.value = "";
-                                        }
-                                      }}
-                                      style={{
-                                        ...iS,
-                                        width: "100%",
-                                        padding: "5px 36px 5px 8px",
-                                        fontSize: 12,
-                                        textOverflow: "ellipsis",
-                                      }}
-                                    />
-                                    <label
-                                      title="Upload one or multiple images from device"
-                                      style={{
-                                        position: "absolute",
-                                        right: 3,
-                                        top: "50%",
-                                        transform: "translateY(-50%)",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        width: 28,
-                                        height: 24,
-                                        borderRadius: 4,
-                                        background: variantUploadingIdx === realIdx ? "#fed7aa" : "#f3f4f6",
-                                        border: "1px solid #d1d5db",
-                                        cursor: variantUploadingIdx === realIdx ? "not-allowed" : "pointer",
-                                        color: "#374151",
-                                      }}
-                                    >
-                                      {variantUploadingIdx === realIdx ? (
-                                        <Spinner size={12} />
-                                      ) : (
-                                        <Upload size={12} />
-                                      )}
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        multiple
-                                        style={{ display: "none" }}
-                                        disabled={variantUploadingIdx === realIdx}
-                                        onChange={(e) => handleVariantFileUpload(realIdx, e)}
+                                        }}
+                                        style={{
+                                          ...iS,
+                                          width: "100%",
+                                          padding: "5px 36px 5px 8px",
+                                          fontSize: 12,
+                                          textOverflow: "ellipsis",
+                                        }}
                                       />
-                                    </label>
+                                      <label
+                                        title="Upload one or multiple images from device"
+                                        style={{
+                                          position: "absolute",
+                                          right: 3,
+                                          top: "50%",
+                                          transform: "translateY(-50%)",
+                                          display: "flex",
+                                          alignItems: "center",
+                                          justifyContent: "center",
+                                          width: 28,
+                                          height: 24,
+                                          borderRadius: 4,
+                                          background: variantUploadingIdx === realIdx ? "#fed7aa" : "#f3f4f6",
+                                          border: "1px solid #d1d5db",
+                                          cursor: variantUploadingIdx === realIdx ? "not-allowed" : "pointer",
+                                          color: "#374151",
+                                        }}
+                                      >
+                                        {variantUploadingIdx === realIdx ? (
+                                          <Spinner size={12} />
+                                        ) : (
+                                          <Upload size={12} />
+                                        )}
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          multiple
+                                          style={{ display: "none" }}
+                                          disabled={variantUploadingIdx === realIdx}
+                                          onChange={(e) => handleVariantFileUpload(realIdx, e)}
+                                        />
+                                      </label>
+                                    </div>
                                   </div>
-                                </div>
-                              </td>
+                                </td>
 
-                              <td style={{ padding: "8px 12px" }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleVariantChange(realIdx, "isActive", !isActive)}
-                                  style={{
-                                    fontSize: 10,
-                                    fontWeight: 700,
-                                    padding: "3px 8px",
-                                    borderRadius: 12,
-                                    border: isActive ? "1px solid #86efac" : "1px solid #d1d5db",
-                                    background: isActive ? "#f0fdf4" : "#f3f4f6",
-                                    color: isActive ? "#166534" : "#6b7280",
-                                    cursor: "pointer",
-                                  }}
-                                >
-                                  {isActive ? "ACTIVE" : "INACTIVE"}
-                                </button>
-                              </td>
+                                <td style={{ padding: "8px 12px" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleVariantChange(realIdx, "isActive", !isActive)}
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: 700,
+                                      padding: "3px 8px",
+                                      borderRadius: 12,
+                                      border: isActive ? "1px solid #86efac" : "1px solid #d1d5db",
+                                      background: isActive ? "#f0fdf4" : "#f3f4f6",
+                                      color: isActive ? "#166534" : "#6b7280",
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    {isActive ? "ACTIVE" : "INACTIVE"}
+                                  </button>
+                                </td>
 
-                              <td style={{ padding: "8px 12px" }}>
-                                <button
-                                  type="button"
-                                  onClick={() => removeVariant(realIdx)}
-                                  title="Exclude this variant combination"
-                                  style={{
-                                    background: "none",
-                                    border: "none",
-                                    color: "#ef4444",
-                                    cursor: "pointer",
-                                    padding: 4,
-                                    display: "flex",
-                                  }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                </div>
+                                <td style={{ padding: "8px 12px" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeVariant(realIdx)}
+                                    title="Exclude this variant combination"
+                                    style={{
+                                      background: "none",
+                                      border: "none",
+                                      color: "#ef4444",
+                                      cursor: "pointer",
+                                      padding: 4,
+                                      display: "flex",
+                                    }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
 
                 {/* Table Footer Summary */}
                 <div style={{
@@ -2825,17 +3154,38 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                   color: "#4b5563",
                 }}>
                   <div>
-                    <span>Total Variants: <strong>{productVariants.length}</strong></span>
-                    <span style={{ margin: "0 8px" }}>•</span>
-                    <span>
-                      Combined Stock:{" "}
-                      <strong>
-                        {productVariants
-                          .filter(v => v.isActive !== false)
-                          .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)}
-                      </strong>{" "}
-                      units
-                    </span>
+                    {(() => {
+                      const maxPurchased = Number(
+                        selectedInventoryItem?.purchasedStock ??
+                        selectedInventoryItem?.currentStock ??
+                        product?.purchasedStock ??
+                        product?.stock ??
+                        form.stock ??
+                        0
+                      );
+                      const totalAllocated = productVariants
+                        .filter(v => v.isActive !== false)
+                        .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+                      const isOver = maxPurchased > 0 && totalAllocated > maxPurchased;
+                      return (
+                        <>
+                          <span>Total Variants: <strong>{productVariants.length}</strong></span>
+                          <span style={{ margin: "0 8px" }}>•</span>
+                          <span>
+                            Allocated Stock:{" "}
+                            <strong style={{ color: isOver ? "#ef4444" : "#111827" }}>
+                              {totalAllocated}
+                            </strong>{" "}
+                            / <strong>{maxPurchased}</strong> units purchased
+                          </span>
+                          {isOver && (
+                            <span style={{ marginLeft: 8, color: "#dc2626", fontWeight: 700 }}>
+                              (Exceeded by {totalAllocated - maxPurchased} units)
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <button
@@ -2880,11 +3230,230 @@ function ProductFormModal({ product, onClose, onSuccess }) {
           </div>
 
           <div>
-            <p style={{ ...lS, fontWeight: 600, marginBottom: 8 }}>Product Images</p>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+              <div>
+                <p style={{ ...lS, fontWeight: 700, margin: 0, fontSize: 13, color: "#111827" }}>
+                  Product Standard Image
+                </p>
+                <p style={{ margin: "2px 0 0 0", fontSize: 12, color: "#6b7280" }}>
+                  The primary photo shown on the store catalog. If no custom image is uploaded here, a random image from your uploaded variant combinations is automatically selected!
+                </p>
+              </div>
+
+              {/* Action buttons if custom image or random image */}
+              {images.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setImages([])}
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    padding: "4px 10px",
+                    background: "#eff6ff",
+                    color: "#2563eb",
+                    border: "1px solid #bfdbfe",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                  title="Clear custom images and use auto-selected random variant image instead"
+                >
+                  ↺ Reset & Use Random Variant Photo
+                </button>
+              ) : allVariantImages.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={pickAnotherRandomImage}
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "4px 10px",
+                    background: "#fff7ed",
+                    color: "#ea580c",
+                    border: "1px solid #fed7aa",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                  title="Pick another random image from uploaded variant photos"
+                >
+                  🎲 Pick Another Random Image ({allVariantImages.length} available)
+                </button>
+              ) : null}
+            </div>
+
+            {/* Standard Image Banner / Preview */}
+            {images.length > 0 ? (
+              /* Case 1: Custom Standard Image(s) Provided */
+              <div style={{
+                background: "#f8fafc",
+                border: "1px solid #cbd5e1",
+                borderRadius: 10,
+                padding: 12,
+                marginBottom: 12,
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{
+                    position: "relative",
+                    width: 72,
+                    height: 72,
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    border: "2px solid #2563eb",
+                    boxShadow: "0 2px 6px rgba(37,99,235,0.2)",
+                    flexShrink: 0,
+                  }}>
+                    <img src={images[0]} alt="Custom Standard" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    <span style={{
+                      position: "absolute",
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      background: "rgba(37,99,235,0.9)",
+                      color: "#fff",
+                      fontSize: 8,
+                      fontWeight: 800,
+                      textAlign: "center",
+                      padding: "1px 0",
+                      textTransform: "uppercase",
+                    }}>
+                      Primary
+                    </span>
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#1e293b" }}>
+                        Custom Standard Image
+                      </span>
+                      <span style={{ fontSize: 10, background: "#dbeafe", color: "#1e40af", padding: "1px 6px", borderRadius: 4, fontWeight: 700 }}>
+                        Active Override
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 11, color: "#64748b" }}>
+                      This custom photo will be used as the standard catalog image. ({images.length} custom image{images.length > 1 ? "s" : ""} uploaded)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Additional custom images row if multiple */}
+                {images.length > 1 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10, paddingTop: 10, borderTop: "1px dashed #e2e8f0" }}>
+                    {images.map((url, idx) => (
+                      <div key={idx} style={{ position: "relative", width: 50, height: 50, borderRadius: 6, overflow: "hidden", border: idx === 0 ? "2px solid #2563eb" : "1px solid #cbd5e1" }}>
+                        <img src={url} alt={`img-${idx}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        <button
+                          type="button"
+                          onClick={() => removeImage(idx)}
+                          style={{ position: "absolute", top: 2, right: 2, width: 16, height: 16, borderRadius: "50%", background: "rgba(0,0,0,0.6)", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : allVariantImages.length > 0 ? (
+              /* Case 2: Auto-selected Random Image from Variants */
+              <div style={{
+                background: "#fff7ed",
+                border: "1px solid #fed7aa",
+                borderRadius: 10,
+                padding: 12,
+                marginBottom: 12,
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{
+                    position: "relative",
+                    width: 72,
+                    height: 72,
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    border: "2px solid #ea580c",
+                    boxShadow: "0 2px 6px rgba(234,88,12,0.2)",
+                    flexShrink: 0,
+                  }}>
+                    <img
+                      src={randomImageSelection || allVariantImages[0]}
+                      alt="Random Standard"
+                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                    <span style={{
+                      position: "absolute",
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      background: "rgba(234,88,12,0.9)",
+                      color: "#fff",
+                      fontSize: 8,
+                      fontWeight: 800,
+                      textAlign: "center",
+                      padding: "1px 0",
+                      textTransform: "uppercase",
+                    }}>
+                      Random
+                    </span>
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#9a3412" }}>
+                        🎲 Auto-Selected Standard Image (Random variant photo)
+                      </span>
+                      <span style={{ fontSize: 10, background: "#ffedd5", color: "#c2410c", padding: "1px 6px", borderRadius: 4, fontWeight: 700 }}>
+                        Auto-Synced
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 11, color: "#7c2d12" }}>
+                      Automatically picked from your {allVariantImages.length} variant photo{allVariantImages.length > 1 ? "s" : ""}. It will be saved as the product's standard display image.
+                    </p>
+                    <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={pickAnotherRandomImage}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: "3px 8px",
+                          background: "#fff",
+                          border: "1px solid #f97316",
+                          color: "#ea580c",
+                          borderRadius: 5,
+                          cursor: "pointer",
+                        }}
+                      >
+                        🎲 Pick Another Random Image
+                      </button>
+                      <span style={{ fontSize: 11, color: "#9a3412" }}>
+                        Or upload below if you need a specific photo.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* Case 3: No images yet anywhere */
+              <div style={{
+                background: "#f9fafb",
+                border: "1px dashed #d1d5db",
+                borderRadius: 10,
+                padding: "10px 14px",
+                marginBottom: 12,
+                fontSize: 12,
+                color: "#6b7280",
+              }}>
+                ℹ️ No images uploaded yet. Upload images in the Combinations Table above (a random photo will automatically become the standard catalog image), or upload a specific standard image below.
+              </div>
+            )}
+
+            {/* Custom Upload / URL Controls */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
               {/* Upload from Device */}
-              <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#374151", cursor: uploadingImage ? "not-allowed" : "pointer", background: "#fff" }}>
-                {uploadingImage ? <Spinner size={14} /> : <Upload size={14} />} Upload from Device
+              <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#374151", cursor: uploadingImage ? "not-allowed" : "pointer", background: "#fff" }}>
+                {uploadingImage ? <Spinner size={13} /> : <Upload size={13} />}
+                <span>{images.length > 0 ? "Upload Additional Image" : "Upload Custom Standard Image"}</span>
                 <input type="file" multiple accept="image/*" style={{ display: "none" }} onChange={handleFiles} disabled={uploadingImage} />
               </label>
 
@@ -2892,7 +3461,7 @@ function ProductFormModal({ product, onClose, onSuccess }) {
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input
                   type="url"
-                  placeholder="Or paste image URL link..."
+                  placeholder="Or paste custom image URL..."
                   value={imageLinkInput}
                   onChange={(e) => setImageLinkInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -2901,34 +3470,21 @@ function ProductFormModal({ product, onClose, onSuccess }) {
                       handleAddImageLink();
                     }
                   }}
-                  style={{ ...iS, width: 230, padding: "7px 10px", fontSize: 13 }}
+                  style={{ ...iS, width: 230, padding: "6px 10px", fontSize: 12 }}
                 />
                 <button
                   type="button"
                   onClick={handleAddImageLink}
-                  style={{ padding: "7px 12px", background: "#f3f4f6", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#374151", cursor: "pointer" }}
+                  style={{ padding: "6px 12px", background: "#f3f4f6", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#374151", cursor: "pointer" }}
                 >
                   + Add Link
                 </button>
               </div>
 
-              <span style={{ fontSize: 13, color: "#9ca3af" }}>
-                {images.length > 0 ? `${images.length} image(s) added` : "No images yet"}
+              <span style={{ fontSize: 12, color: "#9ca3af" }}>
+                {images.length > 0 ? `${images.length} custom image(s) set` : "No custom override"}
               </span>
             </div>
-
-            {images.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                {images.map((url, idx) => (
-                  <div key={idx} style={{ position: "relative", width: 70, height: 70, borderRadius: 8, overflow: "hidden", border: "1px solid #e5e7eb" }}>
-                    <img src={url} alt={`img-${idx}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    <button onClick={() => removeImage(idx)} style={{ position: "absolute", top: 2, right: 2, width: 18, height: 18, borderRadius: "50%", background: "rgba(0,0,0,0.6)", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-                      <X size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 
@@ -3077,10 +3633,10 @@ export default function Products() {
   }, [search]);
 
   const statusPillStyle = (s) => {
-    if (s === "approved") return { background: "#10b981", color: "#fff" };
-    if (s === "pending") return { background: "#f59e0b", color: "#fff" };
-    if (s === "out-of-stock") return { background: "#374151", color: "#fff" };
-    return { background: "#e5e7eb", color: "#6b7280" };
+    if (s === "approved") return { background: "#10b981", color: "#fff", fontWeight: 700 };
+    if (s === "pending") return { background: "#f59e0b", color: "#fff", fontWeight: 700 };
+    if (s === "out-of-stock") return { background: "#374151", color: "#fff", fontWeight: 700 };
+    return { background: "#f1f5f9", color: "#1e293b", border: "1px solid #cbd5e1", fontWeight: 700 };
   };
   const stockStyle = (n) => {
     if (n === 0) return { color: "#ef4444", fontWeight: 700 };

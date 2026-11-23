@@ -27,7 +27,7 @@ const couponSchema = new mongoose.Schema(
 
     applicableType: {
       type: String,
-      enum: ["all", "products"],
+      enum: ["all", "products", "category", "subcategory"],
       default: "all",
     },
 
@@ -37,6 +37,9 @@ const couponSchema = new mongoose.Schema(
         ref: "Product",
       },
     ],
+
+    applicableCategory: String,
+    applicableSubcategory: String,
 
     earnedBy: String,
     details: String,

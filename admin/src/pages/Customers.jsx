@@ -196,14 +196,26 @@ function VerifiedBadge({ small }) {
 }
 
 function StatusBadge({ status }) {
-  const colors = { enabled: "bg-green-500", disabled: "bg-gray-500", banned: "bg-red-500" };
-  return <span className={`${colors[status]} text-white text-xs font-semibold px-3 py-1 rounded-full`}>{status}</span>;
+  const colors = { enabled: "bg-emerald-600", disabled: "bg-slate-700", banned: "bg-rose-600" };
+  return <span className={`${colors[status] || "bg-slate-600"} text-white text-xs font-bold px-3 py-1 rounded-full shadow-xs uppercase tracking-wider`}>{status}</span>;
 }
 
 function Toggle({ checked, onChange }) {
   return (
-    <button onClick={onChange} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none ${checked ? "bg-orange-500" : "bg-gray-300"}`}>
-      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${checked ? "translate-x-6" : "translate-x-1"}`} />
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onChange}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+        checked ? "bg-orange-500 shadow-sm" : "bg-slate-300"
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+          checked ? "translate-x-5" : "translate-x-0"
+        }`}
+      />
     </button>
   );
 }

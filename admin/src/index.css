@@ -3,6 +3,18 @@
 @tailwind utilities;
 
 @layer utilities {
+	/* Global Scrollbar Hiding (Preserves Scrolling Behavior) */
+	html, body, * {
+		scrollbar-width: none !important;
+		-ms-overflow-style: none !important;
+	}
+
+	*::-webkit-scrollbar {
+		display: none !important;
+		width: 0 !important;
+		height: 0 !important;
+	}
+
 	.sidebar-scrollbar {
 		scrollbar-color: #4b5563 transparent;
 		scrollbar-width: thin;

@@ -116,9 +116,14 @@ function ReviewDetailModal({ review, onClose, onAction }) {
             </button>
             <button
               onClick={() => { onAction(review.id, review.status === "disabled" ? "enable" : "disable"); onClose(); }}
-              className="flex items-center gap-1.5 px-4 py-2 border border-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 cursor-pointer bg-transparent"
+              className={`flex items-center gap-1.5 px-4 py-2 border rounded-lg text-sm font-semibold cursor-pointer shadow-xs transition-colors ${
+                review.status === "disabled"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
+                  : "bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100"
+              }`}
             >
-              <EyeOff size={13} /> {review.status === "disabled" ? "Enable Review" : "Disable Review"}
+              {review.status === "disabled" ? <Eye size={14} /> : <EyeOff size={14} />}
+              {review.status === "disabled" ? "Enable Review" : "Disable Review"}
             </button>
             <button
               onClick={onClose}
@@ -435,18 +440,18 @@ export default function Reviews() {
                       {review.status === "approved" && (
                         <button
                           onClick={() => handleAction(review.id, "disable")}
-                          className="flex items-center gap-1 text-xs text-gray-600 border border-gray-200 px-2.5 py-1.5 rounded-lg hover:bg-gray-50 cursor-pointer bg-transparent"
+                          className="flex items-center gap-1 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg hover:bg-rose-100 cursor-pointer shadow-xs transition-colors"
                         >
-                          <EyeOff size={12} /> Disable
+                          <EyeOff size={13} /> Disable
                         </button>
                       )}
 
                       {review.status === "disabled" && (
                         <button
                           onClick={() => handleAction(review.id, "enable")}
-                          className="flex items-center gap-1 text-xs text-green-600 border border-green-300 px-2.5 py-1.5 rounded-lg hover:bg-green-50 cursor-pointer bg-transparent"
+                          className="flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-300 px-3 py-1.5 rounded-lg hover:bg-emerald-100 cursor-pointer shadow-xs transition-colors"
                         >
-                          <Eye size={12} /> Enable
+                          <Eye size={13} /> Enable
                         </button>
                       )}
 

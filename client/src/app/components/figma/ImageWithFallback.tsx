@@ -12,11 +12,31 @@ export function ImageWithFallback(props: React.ImgHTMLAttributes<HTMLImageElemen
   }
 
   const { src, alt, style, className, ...rest } = props
-  let effectiveSrc = typeof src === "string" ? src.trim() : src;
-  const BACKEND_BASE = (process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
-  if (typeof effectiveSrc === "string" && (effectiveSrc.startsWith("/uploads/") || effectiveSrc.startsWith("uploads/"))) {
-    effectiveSrc = `${BACKEND_BASE}/${effectiveSrc.replace(/^\/+/, '')}`;
+  
+  let rawSrc: any = src;
+  if (typeof rawSrc === "object" && rawSrc !== null) {
+    rawSrc = rawSrc.url || rawSrc.src || rawSrc.image || rawSrc.path || "";
   }
+  let effectiveSrc = typeof rawSrc === "string" ? rawSrc.trim() : "";
+
+  const BACKEND_BASE = (process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
+
+  if (effectiveSrc) {
+    // Relative upload paths
+    if (effectiveSrc.startsWith("/uploads/") || effectiveSrc.startsWith("uploads/")) {
+      effectiveSrc = `${BACKEND_BASE}/${effectiveSrc.replace(/^\/+/, '')}`;
+    } else if (effectiveSrc.startsWith("/api/upload/") || effectiveSrc.startsWith("api/upload/")) {
+      effectiveSrc = `${BACKEND_BASE}/${effectiveSrc.replace(/^\/+/, '')}`;
+    } else if (
+      (effectiveSrc.includes("localhost:5000") || effectiveSrc.includes("127.0.0.1:5000")) &&
+      !BACKEND_BASE.includes("localhost:5000") &&
+      !BACKEND_BASE.includes("127.0.0.1:5000")
+    ) {
+      // Rewrite loopback addresses to the active backend URL in production
+      effectiveSrc = effectiveSrc.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, BACKEND_BASE);
+    }
+  }
+
   const isInvalidSrc = !effectiveSrc || effectiveSrc === "";
 
   return (didError || isInvalidSrc) ? (

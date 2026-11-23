@@ -207,6 +207,9 @@ export const vendorsAPI = {
   update: (id, data) => request("PUT", `/vendor/${id}`, data),
   updateStatus: (id, approvalStatus) => request("PUT", `/vendor/${id}/status`, { approvalStatus }),
   delete: (id) => request("DELETE", `/vendor/${id}`),
+  getPayments: (id) => request("GET", `/vendor/${id}/payments`),
+  recordPayment: (id, data) => request("POST", `/vendor/${id}/payments`, data),
+  deletePayment: (id, paymentId) => request("DELETE", `/vendor/${id}/payments/${paymentId}`),
 };
 
 // ─────────────────────────────────────────────

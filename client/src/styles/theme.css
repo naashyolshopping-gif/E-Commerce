@@ -350,6 +350,18 @@
   transform: scale(1.15) !important;
 }
 
+/* Global Scrollbar Hiding (Preserves Scrolling Behavior) */
+html, body, * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
 /* Utilities for touch and mobile responsive scrolling */
 .no-scrollbar::-webkit-scrollbar {
   display: none !important;

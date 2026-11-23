@@ -1,6 +1,59 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { cmsAPI, categoriesAPI, uploadAPI } from "../services/api";
+import { cmsAPI, categoriesAPI, uploadAPI, productsAPI } from "../services/api";
+import {
+  Truck,
+  RotateCcw,
+  Shield,
+  Headphones,
+  ShoppingBag,
+  Sparkles,
+  CreditCard,
+  Zap,
+  Award,
+  Lock,
+  Clock,
+  Gift,
+  Percent,
+  HeartHandshake,
+  ArrowUp,
+  ArrowDown,
+  Search,
+  Trash2,
+  Plus,
+  Package,
+} from "lucide-react";
+
+const getImageUrl = (img) => {
+  if (!img) return "";
+  const backendBase = (
+    import.meta.env.VITE_BACKEND_URL ||
+    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
+    "https://naashyol-backend.onrender.com"
+  ).replace(/\/+$/, "");
+  if (img.includes("localhost:5000") || img.includes("127.0.0.1:5000")) {
+    return img.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
+  }
+  if (img.startsWith("http://") || img.startsWith("https://")) return img;
+  return `${backendBase}/${img.replace(/^\/+/, "")}`;
+};
+
+export const INBUILT_SERVICE_ICONS = [
+  { key: "Truck", label: "Fast Delivery", icon: Truck },
+  { key: "RotateCcw", label: "Easy Returns", icon: RotateCcw },
+  { key: "Shield", label: "Buyer Protection", icon: Shield },
+  { key: "Headphones", label: "24/7 Support", icon: Headphones },
+  { key: "ShoppingBag", label: "Genuine Quality", icon: ShoppingBag },
+  { key: "Sparkles", label: "Best Offers", icon: Sparkles },
+  { key: "CreditCard", label: "Secure Payment", icon: CreditCard },
+  { key: "Zap", label: "Express Shipping", icon: Zap },
+  { key: "Award", label: "Certified Quality", icon: Award },
+  { key: "Lock", label: "Safe & Encrypted", icon: Lock },
+  { key: "Clock", label: "On-Time Delivery", icon: Clock },
+  { key: "Gift", label: "Gifts & Rewards", icon: Gift },
+  { key: "Percent", label: "Discount Deal", icon: Percent },
+  { key: "HeartHandshake", label: "Trusted Service", icon: HeartHandshake },
+];
 
 const SECTION_TYPES = [
   { value: "hero_banner", label: "Hero Banner Carousel" },
@@ -289,14 +342,14 @@ export default function HomePageSectionManager() {
                   <td className="py-3.5 px-4 whitespace-nowrap">
                     <button
                       onClick={() => handleToggleStatus(sec)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer border ${
                         sec.isActive
-                          ? "bg-green-100 text-green-700 hover:bg-green-200"
-                          : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
+                          : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
                       }`}
                     >
-                      <span className={`w-2 h-2 rounded-full ${sec.isActive ? "bg-green-500" : "bg-gray-400"}`} />
-                      {sec.isActive ? "Active" : "Disabled"}
+                      <span className={`w-2 h-2 rounded-full ${sec.isActive ? "bg-emerald-500" : "bg-amber-500"}`} />
+                      {sec.isActive ? "Active (Enabled)" : "Disabled (Hidden)"}
                     </button>
                   </td>
 
@@ -409,23 +462,121 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("general"); // "general" | "items" | "settings"
 
+  const isServiceFeatures = sectionType === "service_features";
+  const isFeaturedProducts = sectionType === "featured_products";
+
+  // Featured Products selection state
+  const [availableProducts, setAvailableProducts] = useState([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
+  const [selectedCatFilter, setSelectedCatFilter] = useState("");
+  const [selectedSubCatFilter, setSelectedSubCatFilter] = useState("");
+  const [selectedProdId, setSelectedProdId] = useState("");
+
+  useEffect(() => {
+    if (isFeaturedProducts && availableProducts.length === 0) {
+      setLoadingProducts(true);
+      productsAPI
+        .getAll({ limit: 1000 })
+        .then((res) => {
+          const prods = Array.isArray(res) ? res : res?.products || [];
+          setAvailableProducts(prods);
+        })
+        .catch((err) => {
+          console.error("Failed to load products for featured selection:", err);
+          toast.error("Failed to load products list");
+        })
+        .finally(() => setLoadingProducts(false));
+    }
+  }, [isFeaturedProducts, availableProducts.length]);
+
+  const handleMoveItemUp = (index) => {
+    if (index <= 0) return;
+    setItems((prev) => {
+      const next = [...prev];
+      const temp = next[index - 1];
+      next[index - 1] = next[index];
+      next[index] = temp;
+      return next.map((it, idx) => ({ ...it, displayOrder: idx + 1 }));
+    });
+  };
+
+  const handleMoveItemDown = (index) => {
+    if (index >= items.length - 1) return;
+    setItems((prev) => {
+      const next = [...prev];
+      const temp = next[index + 1];
+      next[index + 1] = next[index];
+      next[index] = temp;
+      return next.map((it, idx) => ({ ...it, displayOrder: idx + 1 }));
+    });
+  };
+
+  const handleAddFeaturedProduct = () => {
+    if (!selectedProdId) {
+      toast.error("Please select a product from the dropdown to add.");
+      return;
+    }
+    const prod = availableProducts.find((p) => String(p._id) === String(selectedProdId));
+    if (!prod) return;
+
+    const alreadyExists = items.some(
+      (item) => String(item.product?._id || item.product || item.productId) === String(prod._id)
+    );
+    if (alreadyExists) {
+      toast.warning(`"${prod.title || prod.name}" is already in the featured products list.`);
+      return;
+    }
+
+    const catObj = categories.find(
+      (c) =>
+        String(c._id) === String(prod.category?._id || prod.category) ||
+        c.name === (prod.category?.name || prod.category)
+    );
+    const catId = catObj?._id || null;
+    const catName = catObj?.name || (typeof prod.category === "object" ? prod.category?.name : prod.category) || "";
+    const firstVariant = prod.variants?.[0] || {};
+
+    const newCard = {
+      product: prod._id,
+      ...(catId ? { category: catId } : {}),
+      categoryName: catName,
+      name: prod.title || prod.name || "Featured Product",
+      title: prod.title || prod.name || "Featured Product",
+      image: prod.images?.[0] || prod.thumbnail || prod.image || firstVariant.image || "",
+      price: String(prod.offerPrice || firstVariant.sellingPrice || prod.price || 0),
+      originalPrice: String(firstVariant.mrp || prod.price || 0),
+      sku: firstVariant.sku || prod.sku || "",
+      link: `/products/${prod._id}`,
+      buttonLink: `/products/${prod._id}`,
+      buttonText: "Buy Now",
+      isActive: true,
+      displayOrder: items.length + 1,
+    };
+
+    setItems((prev) => [...prev, newCard]);
+    setSelectedProdId("");
+    toast.success(`Added "${prod.title || prod.name}" to Featured Products!`);
+  };
+
   const handleAddItem = () => {
+    const defaultIcon = INBUILT_SERVICE_ICONS[items.length % INBUILT_SERVICE_ICONS.length]?.key || "Truck";
     setItems((prev) => [
       ...prev,
       {
-        name: `Item ${prev.length + 1}`,
-        title: `Item ${prev.length + 1}`,
-        subtitle: "",
-        description: "",
+        name: isServiceFeatures ? `Feature ${prev.length + 1}` : `Item ${prev.length + 1}`,
+        title: isServiceFeatures ? `Feature ${prev.length + 1}` : `Item ${prev.length + 1}`,
+        subtitle: isServiceFeatures ? "Brief feature description" : "",
+        description: isServiceFeatures ? "Brief feature description" : "",
         image: "",
         link: "",
-        buttonText: "Shop Now",
-        buttonLink: "/category",
+        buttonText: isServiceFeatures ? "" : "Shop Now",
+        buttonLink: isServiceFeatures ? "" : "/category",
         price: "",
         discount: "",
         badge: "",
         gradient: "from-orange-500 to-amber-500",
-        icon: "Truck",
+        icon: isServiceFeatures ? defaultIcon : "Truck",
         isActive: true,
         displayOrder: prev.length + 1,
       },
@@ -446,12 +597,24 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
 
   const handleItemImageUpload = async (index, file) => {
     if (!file) return;
+
+    if (sectionType === "service_features") {
+      const isPng =
+        file.type === "image/png" ||
+        (file.name && file.name.toLowerCase().endsWith(".png"));
+
+      if (!isPng) {
+        toast.error("Invalid file format! Only PNG (.png) images are supported for Service / Feature Cards.");
+        return;
+      }
+    }
+
     try {
-      toast.info("Uploading item image...");
+      toast.info(sectionType === "service_features" ? "Uploading PNG icon..." : "Uploading item image...");
       const res = await uploadAPI.uploadImage(file);
       if (res?.url) {
         handleUpdateItem(index, "image", res.url);
-        toast.success("Image uploaded!");
+        toast.success(sectionType === "service_features" ? "PNG icon uploaded!" : "Image uploaded!");
       }
     } catch (err) {
       toast.error("Failed to upload image: " + err.message);
@@ -711,14 +874,16 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
                   <div className="flex items-center gap-3 pt-1">
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={isActive}
                       onClick={() => setIsActive(!isActive)}
-                      className={`relative w-12 h-6 rounded-full transition-colors ${
-                        isActive ? "bg-orange-500" : "bg-gray-200"
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                        isActive ? "bg-orange-500 shadow-sm" : "bg-slate-300"
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
-                          isActive ? "translate-x-6" : "translate-x-0.5"
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                          isActive ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -877,10 +1042,11 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
               {/* Featured Products Notice */}
               {sectionType === "featured_products" && (
                 <div className="p-4 bg-purple-50 border border-purple-200 rounded-xl text-sm text-purple-800">
-                  <p className="font-semibold">⭐ Featured Products</p>
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <span>⭐</span> Featured Products Configuration
+                  </p>
                   <p className="mt-1 text-xs text-purple-700 leading-relaxed">
-                    This section renders items marked as <code>featured: true</code> in the Product Management module.
-                    You can change the title, subtitle, product limit, and order from this form.
+                    You can select and arrange specific products for this section in <strong>Tab 3 (Cards / Items)</strong> using the product search or category dropdowns. If no specific products are added to Tab 3, the section automatically displays products marked as featured in the catalog.
                   </p>
                 </div>
               )}
@@ -889,8 +1055,295 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
 
           {/* TAB 3: CARDS / ITEMS */}
           {activeTab === "items" && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            isFeaturedProducts ? (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-800">
+                      Featured Products Selection & Arrangement ({items.length})
+                    </h4>
+                    <p className="text-xs text-gray-500">
+                      Add products manually from existing products. Search directly or navigate Category → Subcategory → Product dropdowns, then arrange the display order.
+                    </p>
+                  </div>
+                </div>
+
+                {/* PRODUCT SELECTION CARD */}
+                <div className="bg-gradient-to-r from-orange-50/70 via-amber-50/40 to-orange-50/70 p-4 rounded-xl border border-orange-200/80 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-orange-950 uppercase tracking-wider flex items-center gap-1.5">
+                      <span>🔍</span> Add Product Card
+                    </span>
+                    {loadingProducts && (
+                      <span className="text-xs text-orange-600 font-medium animate-pulse">
+                        Loading products catalog...
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Filter / Search Row */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {/* Direct Search */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                        Direct Search (Name or SKU)
+                      </label>
+                      <div className="relative">
+                        <Search className="size-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          placeholder="e.g. iPhone, test product..."
+                          value={productSearch}
+                          onChange={(e) => {
+                            setProductSearch(e.target.value);
+                            setSelectedProdId("");
+                          }}
+                          className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-orange-400"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Category Selection */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                        1. Category
+                      </label>
+                      <select
+                        value={selectedCatFilter}
+                        onChange={(e) => {
+                          setSelectedCatFilter(e.target.value);
+                          setSelectedSubCatFilter("");
+                          setSelectedProdId("");
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-orange-400 text-gray-800"
+                      >
+                        <option value="">All Categories</option>
+                        {categories.map((cat) => (
+                          <option key={cat._id} value={cat._id}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Subcategory Selection */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                        2. Subcategory
+                      </label>
+                      {(() => {
+                        const activeCatObj = categories.find(
+                          (c) =>
+                            String(c._id) === String(selectedCatFilter) ||
+                            c.name === selectedCatFilter
+                        );
+                        const subCategoriesList = activeCatObj?.subCategories || [];
+                        return (
+                          <select
+                            value={selectedSubCatFilter}
+                            onChange={(e) => {
+                              setSelectedSubCatFilter(e.target.value);
+                              setSelectedProdId("");
+                            }}
+                            disabled={!selectedCatFilter || subCategoriesList.length === 0}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-orange-400 text-gray-800 disabled:bg-gray-100 disabled:text-gray-400"
+                          >
+                            <option value="">
+                              {!selectedCatFilter
+                                ? "Select category first"
+                                : subCategoriesList.length === 0
+                                ? "No subcategories"
+                                : "All Subcategories"}
+                            </option>
+                            {subCategoriesList.map((sc) => (
+                              <option key={sc._id || sc.name} value={sc.name}>
+                                {sc.name}
+                              </option>
+                            ))}
+                          </select>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Product Dropdown & Add Button */}
+                  {(() => {
+                    const activeCatObj = categories.find(
+                      (c) =>
+                        String(c._id) === String(selectedCatFilter) ||
+                        c.name === selectedCatFilter
+                    );
+                    const filteredProds = availableProducts.filter((p) => {
+                      if (productSearch.trim()) {
+                        const q = productSearch.toLowerCase().trim();
+                        const titleMatch = (p.title || p.name || "").toLowerCase().includes(q);
+                        const skuMatch = (p.variants?.[0]?.sku || p.sku || "").toLowerCase().includes(q);
+                        if (!titleMatch && !skuMatch) return false;
+                      }
+                      if (selectedCatFilter) {
+                        const pCat = typeof p.category === "object" ? (p.category?._id || p.category?.name) : p.category;
+                        const matchesCat =
+                          String(pCat) === String(selectedCatFilter) ||
+                          (activeCatObj && (p.category?.name === activeCatObj.name || pCat === activeCatObj.name));
+                        if (!matchesCat) return false;
+                      }
+                      if (selectedSubCatFilter) {
+                        const pSub = p.subCategory || p.subcategory || "";
+                        if (pSub !== selectedSubCatFilter) return false;
+                      }
+                      return true;
+                    });
+
+                    return (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 pt-1">
+                        <div className="flex-1">
+                          <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                            3. Select Product to Add ({filteredProds.length} match{filteredProds.length === 1 ? "" : "es"})
+                          </label>
+                          <select
+                            value={selectedProdId}
+                            onChange={(e) => setSelectedProdId(e.target.value)}
+                            disabled={loadingProducts || filteredProds.length === 0}
+                            className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 font-medium text-gray-900 disabled:bg-gray-100 disabled:text-gray-400"
+                          >
+                            <option value="">
+                              {filteredProds.length === 0
+                                ? "-- No matching products found --"
+                                : "-- Choose Product from Dropdown --"}
+                            </option>
+                            {filteredProds.map((p) => {
+                              const vPrice = p.variants?.[0]?.sellingPrice ?? p.price ?? 0;
+                              const vSku = p.variants?.[0]?.sku || p.sku || "";
+                              return (
+                                <option key={p._id} value={p._id}>
+                                  {p.title || p.name} {vSku ? `[SKU: ${vSku}]` : ""} — AED {vPrice}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddFeaturedProduct}
+                          disabled={!selectedProdId || loadingProducts}
+                          className="flex items-center justify-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors shadow-xs h-[38px] shrink-0 cursor-pointer"
+                        >
+                          <Plus className="size-4" />
+                          <span>Add to Featured</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* ADDED PRODUCTS ARRANGE LIST */}
+                {items.length === 0 ? (
+                  <div className="py-12 border-2 border-dashed border-gray-200 rounded-xl text-center text-gray-400 bg-gray-50/50">
+                    <Package className="size-10 text-gray-300 mx-auto mb-2" />
+                    <p className="text-sm font-semibold text-gray-700">No products added to Featured yet.</p>
+                    <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
+                      Use the search or Category → Subcategory dropdowns above to select and add products to this section.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
+                    <div className="text-xs font-bold text-gray-600 px-1 flex items-center justify-between">
+                      <span>Order & Product Cards ({items.length})</span>
+                      <span className="text-[11px] text-gray-400 font-normal">Use ▲ ▼ buttons to arrange sequence</span>
+                    </div>
+                    {items.map((item, idx) => {
+                      const itemImg = getImageUrl(item.image);
+                      return (
+                        <div
+                          key={item.product?._id || item.product || idx}
+                          className="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-xl hover:border-orange-200 transition-colors shadow-2xs"
+                        >
+                          {/* Arrange / Reorder Arrows */}
+                          <div className="flex flex-col items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveItemUp(idx)}
+                              disabled={idx === 0}
+                              title="Move Up"
+                              className="p-1 rounded hover:bg-orange-100 text-gray-600 hover:text-orange-600 disabled:opacity-25 disabled:cursor-not-allowed transition-colors"
+                            >
+                              <ArrowUp className="size-3.5" />
+                            </button>
+                            <span className="text-[10px] font-bold text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded">
+                              #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveItemDown(idx)}
+                              disabled={idx === items.length - 1}
+                              title="Move Down"
+                              className="p-1 rounded hover:bg-orange-100 text-gray-600 hover:text-orange-600 disabled:opacity-25 disabled:cursor-not-allowed transition-colors"
+                            >
+                              <ArrowDown className="size-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Product Image Thumbnail */}
+                          <div className="size-12 rounded-lg border border-gray-200 bg-gray-50 overflow-hidden shrink-0 flex items-center justify-center">
+                            {itemImg ? (
+                              <img
+                                src={itemImg}
+                                alt={item.title || item.name}
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  e.target.style.display = "none";
+                                }}
+                              />
+                            ) : (
+                              <Package className="size-6 text-gray-300" />
+                            )}
+                          </div>
+
+                          {/* Product Details (Read-only as requested) */}
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold text-gray-900 truncate">
+                              {item.title || item.name || "Featured Product"}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              {(item.categoryName || item.category) && (
+                                <span className="text-[10px] bg-gray-100 text-gray-700 font-medium px-2 py-0.5 rounded">
+                                  {item.categoryName || item.category}
+                                </span>
+                              )}
+                              {item.subcategory && (
+                                <span className="text-[10px] bg-blue-50 text-blue-700 font-medium px-2 py-0.5 rounded">
+                                  {item.subcategory}
+                                </span>
+                              )}
+                              {item.sku && (
+                                <span className="text-[10px] text-gray-400 font-mono">
+                                  SKU: {item.sku}
+                                </span>
+                              )}
+                              <span className="text-xs font-bold text-orange-600">
+                                AED {item.price || 0}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Remove button */}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(idx)}
+                            title="Remove product"
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-bold text-gray-800">Section Cards & Items ({items.length})</h4>
                   <p className="text-xs text-gray-500">
@@ -945,187 +1398,384 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
                 </div>
               ) : (
                 <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
-                  {items.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="p-4 border border-gray-200 rounded-xl bg-gray-50/50 hover:border-orange-200 transition-colors space-y-3 relative"
-                    >
-                      <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-                        <span className="text-xs font-bold text-gray-700">Item #{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          className="text-xs font-semibold text-red-500 hover:text-red-700"
+                  {items.map((item, idx) => {
+                    if (isServiceFeatures) {
+                      const currentIconKey = item.icon || "Truck";
+                      const ActiveIconComp = INBUILT_SERVICE_ICONS.find((ic) => ic.key === currentIconKey)?.icon || Truck;
+
+                      return (
+                        <div
+                          key={idx}
+                          className="p-4 border border-orange-200/90 rounded-xl bg-orange-50/20 hover:border-orange-300 transition-colors space-y-4 relative"
                         >
-                          ✕ Remove
-                        </button>
-                      </div>
+                          <div className="flex items-center justify-between pb-2 border-b border-orange-200/60">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-orange-950">Feature Card #{idx + 1}</span>
+                              <span className="text-[10px] bg-orange-100 text-orange-800 font-semibold px-2 py-0.5 rounded-full">
+                                Service / Feature Card
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(idx)}
+                              className="text-xs font-semibold text-red-500 hover:text-red-700 cursor-pointer"
+                            >
+                              ✕ Remove
+                            </button>
+                          </div>
 
-                      {categories.length > 0 && (
-                        <div className="bg-orange-50/60 p-2.5 rounded-lg border border-orange-100 flex flex-col sm:flex-row sm:items-center gap-2">
-                          <span className="text-[11px] font-bold text-orange-800 whitespace-nowrap">
-                            Auto-fill Subcategory:
-                          </span>
-                          <select
-                            onChange={(e) => {
-                              if (!e.target.value) return;
-                              const [catName, subName] = e.target.value.split("::");
-                              const foundCat = categories.find((c) => c.name === catName);
-                              const foundSub = foundCat?.subCategories?.find((s) => s.name === subName);
-                              handleUpdateItem(idx, "name", subName);
-                              handleUpdateItem(idx, "title", subName);
-                              const linkUrl = `/category?category=${encodeURIComponent(catName)}&subcategory=${encodeURIComponent(subName)}`;
-                              handleUpdateItem(idx, "link", linkUrl);
-                              handleUpdateItem(idx, "buttonLink", linkUrl);
-                              if (foundSub?.image) {
-                                handleUpdateItem(idx, "image", foundSub.image);
-                              }
-                              toast.success(`Filled card with "${subName}"`);
-                            }}
-                            defaultValue=""
-                            className="flex-1 border border-orange-200 rounded px-2 py-1 text-xs bg-white text-gray-700 focus:outline-none focus:ring-1 focus:ring-orange-400"
-                          >
-                            <option value="">-- Choose Subcategory to Auto-fill --</option>
-                            {categories.map((cat) => (
-                              <optgroup key={cat._id || cat.name} label={`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`}>
-                                {(cat.subCategories || []).map((sc) => (
-                                  <option key={sc._id || sc.name} value={`${cat.name}::${sc.name}`}>
-                                    {cat.name} › {sc.name}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                          {/* Title & Description */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Feature Title <span className="text-red-500">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={item.title || item.name || ""}
+                                onChange={(e) => {
+                                  handleUpdateItem(idx, "name", e.target.value);
+                                  handleUpdateItem(idx, "title", e.target.value);
+                                }}
+                                className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-orange-400"
+                                placeholder="e.g. Faster Delivery / 24/7 Support"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Subtitle / Feature Detail
+                              </label>
+                              <input
+                                type="text"
+                                value={item.subtitle || item.description || ""}
+                                onChange={(e) => {
+                                  handleUpdateItem(idx, "subtitle", e.target.value);
+                                  handleUpdateItem(idx, "description", e.target.value);
+                                }}
+                                className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-orange-400"
+                                placeholder="e.g. Free shipping on orders over AED 100"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Name / Title</label>
-                          <input
-                            type="text"
-                            value={item.name || item.title || ""}
-                            onChange={(e) => {
-                              handleUpdateItem(idx, "name", e.target.value);
-                              handleUpdateItem(idx, "title", e.target.value);
-                            }}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="Card Title"
-                          />
-                        </div>
+                          {/* Inbuilt Icon Selector */}
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <label className="text-[11px] font-bold text-gray-700">
+                                Inbuilt Icons (Click to select):
+                              </label>
+                              <span className="text-[10px] text-gray-500">
+                                Current Icon: <strong className="text-orange-600">{currentIconKey}</strong>
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5">
+                              {INBUILT_SERVICE_ICONS.map((ic) => {
+                                const IconC = ic.icon;
+                                const isSelected = currentIconKey === ic.key;
+                                return (
+                                  <button
+                                    key={ic.key}
+                                    type="button"
+                                    onClick={() => handleUpdateItem(idx, "icon", ic.key)}
+                                    className={`flex flex-col items-center justify-center p-2 rounded-lg border text-center transition-all cursor-pointer ${
+                                      isSelected
+                                        ? "border-orange-500 bg-orange-500/10 text-orange-600 shadow-xs ring-1 ring-orange-400 font-bold"
+                                        : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50"
+                                    }`}
+                                    title={ic.label}
+                                  >
+                                    <IconC className={`w-4 h-4 mb-1 ${isSelected ? "text-orange-600" : "text-gray-500"}`} />
+                                    <span className="text-[9px] truncate w-full">{ic.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
 
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Subtitle / Desc</label>
-                          <input
-                            type="text"
-                            value={item.subtitle || item.description || ""}
-                            onChange={(e) => {
-                              handleUpdateItem(idx, "subtitle", e.target.value);
-                              handleUpdateItem(idx, "description", e.target.value);
-                            }}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="Card Subtitle"
-                          />
-                        </div>
+                          {/* PNG ONLY Icon Upload / URL */}
+                          <div className="bg-white p-3 rounded-lg border border-orange-100 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[11px] font-bold text-gray-800 flex items-center gap-1.5">
+                                <span>Custom PNG Logo / Icon</span>
+                                <span className="text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-semibold">
+                                  PNG Only (.png)
+                                </span>
+                              </label>
+                              {item.image && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateItem(idx, "image", "")}
+                                  className="text-[10px] font-semibold text-red-600 hover:text-red-700 underline cursor-pointer"
+                                >
+                                  ✕ Clear PNG (Use Inbuilt Icon)
+                                </button>
+                              )}
+                            </div>
 
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Price / Discount / Offer</label>
-                          <input
-                            type="text"
-                            value={item.price || item.discount || item.offer || ""}
-                            onChange={(e) => {
-                              handleUpdateItem(idx, "price", e.target.value);
-                              handleUpdateItem(idx, "discount", e.target.value);
-                              handleUpdateItem(idx, "offer", e.target.value);
-                            }}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="e.g. Min. 70% Off / From AED 299"
-                          />
-                        </div>
-                      </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                              <div>
+                                <label className="w-full border border-dashed border-orange-300 hover:border-orange-400 bg-orange-50/30 rounded-lg px-3 py-2 text-xs flex items-center justify-between cursor-pointer transition-colors">
+                                  <span className="text-gray-600 truncate font-medium">
+                                    📁 Choose PNG File (.png only)...
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept=".png,image/png"
+                                    className="hidden"
+                                    onChange={(e) => handleItemImageUpload(idx, e.target.files?.[0])}
+                                  />
+                                  <span className="text-orange-600 font-bold text-xs shrink-0 ml-2">Upload PNG</span>
+                                </label>
+                              </div>
 
-                      {/* Image Upload & URL */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Image URL</label>
-                          <input
-                            type="text"
-                            value={item.image || ""}
-                            onChange={(e) => handleUpdateItem(idx, "image", e.target.value)}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="https://..."
-                          />
-                        </div>
+                              <div>
+                                <input
+                                  type="text"
+                                  value={item.image || ""}
+                                  onChange={(e) => handleUpdateItem(idx, "image", e.target.value)}
+                                  className="w-full border border-gray-200 rounded px-2.5 py-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-orange-400"
+                                  placeholder="Or paste PNG URL (https://...png)"
+                                />
+                              </div>
+                            </div>
+                          </div>
 
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Or Upload Image</label>
-                          <label className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white flex items-center justify-between cursor-pointer hover:border-gray-300">
-                            <span className="text-gray-500 truncate">Choose File...</span>
+                          {/* Live Customer Preview */}
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">
+                              Live Glass Card Preview:
+                            </span>
+                            <div className="p-3 bg-gray-950 rounded-xl border border-gray-800 shadow-md flex items-center gap-3">
+                              <div className="p-2.5 bg-gradient-to-br from-orange-500 to-amber-600 rounded-lg flex items-center justify-center shrink-0 size-11 shadow-sm">
+                                {item.image ? (
+                                  <img
+                                    src={item.image}
+                                    alt="Custom PNG"
+                                    className="size-6 object-contain"
+                                  />
+                                ) : (
+                                  <ActiveIconComp className="size-5 text-white" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <h5 className="font-semibold text-xs text-white truncate">
+                                  {item.title || item.name || "Feature Title"}
+                                </h5>
+                                <p className="text-[10px] text-gray-400 truncate">
+                                  {item.subtitle || item.description || "Feature Description"}
+                                </p>
+                              </div>
+                              <div className="text-right">
+                                <span className="text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 font-medium">
+                                  {item.image ? "Custom PNG" : `Inbuilt: ${currentIconKey}`}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Optional Link */}
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                              Optional Click Link URL
+                            </label>
                             <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => handleItemImageUpload(idx, e.target.files?.[0])}
+                              type="text"
+                              value={item.link || item.buttonLink || ""}
+                              onChange={(e) => {
+                                handleUpdateItem(idx, "link", e.target.value);
+                                handleUpdateItem(idx, "buttonLink", e.target.value);
+                              }}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-orange-400"
+                              placeholder="/shipping-info (optional)"
                             />
-                            <span className="text-orange-500 font-semibold text-[11px]">Upload</span>
-                          </label>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={idx}
+                        className="p-4 border border-gray-200 rounded-xl bg-gray-50/50 hover:border-orange-200 transition-colors space-y-3 relative"
+                      >
+                        <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                          <span className="text-xs font-bold text-gray-700">Item #{idx + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(idx)}
+                            className="text-xs font-semibold text-red-500 hover:text-red-700"
+                          >
+                            ✕ Remove
+                          </button>
+                        </div>
+
+                        {categories.length > 0 && (
+                          <div className="bg-orange-50/60 p-2.5 rounded-lg border border-orange-100 flex flex-col sm:flex-row sm:items-center gap-2">
+                            <span className="text-[11px] font-bold text-orange-800 whitespace-nowrap">
+                              Auto-fill Subcategory:
+                            </span>
+                            <select
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                const [catName, subName] = e.target.value.split("::");
+                                const foundCat = categories.find((c) => c.name === catName);
+                                const foundSub = foundCat?.subCategories?.find((s) => s.name === subName);
+                                handleUpdateItem(idx, "name", subName);
+                                handleUpdateItem(idx, "title", subName);
+                                const linkUrl = `/category?category=${encodeURIComponent(catName)}&subcategory=${encodeURIComponent(subName)}`;
+                                handleUpdateItem(idx, "link", linkUrl);
+                                handleUpdateItem(idx, "buttonLink", linkUrl);
+                                if (foundSub?.image) {
+                                  handleUpdateItem(idx, "image", foundSub.image);
+                                }
+                                toast.success(`Filled card with "${subName}"`);
+                              }}
+                              defaultValue=""
+                              className="flex-1 border border-orange-200 rounded px-2 py-1 text-xs bg-white text-gray-700 focus:outline-none focus:ring-1 focus:ring-orange-400"
+                            >
+                              <option value="">-- Choose Subcategory to Auto-fill --</option>
+                              {categories.map((cat) => (
+                                <optgroup key={cat._id || cat.name} label={`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`}>
+                                  {(cat.subCategories || []).map((sc) => (
+                                    <option key={sc._id || sc.name} value={`${cat.name}::${sc.name}`}>
+                                      {cat.name} › {sc.name}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Name / Title</label>
+                            <input
+                              type="text"
+                              value={item.name || item.title || ""}
+                              onChange={(e) => {
+                                handleUpdateItem(idx, "name", e.target.value);
+                                handleUpdateItem(idx, "title", e.target.value);
+                              }}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="Card Title"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Subtitle / Desc</label>
+                            <input
+                              type="text"
+                              value={item.subtitle || item.description || ""}
+                              onChange={(e) => {
+                                handleUpdateItem(idx, "subtitle", e.target.value);
+                                handleUpdateItem(idx, "description", e.target.value);
+                              }}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="Card Subtitle"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Price / Discount / Offer</label>
+                            <input
+                              type="text"
+                              value={item.price || item.discount || item.offer || ""}
+                              onChange={(e) => {
+                                handleUpdateItem(idx, "price", e.target.value);
+                                handleUpdateItem(idx, "discount", e.target.value);
+                                handleUpdateItem(idx, "offer", e.target.value);
+                              }}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="e.g. Min. 70% Off / From AED 299"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Image Upload & URL */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Image URL</label>
+                            <input
+                              type="text"
+                              value={item.image || ""}
+                              onChange={(e) => handleUpdateItem(idx, "image", e.target.value)}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="https://..."
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Or Upload Image</label>
+                            <label className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white flex items-center justify-between cursor-pointer hover:border-gray-300">
+                              <span className="text-gray-500 truncate">Choose File...</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleItemImageUpload(idx, e.target.files?.[0])}
+                              />
+                              <span className="text-orange-500 font-semibold text-[11px]">Upload</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        {item.image && (
+                          <div className="flex items-center gap-3 pt-1">
+                            <img
+                              src={item.image}
+                              alt="Preview"
+                              className="w-12 h-12 object-cover rounded border border-gray-200 shadow-xs"
+                            />
+                            <span className="text-[11px] text-gray-400 truncate max-w-xs">{item.image}</span>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Link URL</label>
+                            <input
+                              type="text"
+                              value={item.link || item.buttonLink || ""}
+                              onChange={(e) => {
+                                handleUpdateItem(idx, "link", e.target.value);
+                                handleUpdateItem(idx, "buttonLink", e.target.value);
+                              }}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="/category?category=..."
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Button Text</label>
+                            <input
+                              type="text"
+                              value={item.buttonText || ""}
+                              onChange={(e) => handleUpdateItem(idx, "buttonText", e.target.value)}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="Shop Now"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-600 mb-1">Badge / Tag</label>
+                            <input
+                              type="text"
+                              value={item.badge || ""}
+                              onChange={(e) => handleUpdateItem(idx, "badge", e.target.value)}
+                              className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                              placeholder="e.g. Sale / Hot"
+                            />
+                          </div>
                         </div>
                       </div>
-
-                      {item.image && (
-                        <div className="flex items-center gap-3 pt-1">
-                          <img
-                            src={item.image}
-                            alt="Preview"
-                            className="w-12 h-12 object-cover rounded border border-gray-200 shadow-xs"
-                          />
-                          <span className="text-[11px] text-gray-400 truncate max-w-xs">{item.image}</span>
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Link URL</label>
-                          <input
-                            type="text"
-                            value={item.link || item.buttonLink || ""}
-                            onChange={(e) => {
-                              handleUpdateItem(idx, "link", e.target.value);
-                              handleUpdateItem(idx, "buttonLink", e.target.value);
-                            }}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="/category?category=..."
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Button Text</label>
-                          <input
-                            type="text"
-                            value={item.buttonText || ""}
-                            onChange={(e) => handleUpdateItem(idx, "buttonText", e.target.value)}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="Shop Now"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Badge / Tag</label>
-                          <input
-                            type="text"
-                            value={item.badge || ""}
-                            onChange={(e) => handleUpdateItem(idx, "badge", e.target.value)}
-                            className="w-full border border-gray-200 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                            placeholder="e.g. Sale / Hot"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
-          )}
+          )
+        )}
 
           {/* Modal Footer */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-200">

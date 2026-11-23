@@ -15,6 +15,13 @@ import {
   Headphones,
   ShoppingBag,
   Sparkles,
+  CreditCard,
+  Award,
+  Lock,
+  Clock,
+  Gift,
+  Percent,
+  HeartHandshake,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
@@ -38,6 +45,14 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Headphones: Headphones,
   ShoppingBag: ShoppingBag,
   Sparkles: Sparkles,
+  CreditCard: CreditCard,
+  Zap: Zap,
+  Award: Award,
+  Lock: Lock,
+  Clock: Clock,
+  Gift: Gift,
+  Percent: Percent,
+  HeartHandshake: HeartHandshake,
 };
 
 // Subtle lightweight scroll reveal wrapper
@@ -231,20 +246,39 @@ export function HomePageSectionRenderer({
 function ServiceFeaturesSection({ section }: { section: any }) {
   const items = Array.isArray(section.items) && section.items.length > 0 ? section.items : [];
   if (items.length === 0) return null;
+  const sectionTitle = section.heading || section.title || section.name;
 
   return (
     <section className="py-6 sm:py-8 md:py-12 relative w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {sectionTitle && (
+          <div className="mb-4 sm:mb-6 text-center md:text-left">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
+              {sectionTitle}
+            </h2>
+            {section.subtitle && (
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1">{section.subtitle}</p>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           {items.map((feature: any, index: number) => {
             const IconComp = ICON_MAP[feature.icon] || Truck;
-            return (
+            const hasPngImage = Boolean(feature.image && typeof feature.image === "string" && feature.image.trim());
+            const CardBody = (
               <div
-                key={feature._id || index}
-                className="glass-card p-2.5 sm:p-4 rounded-xl flex items-center gap-2 sm:gap-3 hover:scale-[1.02] sm:hover:scale-105 transition-transform"
+                className="glass-card p-2.5 sm:p-4 rounded-xl flex items-center gap-2 sm:gap-3 hover:scale-[1.02] sm:hover:scale-105 transition-transform h-full"
               >
-                <div className="p-2 sm:p-2.5 md:p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg text-white shadow-md shrink-0">
-                  <IconComp className="size-4 sm:size-5 text-white" />
+                <div className="p-2 sm:p-2.5 md:p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg text-white shadow-md shrink-0 flex items-center justify-center size-9 sm:size-11 md:size-12">
+                  {hasPngImage ? (
+                    <img
+                      src={feature.image}
+                      alt={feature.title || feature.name || "Feature Icon"}
+                      className="size-5 sm:size-6 object-contain"
+                    />
+                  ) : (
+                    <IconComp className="size-4 sm:size-5 text-white" />
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <h3 className="font-semibold text-xs sm:text-sm text-foreground truncate">
@@ -254,6 +288,16 @@ function ServiceFeaturesSection({ section }: { section: any }) {
                     {feature.description || feature.subtitle}
                   </p>
                 </div>
+              </div>
+            );
+
+            return feature.link ? (
+              <Link key={feature._id || index} href={feature.link} className="block h-full">
+                {CardBody}
+              </Link>
+            ) : (
+              <div key={feature._id || index} className="h-full">
+                {CardBody}
               </div>
             );
           })}
@@ -282,7 +326,7 @@ function PromoCarouselSection({ section }: { section: any }) {
 
   const settings = {
     dots: false,
-    infinite: items.length > 1,
+    infinite: items.length > 3,
     speed: 800,
     slidesToShow: Math.min(3, items.length),
     slidesToScroll: 1,
@@ -310,64 +354,97 @@ function PromoCarouselSection({ section }: { section: any }) {
     ],
   };
 
-  const renderCardContent = (card: any) => (
-    <Card
-      className={`relative overflow-hidden group hover:shadow-xl transition-all hover:scale-[1.01] sm:hover:scale-[1.02] bg-gradient-to-br ${
-        card.gradient || "from-purple-600 to-purple-800"
-      } border-0 shadow-lg h-full rounded-2xl sm:rounded-3xl`}
-    >
-      <div className="p-4 sm:p-6 lg:p-8 flex flex-col justify-between min-h-[190px] xs:min-h-[210px] sm:min-h-[260px] lg:min-h-[280px]">
-        <div className="space-y-1.5 sm:space-y-2.5 lg:space-y-3">
-          {card.badge && (
-            <Badge
-              className={`w-fit bg-background ${
-                card.badgeColor || "text-purple-600"
-              } hover:bg-background border-0 font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 text-[11px] sm:text-xs shadow-sm`}
+  const renderCardContent = (card: any) => {
+    const cardImg = card.image || card.imageUrl || card.img || card.bannerImage;
+
+    return (
+      <Card
+        className={`relative overflow-hidden group hover:shadow-xl transition-all duration-300 hover:scale-[1.01] sm:hover:scale-[1.02] ${
+          !cardImg
+            ? `bg-gradient-to-br ${card.gradient || "from-orange-500 to-amber-500"}`
+            : "bg-muted"
+        } border-0 shadow-lg h-full rounded-2xl sm:rounded-3xl flex flex-col justify-between`}
+      >
+        {cardImg && (
+          <div className="absolute inset-0 z-0">
+            <ImageWithFallback
+              src={cardImg}
+              alt={card.title || card.name || "Promo"}
+              className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+            />
+            {/* Rich gradient overlay for strong text and button legibility */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/25" />
+          </div>
+        )}
+
+        <div className="relative z-10 p-4 sm:p-6 lg:p-8 flex flex-col justify-between min-h-[190px] xs:min-h-[210px] sm:min-h-[260px] lg:min-h-[280px] h-full flex-1">
+          <div className="space-y-1.5 sm:space-y-2.5 lg:space-y-3">
+            {card.badge && (
+              <Badge
+                className={`w-fit bg-background ${
+                  card.badgeColor || "text-orange-600"
+                } hover:bg-background border-0 font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 text-[11px] sm:text-xs shadow-sm`}
+              >
+                {card.emoji} {card.badge}
+              </Badge>
+            )}
+            <h3 className="text-lg xs:text-xl sm:text-2xl lg:text-3xl font-bold text-white drop-shadow-md leading-tight line-clamp-1 sm:line-clamp-2">
+              {card.title || card.name}
+            </h3>
+            {(card.description || card.subtitle) && (
+              <p className="text-xs sm:text-sm lg:text-base text-white/90 drop-shadow-sm leading-relaxed line-clamp-2">
+                {card.description || card.subtitle}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-3 sm:gap-4 mt-3 sm:mt-4 pt-2.5 sm:pt-4 border-t border-white/20">
+            <Button
+              size="sm"
+              className="bg-background text-foreground hover:bg-muted shadow-md font-semibold px-4 sm:px-5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm flex-shrink-0"
+              asChild
             >
-              {card.emoji} {card.badge}
-            </Badge>
-          )}
-          <h3 className="text-lg xs:text-xl sm:text-2xl lg:text-3xl font-bold text-inverse leading-tight line-clamp-1 sm:line-clamp-2">
-            {card.title || card.name}
-          </h3>
-          <p className="text-xs sm:text-sm lg:text-base text-inverse/90 leading-relaxed line-clamp-2">
-            {card.description || card.subtitle}
-          </p>
+              <Link href={card.buttonLink || card.link || "/category"}>
+                {card.buttonText || "Shop Now"}
+              </Link>
+            </Button>
+            {(card.offer || card.discount || card.price) && (
+              <div className="text-white font-bold text-sm sm:text-lg lg:text-xl whitespace-nowrap flex-shrink-0 text-right drop-shadow-sm">
+                {card.offer || card.discount || card.price}
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex items-center justify-between gap-3 sm:gap-4 mt-3 sm:mt-4 pt-2.5 sm:pt-4 border-t border-white/20">
-          <Button
-            size="sm"
-            className="bg-background text-foreground hover:bg-muted shadow-md font-semibold px-4 sm:px-5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm flex-shrink-0"
-            asChild
-          >
-            <Link href={card.buttonLink || card.link || "/category"}>
-              {card.buttonText || "Shop Now"}
-            </Link>
-          </Button>
-          {(card.offer || card.discount || card.price) && (
-            <div className="text-inverse font-bold text-sm sm:text-lg lg:text-xl whitespace-nowrap flex-shrink-0 text-right">
-              {card.offer || card.discount || card.price}
-            </div>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
+      </Card>
+    );
+  };
+
+  const sectionTitle = section?.heading || section?.title || section?.name;
 
   return (
-    <div className="promo-carousel-container flash-deals-carousel w-full overflow-hidden px-4 sm:px-6 lg:px-8 py-3 sm:py-6 md:py-8">
-      <div className="max-w-7xl mx-auto">
+    <section className="promo-carousel-container flash-deals-carousel py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {sectionTitle && (
+          <div className="mb-3 sm:mb-6 md:mb-8">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
+              {sectionTitle}
+            </h2>
+            {section?.subtitle && (
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1">{section.subtitle}</p>
+            )}
+          </div>
+        )}
+
         {/* Mobile View: Touch-friendly horizontal swipeable snap cards */}
         <div className="md:hidden">
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="flex gap-3 overflow-x-auto scroll-smooth pb-3 snap-x snap-mandatory no-scrollbar -mx-4 px-4"
+            className="flex gap-3 overflow-x-auto scroll-smooth pb-3 snap-x snap-mandatory no-scrollbar -mx-4 px-4 sm:-mx-6 sm:px-6"
           >
             {items.map((card: any, idx: number) => (
               <div
                 key={card._id || idx}
-                className="w-[85vw] max-w-[340px] shrink-0 snap-center"
+                className="w-[82vw] max-w-[340px] shrink-0 snap-start"
               >
                 {renderCardContent(card)}
               </div>
@@ -396,18 +473,38 @@ function PromoCarouselSection({ section }: { section: any }) {
           )}
         </div>
 
-        {/* Desktop / Tablet View: Slick Carousel */}
+        {/* Desktop / Tablet View: Grid when <= 3 cards, or Slick Carousel when > 3 cards with flush margins */}
         <div className="hidden md:block">
-          <Slider {...settings}>
-            {items.map((card: any, idx: number) => (
-              <div key={card._id || idx} className="px-2 lg:px-3 py-1 sm:py-2">
-                {renderCardContent(card)}
-              </div>
-            ))}
-          </Slider>
+          {items.length <= 3 ? (
+            <div
+              className={`grid gap-4 md:gap-6 ${
+                items.length === 1
+                  ? "grid-cols-1"
+                  : items.length === 2
+                  ? "grid-cols-2"
+                  : "grid-cols-3"
+              }`}
+            >
+              {items.map((card: any, idx: number) => (
+                <div key={card._id || idx} className="h-full">
+                  {renderCardContent(card)}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="-mx-2 lg:-mx-3">
+              <Slider {...settings}>
+                {items.map((card: any, idx: number) => (
+                  <div key={card._id || idx} className="px-2 lg:px-3 py-1 sm:py-2">
+                    {renderCardContent(card)}
+                  </div>
+                ))}
+              </Slider>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -415,29 +512,43 @@ function PromoCarouselSection({ section }: { section: any }) {
 function QuickCategoriesSection({ section }: { section: any }) {
   const items = Array.isArray(section.items) && section.items.length > 0 ? section.items : [];
   if (items.length === 0) return null;
+  const sectionTitle = section.heading || section.title || section.name;
 
   return (
     <section className="py-4 sm:py-6 md:py-8 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {sectionTitle && (
+          <div className="mb-3 sm:mb-5">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
+              {sectionTitle}
+            </h2>
+            {section.subtitle && (
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1">{section.subtitle}</p>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-4 xs:grid-cols-5 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2 sm:gap-3">
-          {items.map((cat: any, index: number) => (
-            <Link
-              key={cat._id || index}
-              href={cat.link || `/category?category=Fashion&subcategory=${encodeURIComponent(cat.name || cat.title)}`}
-              className="group flex flex-col items-center"
-            >
-              <div className="relative w-full aspect-square rounded-xl sm:rounded-2xl overflow-hidden mb-1.5 sm:mb-2 bg-muted hover:shadow-lg transition-all duration-300 hover:scale-105 border border-border/60">
-                <ImageWithFallback
-                  src={cat.image}
-                  alt={cat.name || cat.title}
-                  className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
-                />
-              </div>
-              <p className="text-[10px] xs:text-[11px] sm:text-xs text-center text-foreground font-bold line-clamp-2 px-0.5 leading-tight">
-                {cat.name || cat.title}
-              </p>
-            </Link>
-          ))}
+          {items.map((cat: any, index: number) => {
+            const catImg = cat.image || cat.imageUrl || cat.img || cat.icon;
+            return (
+              <Link
+                key={cat._id || index}
+                href={cat.link || `/category?category=Fashion&subcategory=${encodeURIComponent(cat.name || cat.title)}`}
+                className="group flex flex-col items-center"
+              >
+                <div className="relative w-full aspect-square rounded-xl sm:rounded-2xl overflow-hidden mb-1.5 sm:mb-2 bg-muted hover:shadow-lg transition-all duration-300 hover:scale-105 border border-border/60">
+                  <ImageWithFallback
+                    src={catImg}
+                    alt={cat.name || cat.title}
+                    className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
+                  />
+                </div>
+                <p className="text-[10px] xs:text-[11px] sm:text-xs text-center text-foreground font-bold line-clamp-2 px-0.5 leading-tight">
+                  {cat.name || cat.title}
+                </p>
+              </Link>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -469,7 +580,7 @@ function LovedOnesSection({ section }: { section: any }) {
       } ${isMobile ? "aspect-[3/4] w-full" : "aspect-[4/3]"} hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] sm:hover:scale-105 block h-full`}
     >
       <ImageWithFallback
-        src={item.image}
+        src={item.image || item.imageUrl || item.img || item.bannerImage}
         alt={item.title || item.name}
         className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
       />
@@ -496,7 +607,7 @@ function LovedOnesSection({ section }: { section: any }) {
     <section className="py-5 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-3 sm:mb-6 md:mb-8">
-          {section.title || "Shop for Loved Ones"}
+          {section.heading || section.title || section.name || "Shop for Loved Ones"}
         </h2>
 
         {/* Mobile View: Horizontal swipeable snap track */}
@@ -560,7 +671,7 @@ function PromotionalCardsSection({ section }: { section: any }) {
     <section className="py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-3 sm:mb-6">
-          {section.title || "🌸 Basant Panchami Specials"}
+          {section.heading || section.title || section.name || "🌸 Basant Panchami Specials"}
         </h2>
         <div className="flex gap-3 sm:gap-4 overflow-x-auto scroll-smooth pb-3 sm:pb-4 snap-x snap-mandatory no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
           {items.map((item: any, index: number) => (
@@ -576,7 +687,7 @@ function PromotionalCardsSection({ section }: { section: any }) {
               >
                 <div className="aspect-[3/4] relative overflow-hidden">
                   <ImageWithFallback
-                    src={item.image}
+                    src={item.image || item.imageUrl || item.img || item.bannerImage}
                     alt={item.name || item.title}
                     className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                   />
@@ -621,7 +732,7 @@ function ClearanceOffersSection({ section }: { section: any }) {
               </span>
             )}
             <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
-              {section.title || "🔥 Clearance offers"}
+              {section.heading || section.title || "🔥 Clearance offers"}
             </h2>
           </div>
           {section.subtitle && (
@@ -638,7 +749,7 @@ function ClearanceOffersSection({ section }: { section: any }) {
               <div className="bg-muted dark:bg-card rounded-xl sm:rounded-2xl md:rounded-3xl overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-[1.02] sm:hover:scale-[1.03] border-2 border-orange-400 dark:border-orange-500 h-full flex flex-col">
                 <div className="aspect-[3/4] relative overflow-hidden bg-muted">
                   <ImageWithFallback
-                    src={item.image}
+                    src={item.image || item.imageUrl || item.img || item.bannerImage}
                     alt={item.name || item.title}
                     className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                   />
@@ -677,11 +788,12 @@ function CustomSection({ section }: { section: any }) {
 
   const items = Array.isArray(section?.items) ? section.items.filter((it: any) => it.isActive !== false) : [];
   const hasItems = items.length > 0;
-  const { title, subtitle, badge, description } = section || {};
+  const { subtitle, badge, description } = section || {};
+  const title = section?.heading || section?.title || section?.name;
 
   if (!hasItems && !title && !description) return null;
 
-  const hasAnyImage = items.some((it: any) => Boolean(it.image));
+  const hasAnyImage = items.some((it: any) => Boolean(it.image || it.imageUrl || it.img || it.bannerImage));
 
   const handleScroll = () => {
     if (scrollRef.current) {
@@ -764,10 +876,10 @@ function CustomSection({ section }: { section: any }) {
                         href={item.link || item.buttonLink || "/category"}
                         className="group relative overflow-hidden rounded-2xl border border-border bg-card flex flex-col justify-between w-[72vw] max-w-[280px] shrink-0 snap-center aspect-[4/5] shadow-lg"
                       >
-                        {item.image && (
+                        {(item.image || item.imageUrl || item.img || item.bannerImage) && (
                           <div className="absolute inset-0 z-0">
                             <ImageWithFallback
-                              src={item.image}
+                              src={item.image || item.imageUrl || item.img || item.bannerImage}
                               alt={item.title || item.name || "Promo"}
                               className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                             />
@@ -851,10 +963,10 @@ function CustomSection({ section }: { section: any }) {
                         items.length === 1 ? "md:aspect-[21/9]" : "aspect-[3/4]"
                       }`}
                     >
-                      {item.image && (
+                      {(item.image || item.imageUrl || item.img || item.bannerImage) && (
                         <div className="absolute inset-0 z-0">
                           <ImageWithFallback
-                            src={item.image}
+                            src={item.image || item.imageUrl || item.img || item.bannerImage}
                             alt={item.title || item.name || "Promo"}
                             className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                           />
@@ -925,7 +1037,7 @@ function ShopByCategorySection({ section }: { section: any }) {
         <div className="flex items-center justify-between mb-4 sm:mb-6 md:mb-8">
           <div>
             <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-0.5 sm:mb-1">
-              {section.title || "Shop by Category"}
+              {section.heading || section.title || "Shop by Category"}
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground line-clamp-1">
               {section.subtitle || "Find exactly what you're looking for"}
@@ -949,7 +1061,7 @@ function ShopByCategorySection({ section }: { section: any }) {
                 <Card className="overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-xl sm:rounded-2xl md:rounded-3xl hover:scale-105">
                   <div className="relative aspect-square">
                     <ImageWithFallback
-                      src={cat.image}
+                      src={cat.image || cat.imageUrl || cat.img || cat.icon}
                       alt={cat.name || cat.title}
                       className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
                     />
@@ -983,7 +1095,7 @@ function SpecialOffersSection({ section }: { section: any }) {
     id: it._id || String(i),
     title: it.title || it.name || "",
     description: it.description || it.subtitle || "",
-    image: it.image || "",
+    image: it.image || it.imageUrl || it.img || it.bannerImage || "",
     buttonText: it.buttonText || "Shop Now",
     buttonLink: it.buttonLink || it.link || "/category",
     discount: it.discount || it.offer,
@@ -1011,7 +1123,7 @@ function SpecialOffersSection({ section }: { section: any }) {
             </Badge>
           )}
           <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold text-foreground mb-1.5 sm:mb-3 tracking-tight">
-            {section.title || "Special Offers & Promotions"}
+            {section.heading || section.title || "Special Offers & Promotions"}
           </h2>
           {section.subtitle && (
             <p className="text-xs sm:text-sm md:text-base lg:text-lg text-muted-foreground max-w-3xl mx-auto leading-relaxed line-clamp-2 sm:line-clamp-none">
@@ -1138,7 +1250,7 @@ function CategoryProductsSection({ section }: { section: any }) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-3 sm:mb-5">
           <div className="min-w-0 flex-1 mr-2">
-            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground truncate">{section.title}</h2>
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground truncate">{section.heading || section.title}</h2>
             {section.subtitle && (
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 line-clamp-1">{section.subtitle}</p>
             )}
@@ -1369,7 +1481,15 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
   const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
 
-  if (!featuredProducts || featuredProducts.length === 0) return null;
+  // Prioritize manually added/arranged products for this section if present, fallback to global featured products
+  const productsToDisplay =
+    Array.isArray(section.dynamicProducts) && section.dynamicProducts.length > 0
+      ? section.dynamicProducts
+      : Array.isArray(featuredProducts) && featuredProducts.length > 0
+      ? featuredProducts
+      : [];
+
+  if (!productsToDisplay || productsToDisplay.length === 0) return null;
 
   return (
     <section className="py-6 sm:py-8 md:py-12 lg:py-16 relative bg-transparent w-full overflow-hidden">
@@ -1377,7 +1497,7 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
         <div className="flex items-center justify-between mb-4 sm:mb-6 md:mb-8">
           <div className="min-w-0 flex-1 mr-2">
             <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground truncate">
-              {section.title || "⭐ Featured Products"}
+              {section.heading || section.title || "⭐ Featured Products"}
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 line-clamp-1">
               {section.subtitle || "Hand-picked items just for you"}
@@ -1387,14 +1507,20 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
             className="inline-flex items-center gap-1.5 px-3 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm rounded-xl bg-[var(--primary-color)] text-white hover:bg-orange-600 shadow-md hover:shadow-lg border-0 shrink-0 h-auto"
             asChild
           >
-            <Link href={section.settings?.viewAllLink || "/category"}>
+            <Link
+              href={
+                section.settings?.viewAllLink && section.settings.viewAllLink !== "/category"
+                  ? section.settings.viewAllLink
+                  : "/products"
+              }
+            >
               View All
               <ArrowRight className="size-3.5 sm:size-4 ml-1 inline" />
             </Link>
           </Button>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          {featuredProducts.map((product) => (
+          {productsToDisplay.map((product) => (
             <div
               key={product.id}
               className="glass-card group overflow-hidden hover:scale-[1.01] sm:hover:scale-105 transition-all duration-300 rounded-xl flex flex-col justify-between"

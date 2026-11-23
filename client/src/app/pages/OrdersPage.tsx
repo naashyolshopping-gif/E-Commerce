@@ -71,12 +71,182 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   };
 
   const handlePrintThermalReceipt = () => {
-    if (typeof window === "undefined") return;
-    document.body.classList.add("printing-thermal");
-    window.print();
-    setTimeout(() => {
-      document.body.classList.remove("printing-thermal");
-    }, 1000);
+    if (typeof window === "undefined" || !orderForInvoice) return;
+    const printWindow = window.open("", "_blank", "width=650,height=850");
+    if (!printWindow) {
+      window.print();
+      return;
+    }
+
+    const itemsHtml = (orderForInvoice.items || []).map((it: any) => `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding:3.5px 0;font-size:11px;">
+        <span style="flex:1;padding-right:12px;word-break:break-word;">${it.name || "Product"}</span>
+        <span style="width:45px;text-align:center;">x${it.quantity}</span>
+        <span style="width:85px;text-align:right;font-weight:700;">AED ${(Number(it.price) * Number(it.quantity)).toFixed(2)}</span>
+      </div>
+    `).join("");
+
+    const shippingRow = orderForInvoice.shippingCharge > 0 ? `
+      <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;">
+        <span>Shipping:</span>
+        <span>AED ${Number(orderForInvoice.shippingCharge).toFixed(2)}</span>
+      </div>
+    ` : "";
+
+    const codRow = orderForInvoice.codCharge > 0 ? `
+      <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;">
+        <span>COD Fee:</span>
+        <span>AED ${Number(orderForInvoice.codCharge).toFixed(2)}</span>
+      </div>
+    ` : "";
+
+    const discountRow = orderForInvoice.discountAmount > 0 ? `
+      <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;color:#15803d;">
+        <span>Discount:</span>
+        <span>-AED ${Number(orderForInvoice.discountAmount).toFixed(2)}</span>
+      </div>
+    ` : "";
+
+    const pointsRow = orderForInvoice.referralDiscount > 0 ? `
+      <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;color:#15803d;">
+        <span>Points:</span>
+        <span>-AED ${Number(orderForInvoice.referralDiscount).toFixed(2)}</span>
+      </div>
+    ` : "";
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Invoice - ${orderForInvoice.orderNumber}</title>
+          <style>
+            @page {
+              size: A5 portrait;
+              margin: 8mm 6mm;
+            }
+            * {
+              box-sizing: border-box;
+              margin: 0;
+              padding: 0;
+            }
+            body {
+              font-family: 'Courier New', Courier, monospace;
+              background: #ffffff;
+              color: #000000;
+              padding: 10px;
+              display: flex;
+              justify-content: center;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            .invoice-wrapper {
+              width: 100%;
+              max-width: 132mm;
+              margin: 0 auto;
+              background: #ffffff;
+              padding: 18px 20px;
+              border: 1px solid #d1d5db;
+              border-radius: 12px;
+              font-size: 11px;
+              line-height: 1.45;
+            }
+            .dashed-line {
+              border: none;
+              border-top: 1px dashed #6b7280;
+              margin: 8px 0;
+            }
+            @media print {
+              body {
+                padding: 0;
+                margin: 0;
+              }
+              .invoice-wrapper {
+                border: none;
+                padding: 6px 8px;
+                max-width: 100%;
+                border-radius: 0;
+              }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="invoice-wrapper">
+            <div style="text-align: center; padding-bottom: 6px;">
+              <h2 style="font-size: 15px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 3px;">GLOBAL PREMIUM</h2>
+              <p style="font-size: 11px; color: #4b5563;">Nashyol E-Commerce LLC</p>
+              <p style="font-size: 11px; color: #4b5563;">Dubai, United Arab Emirates</p>
+              <p style="font-size: 10px; color: #6b7280; margin-top: 1px;">TRN / VAT: 100482910300003</p>
+            </div>
+
+            <hr class="dashed-line" />
+
+            <div style="font-size: 11px;">
+              <div style="display:flex; justify-content:space-between; margin-bottom: 3px;">
+                <span>Order:</span>
+                <span style="font-weight: 700;">${orderForInvoice.orderNumber}</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; margin-bottom: 3px;">
+                <span>Date:</span>
+                <span>${orderForInvoice.date}</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; margin-bottom: 3px;">
+                <span>Payment:</span>
+                <span style="text-transform: uppercase;">${orderForInvoice.paymentMethod || "COD"} (${orderForInvoice.paymentStatus || "Pending"})</span>
+              </div>
+              <div style="display:flex; justify-content:space-between;">
+                <span>Customer:</span>
+                <span style="font-weight: 600;">${orderForInvoice.shippingAddress?.name || "Customer"}</span>
+              </div>
+            </div>
+
+            <hr class="dashed-line" />
+
+            <div>
+              <div style="display:flex; justify-content:space-between; font-weight: 700; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; margin-bottom: 5px; font-size: 11px;">
+                <span style="flex:1;">Item</span>
+                <span style="width:45px; text-align:center;">Qty</span>
+                <span style="width:85px; text-align:right;">Total</span>
+              </div>
+              ${itemsHtml}
+            </div>
+
+            <hr class="dashed-line" />
+
+            <div style="font-size: 11px;">
+              <div style="display:flex; justify-content:space-between; padding: 2px 0;">
+                <span>Subtotal:</span>
+                <span>AED ${Number(orderForInvoice.productAmount ?? orderForInvoice.total).toFixed(2)}</span>
+              </div>
+              ${shippingRow}
+              ${codRow}
+              ${discountRow}
+              ${pointsRow}
+              <div style="display:flex; justify-content:space-between; font-weight: 800; font-size: 13px; padding-top: 6px; border-top: 1px solid #e5e7eb; margin-top: 4px;">
+                <span>GRAND TOTAL:</span>
+                <span>AED ${Number(orderForInvoice.total).toFixed(2)}</span>
+              </div>
+            </div>
+
+            <hr class="dashed-line" />
+
+            <div style="text-align: center; padding-top: 8px;">
+              <div style="font-family: monospace; letter-spacing: 3px; font-size: 16px; font-weight: 700; margin-bottom: 5px;">*${orderForInvoice.orderNumber}*</div>
+              <p style="font-size: 10px; color: #4b5563; margin-bottom: 2px;">Thank you for shopping with Nashyol!</p>
+              <p style="font-size: 9px; color: #9ca3af;">Retain this receipt for any return/warranty claims.</p>
+            </div>
+          </div>
+          <script>
+            window.onload = function() {
+              window.focus();
+              window.print();
+              setTimeout(function() { window.close(); }, 500);
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
   };
 
   // Stripe Modal state for Pay Later
@@ -354,7 +524,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   };
 
   const handleTrackOrder = (orderNumber: string) => {
-    router.push(`/delivery-status?track=${encodeURIComponent(orderNumber)}`);
+    router.push(`/track-order?order=${encodeURIComponent(orderNumber)}`);
   };
 
   const handleReturnRequest = (order: any) => {
@@ -363,238 +533,181 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   };
 
   const handleDownloadInvoice = (order: any) => {
-    // A5 Size format (148mm x 210mm) per user requirement
-    const pdf = new jsPDF({ unit: "mm", format: "a5" });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const margin = 10;
+    // Exact A5 Format (148mm x 210mm) matching client UI receipt preview
+    const pdf = new jsPDF({ unit: "mm", format: "a5", orientation: "portrait" });
+    const pageWidth = 148;
+    const pageHeight = 210;
+    const margin = 12;
     const contentWidth = pageWidth - margin * 2;
-    let y = margin;
+    let y = 14;
 
-    // Outer Border (Amazon / Flipkart standard invoice style)
-    pdf.setDrawColor(200, 200, 200);
+    // Card border / container (like the client UI preview card)
+    pdf.setDrawColor(209, 213, 219); // #d1d5db
     pdf.setLineWidth(0.3);
-    pdf.rect(margin, margin, contentWidth, pageHeight - margin * 2);
+    pdf.roundedRect(margin - 2, 8, contentWidth + 4, pageHeight - 16, 3, 3);
 
-    // Header Top Bar
-    pdf.setFillColor(248, 249, 250);
-    pdf.rect(margin, margin, contentWidth, 10, "F");
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(8.5);
-    pdf.setTextColor(50, 50, 50);
-    pdf.text("TAX INVOICE / BILL OF SUPPLY (A5 FORMAT)", pageWidth / 2, y + 6.5, { align: "center" });
-
-    y += 14;
-
-    // Company & Seller Header (Left)
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(13);
-    pdf.setTextColor(249, 115, 22); // Naashyol Orange
-    pdf.text("NAASHYOL GLOBAL PREMIUM", margin + 3, y);
-
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7.5);
-    pdf.setTextColor(80, 80, 80);
-    y += 4;
-    pdf.text("Sold By: Naashyol Marketplace LLC", margin + 3, y);
-    y += 3.5;
-    pdf.text("Business Bay, Dubai, United Arab Emirates", margin + 3, y);
-    y += 3.5;
-    pdf.text("TRN / Tax Registration No: 100482910300003", margin + 3, y);
-    y += 3.5;
-    pdf.text("Website: www.naashyol.com | Email: support@naashyol.com", margin + 3, y);
-
-    // Invoice Meta (Right side)
-    const rightX = pageWidth - margin - 3;
-    let metaY = y - 14;
-    const invCode = order.invoiceNumber || `INV-${String(order.orderNumber).replace("ORD-", "")}`;
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(7.5);
-    pdf.text(`Invoice No: ${invCode}`, rightX, metaY, { align: "right" });
-    metaY += 3.8;
-    pdf.setFont("helvetica", "normal");
-    pdf.text(`Invoice Date: ${order.date || new Date().toLocaleDateString()}`, rightX, metaY, { align: "right" });
-    metaY += 3.8;
-    pdf.setFont("helvetica", "bold");
-    pdf.text(`Order No: ${order.orderNumber}`, rightX, metaY, { align: "right" });
-    metaY += 3.8;
-    pdf.setFont("helvetica", "normal");
-    pdf.text(`Order Date: ${order.date || "N/A"}`, rightX, metaY, { align: "right" });
-    metaY += 3.8;
-    pdf.text(`Payment: ${(order.paymentMethod || "Card").toUpperCase()} (${(order.paymentStatus || "Paid").toUpperCase()})`, rightX, metaY, { align: "right" });
-
-    y += 7;
-    pdf.setDrawColor(220, 220, 220);
-    pdf.line(margin, y, pageWidth - margin, y);
+    // Header
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(14);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text("GLOBAL PREMIUM", pageWidth / 2, y, { align: "center" });
     y += 5;
 
-    // Billing & Shipping Addresses (Side by Side)
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(8);
-    pdf.setTextColor(40, 40, 40);
-    pdf.text("Billing Address:", margin + 3, y);
-    pdf.text("Shipping Address:", margin + contentWidth / 2 + 2, y);
-
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(75, 85, 99);
+    pdf.text("Nashyol E-Commerce LLC", pageWidth / 2, y, { align: "center" });
+    y += 4;
+    pdf.text("Dubai, United Arab Emirates", pageWidth / 2, y, { align: "center" });
     y += 3.8;
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7);
-    pdf.setTextColor(80, 80, 80);
-    const address = order.shippingAddress || {};
-    const addrName = address.name || order.user?.name || "Valued Customer";
-    const addrPhone = address.phone || order.user?.phone || "N/A";
-    const addrStreet = address.address || address.street || "Dubai";
-    const addrCity = `${address.city || "Dubai"}, ${address.state || "Dubai"} ${address.zip || address.pincode || ""}`.trim();
+    pdf.setFontSize(8);
+    pdf.setTextColor(107, 114, 128);
+    pdf.text("TRN / VAT: 100482910300003", pageWidth / 2, y, { align: "center" });
+    y += 5;
 
-    pdf.text(addrName, margin + 3, y);
-    pdf.text(addrName, margin + contentWidth / 2 + 2, y);
-    y += 3.5;
-    pdf.text(`Phone: ${addrPhone}`, margin + 3, y);
-    pdf.text(`Phone: ${addrPhone}`, margin + contentWidth / 2 + 2, y);
-    y += 3.5;
-    pdf.text(addrStreet, margin + 3, y);
-    pdf.text(addrStreet, margin + contentWidth / 2 + 2, y);
-    y += 3.5;
-    pdf.text(`${addrCity}, UAE`, margin + 3, y);
-    pdf.text(`${addrCity}, UAE`, margin + contentWidth / 2 + 2, y);
+    // Dashed line
+    const drawDashedLine = (currY: number) => {
+      pdf.setDrawColor(156, 163, 175);
+      pdf.setLineDashPattern([1.5, 1.5], 0);
+      pdf.line(margin, currY, pageWidth - margin, currY);
+      pdf.setLineDashPattern([], 0); // reset
+    };
 
-    y += 6;
-    pdf.line(margin, y, pageWidth - margin, y);
+    drawDashedLine(y);
+    y += 5;
+
+    // Order Metadata
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(0, 0, 0);
+
+    // Order
+    pdf.text("Order:", margin, y);
+    pdf.setFont("courier", "bold");
+    pdf.text(order.orderNumber, pageWidth - margin, y, { align: "right" });
+    pdf.setFont("courier", "normal");
+    y += 4.5;
+
+    // Date
+    pdf.text("Date:", margin, y);
+    pdf.text(order.date || new Date().toLocaleDateString(), pageWidth - margin, y, { align: "right" });
+    y += 4.5;
+
+    // Payment
+    pdf.text("Payment:", margin, y);
+    const payMode = `${(order.paymentMethod || "COD").toUpperCase()} (${(order.paymentStatus || "PENDING").toUpperCase()})`;
+    pdf.text(payMode, pageWidth - margin, y, { align: "right" });
+    y += 4.5;
+
+    // Customer
+    const custName = (order.shippingAddress?.name || order.user?.name || "Customer").toUpperCase();
+    pdf.text("Customer:", margin, y);
+    pdf.text(custName.slice(0, 26), pageWidth - margin, y, { align: "right" });
+    y += 5.5;
+
+    drawDashedLine(y);
+    y += 5;
 
     // Items Table Header
-    y += 4;
-    pdf.setFillColor(245, 245, 245);
-    pdf.rect(margin, y - 3.5, contentWidth, 7, "F");
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(7.5);
-    pdf.setTextColor(40, 40, 40);
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.text("Item", margin, y);
+    pdf.text("Qty", pageWidth - margin - 32, y, { align: "center" });
+    pdf.text("Total", pageWidth - margin, y, { align: "right" });
+    y += 2.5;
 
-    pdf.text("#", margin + 2, y + 1);
-    pdf.text("Description / Product Name", margin + 8, y + 1);
-    pdf.text("Qty", margin + 68, y + 1);
-    pdf.text("Unit Price", margin + 78, y + 1);
-    pdf.text("Tax (5%)", margin + 98, y + 1);
-    pdf.text("Total (AED)", pageWidth - margin - 3, y + 1, { align: "right" });
+    pdf.setDrawColor(229, 231, 235);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 4.5;
 
-    y += 6.5;
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7);
-    pdf.setTextColor(60, 60, 60);
+    // Items Rows
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8);
+    (order.items || []).forEach((it: any) => {
+      const itName = it.name || "Product";
+      const itQty = `x${it.quantity}`;
+      const itTotal = `AED ${(Number(it.price) * Number(it.quantity)).toFixed(2)}`;
 
-    let subtotalItems = 0;
-    (order.items || []).forEach((item: any, idx: number) => {
-      const itemPrice = Number(item.price) || 0;
-      const itemQty = Number(item.quantity) || 1;
-      const lineTotal = itemPrice * itemQty;
-      subtotalItems += lineTotal;
-      const taxAmount = (lineTotal * 0.05).toFixed(2);
-
-      const splitName = pdf.splitTextToSize(item.name || "Product", 58);
-      pdf.text(String(idx + 1), margin + 2, y);
-      pdf.text(splitName[0] || "", margin + 8, y);
-      pdf.text(String(itemQty), margin + 68, y);
-      pdf.text(`AED ${itemPrice.toFixed(2)}`, margin + 78, y);
-      pdf.text(`AED ${taxAmount}`, margin + 98, y);
-      pdf.text(`AED ${lineTotal.toFixed(2)}`, pageWidth - margin - 3, y, { align: "right" });
-
-      y += 5;
-      if (item.attributes && item.attributes.length > 0) {
-        const attrStr = item.attributes.map((a: any) => `${a.name}: ${a.value}`).join(" | ");
-        pdf.setFontSize(6.5);
-        pdf.setTextColor(120, 120, 120);
-        pdf.text(attrStr, margin + 8, y);
-        pdf.setFontSize(7);
-        pdf.setTextColor(60, 60, 60);
-        y += 4;
-      }
+      const lines = pdf.splitTextToSize(itName, contentWidth - 45);
+      pdf.text(lines[0] || itName, margin, y);
+      pdf.text(itQty, pageWidth - margin - 32, y, { align: "center" });
+      pdf.setFont("courier", "bold");
+      pdf.text(itTotal, pageWidth - margin, y, { align: "right" });
+      pdf.setFont("courier", "normal");
+      y += 4.5;
     });
 
-    y += 3;
-    pdf.setDrawColor(220, 220, 220);
-    pdf.line(margin, y, pageWidth - margin, y);
+    y += 2;
+    drawDashedLine(y);
     y += 5;
 
-    // Financial Calculation Summary Box (Right aligned)
-    const summaryLabelX = pageWidth - margin - 56;
-    const summaryValX = pageWidth - margin - 3;
-
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7.5);
-
-    pdf.text("Items Subtotal:", summaryLabelX, y);
-    pdf.text(`AED ${Number(order.productAmount ?? subtotalItems).toFixed(2)}`, summaryValX, y, { align: "right" });
-    y += 4;
+    // Financial Totals
+    const subtotalVal = Number(order.productAmount ?? order.total).toFixed(2);
+    pdf.text("Subtotal:", margin, y);
+    pdf.text(`AED ${subtotalVal}`, pageWidth - margin, y, { align: "right" });
+    y += 4.2;
 
     if (order.shippingCharge > 0) {
-      pdf.text("Shipping & Handling:", summaryLabelX, y);
-      pdf.text(`AED ${Number(order.shippingCharge).toFixed(2)}`, summaryValX, y, { align: "right" });
-      y += 4;
+      pdf.text("Shipping:", margin, y);
+      pdf.text(`AED ${Number(order.shippingCharge).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+      y += 4.2;
     }
 
     if (order.codCharge > 0) {
-      pdf.text("Cash on Delivery Fee:", summaryLabelX, y);
-      pdf.text(`AED ${Number(order.codCharge).toFixed(2)}`, summaryValX, y, { align: "right" });
-      y += 4;
+      pdf.text("COD Fee:", margin, y);
+      pdf.text(`AED ${Number(order.codCharge).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+      y += 4.2;
     }
 
     if (order.discountAmount > 0) {
-      pdf.setTextColor(22, 163, 74);
-      pdf.text("Coupon Discount:", summaryLabelX, y);
-      pdf.text(`-AED ${Number(order.discountAmount).toFixed(2)}`, summaryValX, y, { align: "right" });
-      pdf.setTextColor(60, 60, 60);
-      y += 4;
+      pdf.setTextColor(21, 128, 61); // green
+      pdf.text("Discount:", margin, y);
+      pdf.text(`-AED ${Number(order.discountAmount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+      pdf.setTextColor(0, 0, 0);
+      y += 4.2;
     }
 
     if (order.referralDiscount > 0) {
-      pdf.setTextColor(234, 88, 12);
-      pdf.text("Referral Discount:", summaryLabelX, y);
-      pdf.text(`-AED ${Number(order.referralDiscount).toFixed(2)}`, summaryValX, y, { align: "right" });
-      pdf.setTextColor(60, 60, 60);
-      y += 4;
+      pdf.setTextColor(21, 128, 61);
+      pdf.text("Points:", margin, y);
+      pdf.text(`-AED ${Number(order.referralDiscount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+      pdf.setTextColor(0, 0, 0);
+      y += 4.2;
     }
 
-    const estimatedTax = (Number(order.total || 0) * 0.05).toFixed(2);
-    pdf.text("Estimated VAT (5%):", summaryLabelX, y);
-    pdf.text(`AED ${estimatedTax}`, summaryValX, y, { align: "right" });
+    y += 1.5;
+    pdf.setDrawColor(229, 231, 235);
+    pdf.line(margin, y, pageWidth - margin, y);
     y += 5;
 
-    // Grand Total Highlight Bar
-    pdf.setFillColor(255, 247, 237);
-    pdf.rect(summaryLabelX - 3, y - 3.8, 59, 7.5, "F");
-    pdf.setDrawColor(249, 115, 22);
-    pdf.rect(summaryLabelX - 3, y - 3.8, 59, 7.5, "S");
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(8.5);
-    pdf.setTextColor(194, 65, 12);
-    pdf.text("TOTAL AMOUNT:", summaryLabelX, y + 1.2);
-    pdf.text(`AED ${Number(order.total).toFixed(2)}`, summaryValX, y + 1.2, { align: "right" });
+    // Grand Total
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(10);
+    pdf.text("GRAND TOTAL:", margin, y);
+    pdf.text(`AED ${Number(order.total).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+    y += 5.5;
 
-    // Footer & Signature Area
-    const bottomY = pageHeight - margin - 25;
-    pdf.setDrawColor(220, 220, 220);
-    pdf.line(margin, bottomY, pageWidth - margin, bottomY);
+    drawDashedLine(y);
+    y += 7;
 
-    pdf.setFont("helvetica", "bold");
+    // Footer
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(14);
+    pdf.text(`*${order.orderNumber}*`, pageWidth / 2, y, { align: "center" });
+    y += 5;
+
+    pdf.setFont("courier", "normal");
     pdf.setFontSize(8);
-    pdf.setTextColor(60, 60, 60);
-    pdf.text("Declaration & Return Policy:", margin + 4, bottomY + 6);
-    pdf.setFont("helvetica", "normal");
+    pdf.setTextColor(107, 114, 128);
+    pdf.text("Thank you for shopping with Nashyol!", pageWidth / 2, y, { align: "center" });
+    y += 3.8;
     pdf.setFontSize(7.5);
-    pdf.setTextColor(100, 100, 100);
-    pdf.text("We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.", margin + 4, bottomY + 11);
-    pdf.text("Items are eligible for return / replacement within policy window from delivery date via the account portal.", margin + 4, bottomY + 15);
-    pdf.text("This is a computer-generated invoice. No physical signature is required.", margin + 4, bottomY + 19);
+    pdf.setTextColor(156, 163, 175);
+    pdf.text("Retain this receipt for any return/warranty claims.", pageWidth / 2, y, { align: "center" });
 
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(8);
-    pdf.setTextColor(40, 40, 40);
-    pdf.text("Authorized Signatory", rightX, bottomY + 12, { align: "right" });
-    pdf.setFont("helvetica", "italic");
-    pdf.setFontSize(7.5);
-    pdf.setTextColor(120, 120, 120);
-    pdf.text("For NAASHYOL MARKETPLACE LLC", rightX, bottomY + 17, { align: "right" });
-
+    const invCode = order.invoiceNumber || `INV-${String(order.orderNumber).replace("ORD-", "")}`;
     pdf.save(`invoice-${String(invCode).replace(/[^a-z0-9_-]/gi, "-")}.pdf`);
-    toast.success("Standard Tax Invoice downloaded", { description: `${invCode} (${order.orderNumber})` });
+    toast.success("A5 Tax Invoice downloaded", { description: `${invCode} (${order.orderNumber})` });
   };
 
   const handleOrderPlaced = (order: any) => {
@@ -1433,7 +1546,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
               </div>
             </DialogHeader>
 
-            {/* Actions: Download PDF or Print 80mm */}
+            {/* Actions: Download PDF or Print in A5 Paper */}
             <div className="flex gap-2.5 my-3">
               <Button
                 type="button"
@@ -1450,11 +1563,11 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                 className="flex-1 border-border font-bold text-xs h-10 rounded-xl hover:bg-muted"
               >
                 <Printer className="size-3.5 mr-1.5 text-[var(--primary-color)]" />
-                Print 80mm Receipt
+                Print Invoice (A5)
               </Button>
             </div>
 
-            {/* 80mm Thermal Receipt Preview & Printable Target */}
+            {/* A5 Invoice & Receipt Preview & Printable Target */}
             <div
               id="thermal-receipt-printable"
               className="p-4 bg-white text-black rounded-2xl border border-gray-300 font-mono text-[11px] leading-relaxed shadow-inner"

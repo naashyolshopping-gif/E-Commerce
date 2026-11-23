@@ -245,10 +245,27 @@ export const dashboardApi = {
 // Coupons
 export const couponsApi = {
   list: () => request<any[]>("/api/coupons"),
-  validate: (code: string, subtotal: number) =>
-    request<{ valid: boolean; discountAmount?: number; finalAmount?: number; message?: string }>(
-      `/api/coupons/validate?code=${encodeURIComponent(code)}&subtotal=${subtotal}`
-    ),
+  validate: (code: string, subtotal: number, items: any[] = []) =>
+    request<{
+      valid: boolean;
+      code?: string;
+      discountAmount?: number;
+      discountType?: string;
+      discountValue?: number;
+      finalAmount?: number;
+      applicableType?: string;
+      targetName?: string;
+      couponType?: string;
+      description?: string;
+      usageLimit?: number;
+      usedCount?: number;
+      maxUsesPerUser?: number;
+      message?: string;
+    }>("/api/coupons/validate", {
+      method: "POST",
+      body: JSON.stringify({ code: code.trim(), subtotal, items }),
+      headers: { "Content-Type": "application/json" },
+    }),
 };
 
 // Orders

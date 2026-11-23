@@ -676,8 +676,42 @@ export const createProduct = asyncHandler(async (req, res) => {
     });
   }
 
+  let maxPurchasedStock = Number(req.body.purchasedStock || 0);
+  if (!maxPurchasedStock && inventoryDoc) {
+    const initIn = inventoryDoc.movements?.find(m => m.type === "in" && (m.reason?.toLowerCase().includes("initial") || m.reason?.toLowerCase().includes("intake")));
+    maxPurchasedStock = Number(inventoryDoc.purchasedStock || initIn?.units || inventoryDoc.currentStock || 0);
+  }
+  if (!maxPurchasedStock) {
+    maxPurchasedStock = Number(req.body.stock ?? 0);
+  }
+  const totalAllocatedVariantStock = variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+  if (maxPurchasedStock > 0 && totalAllocatedVariantStock > maxPurchasedStock) {
+    res.status(400);
+    throw new Error(`Total variant stock (${totalAllocatedVariantStock}) exceeds purchased vendor stock (${maxPurchasedStock}). Maximum allowed is ${maxPurchasedStock} units.`);
+  }
+
   const rawSubCategory = req.body.subCategory || req.body.subcategory || "";
   const subCategory = typeof rawSubCategory === "string" ? rawSubCategory.trim() : "";
+
+  // Standard & Product Images: if empty or placeholder, pick a random image from variants
+  let productImages = req.body.images;
+  if (!Array.isArray(productImages)) {
+    productImages = productImages ? [productImages] : [];
+  }
+  productImages = productImages.filter(img => img && typeof img === "string" && !img.includes("placehold.co"));
+
+  if (productImages.length === 0) {
+    const allVariantImgs = Array.from(new Set(
+      variants.flatMap(v => Array.isArray(v.images) ? v.images : (v.image ? [v.image] : [])).filter(img => img && typeof img === "string" && !img.includes("placehold.co"))
+    ));
+    if (allVariantImgs.length > 0) {
+      const randomImg = allVariantImgs[Math.floor(Math.random() * allVariantImgs.length)];
+      const rest = allVariantImgs.filter(img => img !== randomImg);
+      productImages = [randomImg, ...rest];
+    } else {
+      productImages = ["https://placehold.co/300x300?text=No+Image"];
+    }
+  }
 
   let attributes = [];
   if (Array.isArray(req.body.attributes)) {
@@ -693,6 +727,7 @@ export const createProduct = asyncHandler(async (req, res) => {
 
   const productData = {
     ...req.body,
+    images: productImages,
     title,
     brand: brand || inventoryDoc?.brand || "Generic",
     vendor: req.body.vendor || req.body.vendorId || inventoryDoc?.vendor || null,
@@ -704,6 +739,8 @@ export const createProduct = asyncHandler(async (req, res) => {
     subCategory,
     attributes,
     variants,
+    purchasedStock: maxPurchasedStock,
+    stock: totalAllocatedVariantStock,
     specifications,
     faqs: faqs.length > 0 ? faqs : (inventoryDoc?.faqs || []),
     inventory: finalInventoryId,
@@ -727,10 +764,11 @@ export const createProduct = asyncHandler(async (req, res) => {
     try {
       inventoryDoc.isAddedToProducts = true;
       inventoryDoc.product = createdProduct._id;
-      if (createdProduct.variants?.[0]?.currentStock !== undefined) {
-        inventoryDoc.currentStock = createdProduct.variants[0].currentStock;
-        inventoryDoc.status = calculateStatus(inventoryDoc.currentStock, inventoryDoc.reorderPoint);
-      }
+      const totalVarStock = createdProduct.variants && createdProduct.variants.length > 0
+        ? createdProduct.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
+        : (createdProduct.stock || 0);
+      inventoryDoc.currentStock = totalVarStock;
+      inventoryDoc.status = calculateStatus(totalVarStock, inventoryDoc.reorderPoint);
       await inventoryDoc.save();
     } catch (invErr) {
       console.error("Error linking inventory item:", invErr);
@@ -820,6 +858,27 @@ export const updateProduct = asyncHandler(async (req, res) => {
       });
     });
 
+    let maxCap = Number(product.purchasedStock || req.body.purchasedStock || 0);
+    if (!maxCap && product.inventory) {
+      const invDoc = await Inventory.findById(product.inventory);
+      if (invDoc) {
+        const initIn = invDoc.movements?.find(m => m.type === "in" && (m.reason?.toLowerCase().includes("initial") || m.reason?.toLowerCase().includes("intake")));
+        maxCap = Number(invDoc.purchasedStock || initIn?.units || invDoc.currentStock || invDoc.maxCapacity || 0);
+      }
+    }
+    if (!maxCap && req.body.stock !== undefined) {
+      maxCap = Number(req.body.stock);
+    }
+
+    const totalAllocatedVariantStock = reconciledVariants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+    if (maxCap > 0 && totalAllocatedVariantStock > maxCap) {
+      res.status(400);
+      throw new Error(`Total variant stock (${totalAllocatedVariantStock}) exceeds purchased vendor stock (${maxCap}). Maximum allowed is ${maxCap} units.`);
+    }
+
+    if (maxCap > 0) {
+      updateData.purchasedStock = maxCap;
+    }
     updateData.variants = reconciledVariants;
   }
 
@@ -914,16 +973,41 @@ export const updateProduct = asyncHandler(async (req, res) => {
     }
   }
 
+  // Handle images on update: if empty or placeholder, pick random image from variants
+  if (updateData.images !== undefined) {
+    let finalImgs = Array.isArray(updateData.images) ? updateData.images : (updateData.images ? [updateData.images] : []);
+    finalImgs = finalImgs.filter(img => img && typeof img === "string" && !img.includes("placehold.co"));
+    if (finalImgs.length === 0) {
+      const vars = updateData.variants || product.variants || [];
+      const allVariantImgs = Array.from(new Set(
+        vars.flatMap(v => Array.isArray(v.images) ? v.images : (v.image ? [v.image] : [])).filter(img => img && typeof img === "string" && !img.includes("placehold.co"))
+      ));
+      if (allVariantImgs.length > 0) {
+        const randomImg = allVariantImgs[Math.floor(Math.random() * allVariantImgs.length)];
+        const rest = allVariantImgs.filter(img => img !== randomImg);
+        finalImgs = [randomImg, ...rest];
+      }
+    }
+    if (finalImgs.length > 0) {
+      updateData.images = finalImgs;
+    }
+  }
+
   delete updateData.price;
   delete updateData.stock;
 
   Object.assign(product, updateData);
 
+  const totalVariantStock = product.variants && product.variants.length > 0
+    ? product.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
+    : (req.body.stock !== undefined ? Number(req.body.stock) : product.stock);
+  product.stock = totalVariantStock;
+
   const updatedProduct = await product.save();
 
   // Sync changes (stock, price, title) to linked inventory item
   try {
-    const newStock = req.body.stock !== undefined ? Number(req.body.stock) : product.variants?.[0]?.currentStock;
+    const newStock = totalVariantStock;
     const newPrice = req.body.price !== undefined ? Number(req.body.price) : product.variants?.[0]?.sellingPrice;
     const newTitle = req.body.title || product.title;
 
@@ -938,6 +1022,14 @@ export const updateProduct = asyncHandler(async (req, res) => {
       const invItems = await Inventory.find({ $or: invOrConditions });
       for (const inv of invItems) {
         let changed = false;
+        if (!inv.product) {
+          inv.product = product._id;
+          changed = true;
+        }
+        if (product.purchasedStock && (!inv.purchasedStock || inv.purchasedStock < product.purchasedStock)) {
+          inv.purchasedStock = product.purchasedStock;
+          changed = true;
+        }
         if (newStock !== undefined && !isNaN(newStock) && inv.currentStock !== newStock) {
           const diff = newStock - inv.currentStock;
           inv.currentStock = newStock;
@@ -945,7 +1037,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
           inv.movements.unshift({
             type: diff >= 0 ? "in" : "out",
             units: Math.abs(diff),
-            reason: "Product page stock update sync",
+            reason: "Product page variant stock update sync",
             by: req.user?.name || "Admin User",
             date: new Date(),
           });
@@ -1088,7 +1180,27 @@ export const updateProductVariant = asyncHandler(async (req, res) => {
   if (warehouse !== undefined) variant.warehouse = warehouse;
   if (isActive !== undefined) variant.isActive = Boolean(isActive);
 
+  const totalVariantStock = product.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+  product.stock = totalVariantStock;
   await product.save();
+
+  // Sync to linked inventory item
+  try {
+    const invConditions = [
+      ...(product.inventory ? [{ _id: product.inventory }] : []),
+      { product: product._id },
+      { sku: variant.sku },
+      { title: product.title },
+    ];
+    const linkedInv = await Inventory.findOne({ $or: invConditions });
+    if (linkedInv) {
+      linkedInv.currentStock = totalVariantStock;
+      linkedInv.status = calculateStatus(totalVariantStock, linkedInv.reorderPoint);
+      await linkedInv.save();
+    }
+  } catch (invSyncErr) {
+    console.error("Error syncing variant update to inventory:", invSyncErr);
+  }
 
   notifyProductUpdated(product);
   if (currentStock !== undefined) {

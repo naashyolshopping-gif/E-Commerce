@@ -553,7 +553,7 @@ export const getInitialSectionsData = async () => {
       displayOrder: 16,
       settings: {
         productLimit: 12,
-        viewAllLink: "/category",
+        viewAllLink: "/products",
       },
       items: [],
     },
@@ -619,6 +619,86 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
           };
         } catch {
           return sec;
+        }
+      }
+
+      // 1.5 Populate manually ordered products for featured_products section
+      if (sec.sectionType === "featured_products" && Array.isArray(sec.items) && sec.items.length > 0) {
+        try {
+          const productIds = sec.items
+            .map((it) => (it.product?._id || it.product || it.productId))
+            .filter(Boolean);
+
+          if (productIds.length > 0) {
+            const liveProducts = await Product.find({ _id: { $in: productIds }, isActive: true })
+              .populate("category", "name")
+              .lean();
+
+            const Review = (await import("../models/Review.js")).default;
+            const dbReviews = await Review.find({
+              product: { $in: productIds },
+              isApproved: { $ne: false },
+              status: { $ne: "disabled" },
+            }).select("product rating").lean();
+
+            const reviewMap = new Map();
+            dbReviews.forEach((r) => {
+              const k = String(r.product);
+              if (!reviewMap.has(k)) reviewMap.set(k, []);
+              reviewMap.get(k).push(r);
+            });
+
+            // Map in exact ordered sequence of sec.items
+            const orderedProducts = sec.items
+              .map((it) => {
+                const targetId = String(it.product?._id || it.product || it.productId || "");
+                const p = liveProducts.find((lp) => String(lp._id) === targetId);
+                if (!p) {
+                  return {
+                    id: targetId || it._id,
+                    name: it.title || it.name || "Product",
+                    category: it.categoryName || "",
+                    price: Number(it.price) || 0,
+                    originalPrice: undefined,
+                    image: it.image || "",
+                    badge: it.badge || "Featured",
+                    rating: 0,
+                    reviews: 0,
+                    inStock: true,
+                  };
+                }
+                const firstVariant = p.variants?.[0] || {};
+                const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
+                const { rating, count } = calculateModeRating(revs);
+                return {
+                  id: p._id,
+                  name: p.title || p.name,
+                  category: p.category?.name || it.categoryName || "",
+                  price: p.offerPrice || firstVariant.sellingPrice || p.price || 0,
+                  originalPrice: (p.offerPrice && p.price > p.offerPrice) ? p.price : undefined,
+                  image: firstVariant.image || p.images?.[0] || it.image || "",
+                  badge: it.badge || (p.offerPrice ? "Sale" : (p.featured ? "Featured" : undefined)),
+                  rating,
+                  reviews: count,
+                  inStock: (firstVariant.currentStock ?? 1) > 0,
+                };
+              })
+              .filter(Boolean);
+
+            return {
+              ...sec,
+              settings: {
+                ...(sec.settings || {}),
+                viewAllLink:
+                  !sec.settings?.viewAllLink || sec.settings.viewAllLink === "/category"
+                    ? "/products"
+                    : sec.settings.viewAllLink,
+              },
+              dynamicProducts: orderedProducts,
+            };
+          }
+        } catch (err) {
+          console.error(`Error resolving products for featured_products:`, err);
         }
       }
 

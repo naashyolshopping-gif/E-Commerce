@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { Plus, Trash2 } from "lucide-react";
 import { cmsAPI, uploadAPI, blogCategoriesAPI, settingsAPI } from "../services/api";
 import HomePageSectionManager from "../components/HomePageSectionManager";
 import TopOffers from "./TopOffers";
@@ -58,7 +59,7 @@ export default function ContentManagement() {
   const [uploadingBlogImg, setUploadingBlogImg] = useState(false);
   const [editPost, setEditPost] = useState(null);
 
-  const [newPostData, setNewPostData] = useState({ title: "", excerpt: "", content: "", image: "", category: "Technology", status: "Published" });
+  const [newPostData, setNewPostData] = useState({ title: "", excerpt: "", content: "", author: "Admin", image: "", category: "Technology", status: "Published" });
   const [newFaqData, setNewFaqData] = useState({
     question: "",
     answer: "",
@@ -133,7 +134,7 @@ export default function ContentManagement() {
       await cmsAPI.createBlog(newPostData);
       toast.success("Blog post created successfully");
       setCreatePost(false);
-      setNewPostData({ title: "", excerpt: "", content: "", image: "", category: blogCategories[0] || "General", status: "Published" });
+      setNewPostData({ title: "", excerpt: "", content: "", author: "Admin", image: "", category: blogCategories[0] || "General", status: "Published" });
       fetchCMSData();
     } catch (err) {
       toast.error("Failed to create blog post: " + err.message);
@@ -365,6 +366,16 @@ export default function ContentManagement() {
               />
             </div>
 
+            <div className="mb-4">
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Author</label>
+              <input
+                value={newPostData.author || ""}
+                onChange={e => setNewPostData({ ...newPostData, author: e.target.value })}
+                placeholder="Author name (e.g. Admin, Sarah Jenkins)"
+                className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300 placeholder-gray-300"
+              />
+            </div>
+
             {/* Cover Image Upload */}
             <div className="mb-4">
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">Cover Image (Upload)</label>
@@ -517,6 +528,16 @@ export default function ContentManagement() {
                 value={editPost.title || ""}
                 onChange={e => setEditPost({ ...editPost, title: e.target.value })}
                 className="w-full border-2 border-orange-400 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="mb-4">
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Author</label>
+              <input
+                value={editPost.author || ""}
+                onChange={e => setEditPost({ ...editPost, author: e.target.value })}
+                placeholder="Author name"
+                className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
               />
             </div>
 
@@ -1062,13 +1083,13 @@ export default function ContentManagement() {
                           <button
                             onClick={() => handleToggleFaqStatus(faq)}
                             title="Click to toggle status"
-                            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
+                            className={`text-xs font-bold px-3 py-1 rounded-full transition-all cursor-pointer border shadow-xs ${
                               (faq.status === "Active" || faq.isActive !== false)
-                                ? "bg-green-500 hover:bg-green-600 text-white"
-                                : "bg-gray-300 hover:bg-gray-400 text-gray-700"
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
+                                : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
                             }`}
                           >
-                            {faq.status === "Active" || faq.isActive !== false ? "Active" : "Inactive"}
+                            {faq.status === "Active" || faq.isActive !== false ? "Active (Enabled)" : "Inactive (Disabled)"}
                           </button>
                         </div>
                         <p className="text-sm text-gray-500 leading-relaxed">{faq.answer}</p>
@@ -1241,10 +1262,19 @@ function CreateBannerModal({ onClose, onSuccess }) {
         <div className="flex items-center justify-between mb-6">
           <label className="text-base font-semibold text-gray-700">Active</label>
           <button
+            type="button"
+            role="switch"
+            aria-checked={isActive}
             onClick={() => setIsActive(!isActive)}
-            className={`relative w-12 h-6 rounded-full transition-colors ${isActive ? "bg-orange-500" : "bg-gray-200"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              isActive ? "bg-orange-500 shadow-sm" : "bg-slate-300"
+            }`}
           >
-            <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${isActive ? "translate-x-6" : "translate-x-0.5"}`} />
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                isActive ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
           </button>
         </div>
 
@@ -1330,10 +1360,19 @@ function EditBannerModal({ banner, onClose, onSuccess }) {
         <div className="flex items-center justify-between mb-6">
           <label className="text-base font-semibold text-gray-700">Active</label>
           <button
+            type="button"
+            role="switch"
+            aria-checked={isActive}
             onClick={() => setIsActive(!isActive)}
-            className={`relative w-12 h-6 rounded-full transition-colors ${isActive ? "bg-orange-500" : "bg-gray-200"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              isActive ? "bg-orange-500 shadow-sm" : "bg-slate-300"
+            }`}
           >
-            <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${isActive ? "translate-x-6" : "translate-x-0.5"}`} />
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                isActive ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
           </button>
         </div>
 
@@ -1402,23 +1441,136 @@ function BannerCard({ banner, onEdit, onToggle, onDelete }) {
 
 
 
+const DEFAULT_QUICK_LINKS = [
+  { id: "ql-1", label: "Shop All Products", url: "/products", show: true },
+  { id: "ql-2", label: "My Account", url: "/account", show: true },
+  { id: "ql-3", label: "Track Order", url: "/orders", show: true },
+  { id: "ql-4", label: "Wishlist", url: "/wishlist", show: true },
+  { id: "ql-5", label: "Rewards Program", url: "/account?tab=rewards", show: true },
+];
+
+const DEFAULT_CUSTOMER_SERVICE_LINKS = [
+  { id: "cs-1", label: "Help Center", url: "/help-center", show: true },
+  { id: "cs-2", label: "Blog & Guides", url: "/blog", show: true },
+  { id: "cs-3", label: "Shipping Info", url: "/shipping-info", show: true },
+  { id: "cs-4", label: "Returns & Refunds", url: "/returns-refunds", show: true },
+  { id: "cs-5", label: "Privacy Policy", url: "/privacy-policy", show: true },
+  { id: "cs-6", label: "Terms & Conditions", url: "/terms-conditions", show: true },
+];
+
+const DEFAULT_BOTTOM_LINKS = [
+  { id: "bl-1", label: "Privacy", url: "/privacy-policy", show: true },
+  { id: "bl-2", label: "Terms", url: "/terms-conditions", show: true },
+  { id: "bl-3", label: "Help", url: "/help-center", show: true },
+];
+
+function ToggleSwitch({ checked, onChange, label, size = "md", disabled = false }) {
+  const isSm = size === "sm";
+  return (
+    <div
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!disabled && onChange) onChange(!checked);
+      }}
+      className={`inline-flex items-center gap-2 select-none cursor-pointer group shrink-0 ${
+        disabled ? "opacity-50 cursor-not-allowed pointer-events-none" : ""
+      }`}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={!!checked}
+        disabled={disabled}
+        className={`relative inline-flex shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-orange-400/40 ${
+          isSm ? "h-5 w-9" : "h-6 w-11"
+        } ${checked ? "bg-orange-500 shadow-xs" : "bg-gray-300 hover:bg-gray-400"}`}
+      >
+        <span
+          className={`pointer-events-none inline-block transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+            isSm
+              ? checked
+                ? "h-4 w-4 translate-x-4"
+                : "h-4 w-4 translate-x-0"
+              : checked
+              ? "h-5 w-5 translate-x-5"
+              : "h-5 w-5 translate-x-0"
+          }`}
+        />
+      </button>
+      {label && (
+        <span
+          className={`${
+            isSm ? "text-[11px] min-w-[38px]" : "text-xs min-w-[48px]"
+          } font-semibold transition-colors select-none ${
+            checked ? "text-gray-800" : "text-gray-400"
+          }`}
+        >
+          {label}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function FooterManager() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const [form, setForm] = useState({
+    // Newsletter
+    footerShowNewsletter: true,
+    footerNewsletterTitle: "📧 Subscribe to Our Newsletter",
+    footerNewsletterSubtitle: "Get the latest deals and exclusive offers delivered to your inbox",
+    footerNewsletterPlaceholder: "Enter your email",
+    footerNewsletterButton: "Subscribe",
+
+    // Logo & About
     footerLogo: "",
+    footerShowLogo: true,
     footerAbout: "Your trusted marketplace for premium products. Quality guaranteed, delivered with care.",
+    footerShowAbout: true,
+
+    // Social Media
+    footerShowSocial: true,
     footerFacebook: "https://facebook.com",
+    footerShowFacebook: true,
     footerTwitter: "https://twitter.com",
+    footerShowTwitter: true,
     footerInstagram: "https://instagram.com",
+    footerShowInstagram: true,
     footerYoutube: "https://youtube.com",
-    footerAddress: "123 Market Street, San Francisco, CA 94103",
-    footerPhone: "+1 (555) 123-4567",
-    footerEmail: "support@NAASHYOL.com",
+    footerShowYoutube: true,
+
+    // Quick Links
+    footerShowQuickLinks: true,
+    footerQuickLinksTitle: "Quick Links",
+    footerQuickLinks: DEFAULT_QUICK_LINKS,
+
+    // Customer Service
+    footerShowCustomerService: true,
+    footerCustomerServiceTitle: "Customer Service",
+    footerCustomerServiceLinks: DEFAULT_CUSTOMER_SERVICE_LINKS,
+
+    // Contact Us
+    footerShowContact: true,
+    footerContactTitle: "Contact Us",
+    footerAddress: "Apartment 1402, Boulevard Plaza Tower 1",
+    footerShowAddress: true,
+    footerPhone: "+1 (555) 123-45690",
+    footerShowPhone: true,
+    footerEmail: "support@naashyol.com",
+    footerShowEmail: true,
+
+    // Bottom Bar & Developer Credit
+    footerShowBottomBar: true,
     footerCredit: "Designed and Developed by SciPy Technologies",
+    footerShowCredit: true,
     footerCopyright: "NAASHYOL. All rights reserved.",
+    footerShowCopyright: true,
+    footerShowBottomLinks: true,
+    footerBottomLinks: DEFAULT_BOTTOM_LINKS,
   });
 
   useEffect(() => {
@@ -1428,17 +1580,58 @@ function FooterManager() {
         if (res) {
           setForm((prev) => ({
             ...prev,
-            footerLogo: res.footerLogo || prev.footerLogo,
+            // Newsletter
+            footerShowNewsletter: res.footerShowNewsletter !== undefined ? res.footerShowNewsletter : prev.footerShowNewsletter,
+            footerNewsletterTitle: res.footerNewsletterTitle || prev.footerNewsletterTitle,
+            footerNewsletterSubtitle: res.footerNewsletterSubtitle || prev.footerNewsletterSubtitle,
+            footerNewsletterPlaceholder: res.footerNewsletterPlaceholder || prev.footerNewsletterPlaceholder,
+            footerNewsletterButton: res.footerNewsletterButton || prev.footerNewsletterButton,
+
+            // Logo & About
+            footerLogo: res.footerLogo || res.storeLogo || prev.footerLogo,
+            footerShowLogo: res.footerShowLogo !== undefined ? res.footerShowLogo : prev.footerShowLogo,
             footerAbout: res.footerAbout || prev.footerAbout,
+            footerShowAbout: res.footerShowAbout !== undefined ? res.footerShowAbout : prev.footerShowAbout,
+
+            // Social
+            footerShowSocial: res.footerShowSocial !== undefined ? res.footerShowSocial : prev.footerShowSocial,
             footerFacebook: res.footerFacebook || prev.footerFacebook,
+            footerShowFacebook: res.footerShowFacebook !== undefined ? res.footerShowFacebook : prev.footerShowFacebook,
             footerTwitter: res.footerTwitter || prev.footerTwitter,
+            footerShowTwitter: res.footerShowTwitter !== undefined ? res.footerShowTwitter : prev.footerShowTwitter,
             footerInstagram: res.footerInstagram || prev.footerInstagram,
+            footerShowInstagram: res.footerShowInstagram !== undefined ? res.footerShowInstagram : prev.footerShowInstagram,
             footerYoutube: res.footerYoutube || prev.footerYoutube,
-            footerAddress: res.footerAddress || prev.footerAddress,
-            footerPhone: res.footerPhone || prev.footerPhone,
-            footerEmail: res.supportEmail || res.footerEmail || prev.footerEmail,
-            footerCredit: res.footerCredit || "Designed and Developed by SciPy Technologies",
+            footerShowYoutube: res.footerShowYoutube !== undefined ? res.footerShowYoutube : prev.footerShowYoutube,
+
+            // Quick Links
+            footerShowQuickLinks: res.footerShowQuickLinks !== undefined ? res.footerShowQuickLinks : prev.footerShowQuickLinks,
+            footerQuickLinksTitle: res.footerQuickLinksTitle || prev.footerQuickLinksTitle,
+            footerQuickLinks: Array.isArray(res.footerQuickLinks) && res.footerQuickLinks.length > 0 ? res.footerQuickLinks : prev.footerQuickLinks,
+
+            // Customer Service
+            footerShowCustomerService: res.footerShowCustomerService !== undefined ? res.footerShowCustomerService : prev.footerShowCustomerService,
+            footerCustomerServiceTitle: res.footerCustomerServiceTitle || prev.footerCustomerServiceTitle,
+            footerCustomerServiceLinks: Array.isArray(res.footerCustomerServiceLinks) && res.footerCustomerServiceLinks.length > 0 ? res.footerCustomerServiceLinks : prev.footerCustomerServiceLinks,
+
+            // Contact
+            footerShowContact: res.footerShowContact !== undefined ? res.footerShowContact : prev.footerShowContact,
+            footerContactTitle: res.footerContactTitle || prev.footerContactTitle,
+            footerAddress: res.footerAddress || res.storeAddress || prev.footerAddress,
+            footerShowAddress: res.footerShowAddress !== undefined ? res.footerShowAddress : prev.footerShowAddress,
+            footerPhone: res.footerPhone || res.storePhone || prev.footerPhone,
+            footerShowPhone: res.footerShowPhone !== undefined ? res.footerShowPhone : prev.footerShowPhone,
+            footerEmail: res.supportEmail || res.footerEmail || res.storeEmail || prev.footerEmail,
+            footerShowEmail: res.footerShowEmail !== undefined ? res.footerShowEmail : prev.footerShowEmail,
+
+            // Bottom Bar
+            footerShowBottomBar: res.footerShowBottomBar !== undefined ? res.footerShowBottomBar : prev.footerShowBottomBar,
+            footerCredit: res.footerCredit !== undefined ? res.footerCredit : prev.footerCredit,
+            footerShowCredit: res.footerShowCredit !== undefined ? res.footerShowCredit : prev.footerShowCredit,
             footerCopyright: res.footerCopyright || prev.footerCopyright,
+            footerShowCopyright: res.footerShowCopyright !== undefined ? res.footerShowCopyright : prev.footerShowCopyright,
+            footerShowBottomLinks: res.footerShowBottomLinks !== undefined ? res.footerShowBottomLinks : prev.footerShowBottomLinks,
+            footerBottomLinks: Array.isArray(res.footerBottomLinks) && res.footerBottomLinks.length > 0 ? res.footerBottomLinks : prev.footerBottomLinks,
           }));
         }
       } catch (err) {
@@ -1470,7 +1663,7 @@ function FooterManager() {
   };
 
   const handleSave = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     setSaving(true);
     try {
       await settingsAPI.update({
@@ -1480,10 +1673,97 @@ function FooterManager() {
       });
       toast.success("Footer settings saved successfully!");
     } catch (err) {
-      toast.error("Failed to save footer settings: " + err.message);
+      toast.error("Failed to save footer settings: " + (err.message || "Failed to save"));
     } finally {
       setSaving(false);
     }
+  };
+
+  // Quick Links Helpers
+  const addQuickLink = () => {
+    const newLink = {
+      id: "ql-" + Date.now(),
+      label: "New Link",
+      url: "/",
+      show: true,
+    };
+    setForm((prev) => ({
+      ...prev,
+      footerQuickLinks: [...prev.footerQuickLinks, newLink],
+    }));
+  };
+
+  const updateQuickLink = (index, field, value) => {
+    setForm((prev) => {
+      const updated = [...prev.footerQuickLinks];
+      updated[index] = { ...updated[index], [field]: value };
+      return { ...prev, footerQuickLinks: updated };
+    });
+  };
+
+  const deleteQuickLink = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      footerQuickLinks: prev.footerQuickLinks.filter((_, i) => i !== index),
+    }));
+  };
+
+  // Customer Service Links Helpers
+  const addCustomerServiceLink = () => {
+    const newLink = {
+      id: "cs-" + Date.now(),
+      label: "New Service Link",
+      url: "/",
+      show: true,
+    };
+    setForm((prev) => ({
+      ...prev,
+      footerCustomerServiceLinks: [...prev.footerCustomerServiceLinks, newLink],
+    }));
+  };
+
+  const updateCustomerServiceLink = (index, field, value) => {
+    setForm((prev) => {
+      const updated = [...prev.footerCustomerServiceLinks];
+      updated[index] = { ...updated[index], [field]: value };
+      return { ...prev, footerCustomerServiceLinks: updated };
+    });
+  };
+
+  const deleteCustomerServiceLink = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      footerCustomerServiceLinks: prev.footerCustomerServiceLinks.filter((_, i) => i !== index),
+    }));
+  };
+
+  // Bottom Links Helpers
+  const addBottomLink = () => {
+    const newLink = {
+      id: "bl-" + Date.now(),
+      label: "Legal Page",
+      url: "/",
+      show: true,
+    };
+    setForm((prev) => ({
+      ...prev,
+      footerBottomLinks: [...prev.footerBottomLinks, newLink],
+    }));
+  };
+
+  const updateBottomLink = (index, field, value) => {
+    setForm((prev) => {
+      const updated = [...prev.footerBottomLinks];
+      updated[index] = { ...updated[index], [field]: value };
+      return { ...prev, footerBottomLinks: updated };
+    });
+  };
+
+  const deleteBottomLink = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      footerBottomLinks: prev.footerBottomLinks.filter((_, i) => i !== index),
+    }));
   };
 
   if (loading) {
@@ -1496,11 +1776,12 @@ function FooterManager() {
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 lg:p-8">
+      {/* Top Header & Save Button */}
       <div className="border-b border-gray-100 pb-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-gray-900">Footer Management (CMS)</h2>
           <p className="text-sm text-gray-500 mt-1">
-            Customize the storefront footer: logo, about text, social links, customer service, contact info, and developer credits.
+            Customize the storefront footer: logo, about text, social links, customer service, contact info, and developer credits. Every field is fully editable and includes a client-side visibility toggle.
           </p>
         </div>
         <button
@@ -1513,22 +1794,90 @@ function FooterManager() {
       </div>
 
       <form onSubmit={handleSave} className="space-y-8">
-        {/* Section 1: Logo & About Text */}
+        {/* Section 1: Newsletter Banner */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+              <span>📧</span> Newsletter Banner
+            </h3>
+            <ToggleSwitch
+              checked={form.footerShowNewsletter}
+              onChange={(val) => setForm({ ...form, footerShowNewsletter: val })}
+              label={form.footerShowNewsletter ? "Visible on Client" : "Hidden on Client"}
+            />
+          </div>
+          <p className="text-xs text-gray-500 mb-3">
+            The orange newsletter subscription banner displayed directly above the footer.
+          </p>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${!form.footerShowNewsletter ? "opacity-60" : ""}`}>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Banner Title</label>
+              <input
+                type="text"
+                value={form.footerNewsletterTitle}
+                onChange={(e) => setForm({ ...form, footerNewsletterTitle: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="📧 Subscribe to Our Newsletter"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Banner Subtitle</label>
+              <input
+                type="text"
+                value={form.footerNewsletterSubtitle}
+                onChange={(e) => setForm({ ...form, footerNewsletterSubtitle: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Get the latest deals and exclusive offers..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Input Placeholder</label>
+              <input
+                type="text"
+                value={form.footerNewsletterPlaceholder}
+                onChange={(e) => setForm({ ...form, footerNewsletterPlaceholder: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Enter your email"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Subscribe Button Text</label>
+              <input
+                type="text"
+                value={form.footerNewsletterButton}
+                onChange={(e) => setForm({ ...form, footerNewsletterButton: e.target.value })}
+                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Subscribe"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 2: Logo & About Text */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
           <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
             <span>🏷️</span> Store Logo & Brand About
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Footer Brand Logo</label>
-              <div className="flex items-center gap-4">
+            {/* Logo Box */}
+            <div className="bg-white p-4 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-semibold text-gray-700">Footer Brand Logo</label>
+                <ToggleSwitch
+                  checked={form.footerShowLogo}
+                  onChange={(val) => setForm({ ...form, footerShowLogo: val })}
+                  label={form.footerShowLogo ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
+              <div className="flex items-center gap-4 mt-2">
                 {form.footerLogo ? (
-                  <div className="h-14 w-28 bg-white border border-gray-200 rounded-lg p-1.5 flex items-center justify-center overflow-hidden">
+                  <div className="h-14 w-28 bg-gray-50 border border-gray-200 rounded-lg p-1.5 flex items-center justify-center overflow-hidden">
                     <img src={form.footerLogo} alt="Footer Logo Preview" className="max-h-full max-w-full object-contain" />
                   </div>
                 ) : (
                   <div className="h-14 w-28 bg-gray-100 border border-dashed border-gray-300 rounded-lg flex items-center justify-center text-xs text-gray-400">
-                    No Logo
+                    Default Text Logo
                   </div>
                 )}
                 <div className="flex-1">
@@ -1536,173 +1885,487 @@ function FooterManager() {
                     <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
                     {uploadingLogo ? "Uploading..." : "Upload Logo"}
                   </label>
+                  {form.footerLogo && (
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, footerLogo: "" })}
+                      className="ml-2 text-xs text-red-500 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
                   <p className="text-[11px] text-gray-400 mt-1">Recommended: PNG/SVG transparent</p>
                 </div>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">About Store Text</label>
+            {/* About Text Box */}
+            <div className="bg-white p-4 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-semibold text-gray-700">About Store Text</label>
+                <ToggleSwitch
+                  checked={form.footerShowAbout}
+                  onChange={(val) => setForm({ ...form, footerShowAbout: val })}
+                  label={form.footerShowAbout ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <textarea
                 rows={3}
                 value={form.footerAbout}
                 onChange={(e) => setForm({ ...form, footerAbout: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2.5 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="Brief summary of your marketplace..."
               />
             </div>
           </div>
         </div>
 
-        {/* Section 2: Social Media Links & Icons */}
+        {/* Section 3: Social Media Links & Icons */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
-          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>🌐</span> Social Media Links & Icons
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Facebook URL</label>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+              <span>🌐</span> Social Media Links & Icons
+            </h3>
+            <ToggleSwitch
+              checked={form.footerShowSocial}
+              onChange={(val) => setForm({ ...form, footerShowSocial: val })}
+              label={form.footerShowSocial ? "Section Visible" : "Section Hidden"}
+            />
+          </div>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${!form.footerShowSocial ? "opacity-60" : ""}`}>
+            {/* Facebook */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-gray-700">Facebook</span>
+                <ToggleSwitch
+                  checked={form.footerShowFacebook}
+                  onChange={(val) => setForm({ ...form, footerShowFacebook: val })}
+                  label={form.footerShowFacebook ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="url"
                 value={form.footerFacebook}
                 onChange={(e) => setForm({ ...form, footerFacebook: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="https://facebook.com/..."
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Twitter / X URL</label>
+
+            {/* Twitter */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-gray-700">Twitter / X</span>
+                <ToggleSwitch
+                  checked={form.footerShowTwitter}
+                  onChange={(val) => setForm({ ...form, footerShowTwitter: val })}
+                  label={form.footerShowTwitter ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="url"
                 value={form.footerTwitter}
                 onChange={(e) => setForm({ ...form, footerTwitter: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="https://x.com/..."
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Instagram URL</label>
+
+            {/* Instagram */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-gray-700">Instagram</span>
+                <ToggleSwitch
+                  checked={form.footerShowInstagram}
+                  onChange={(val) => setForm({ ...form, footerShowInstagram: val })}
+                  label={form.footerShowInstagram ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="url"
                 value={form.footerInstagram}
                 onChange={(e) => setForm({ ...form, footerInstagram: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="https://instagram.com/..."
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">YouTube URL</label>
+
+            {/* YouTube */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-gray-700">YouTube</span>
+                <ToggleSwitch
+                  checked={form.footerShowYoutube}
+                  onChange={(val) => setForm({ ...form, footerShowYoutube: val })}
+                  label={form.footerShowYoutube ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="url"
                 value={form.footerYoutube}
                 onChange={(e) => setForm({ ...form, footerYoutube: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="https://youtube.com/..."
               />
             </div>
           </div>
         </div>
 
-        {/* Section 3: Customer Service Links */}
+        {/* Section 4: Quick Links Column */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
-          <h3 className="text-base font-bold text-gray-900 mb-2 flex items-center gap-2">
-            <span>🤝</span> Customer Service Links
-          </h3>
-          <p className="text-xs text-gray-500 mb-3">
-            The customer service column automatically links to core platform pages:
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-medium text-gray-700">
-            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
-              <span className="text-orange-600 font-bold">✓</span> Help Center (<code className="text-[11px] text-gray-500">/help-center</code>)
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <span>⚡</span> Quick Links Column
+              </h3>
+              <input
+                type="text"
+                value={form.footerQuickLinksTitle}
+                onChange={(e) => setForm({ ...form, footerQuickLinksTitle: e.target.value })}
+                className="text-xs font-semibold px-2.5 py-1 bg-white border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Column Title"
+              />
             </div>
-            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
-              <span className="text-orange-600 font-bold">✓</span> Blog & Guides (<code className="text-[11px] text-gray-500">/blog</code>)
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
-              <span className="text-orange-600 font-bold">✓</span> Shipping Info (<code className="text-[11px] text-gray-500">/shipping-info</code>)
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
-              <span className="text-orange-600 font-bold">✓</span> Returns & Refunds (<code className="text-[11px] text-gray-500">/returns-refunds</code>)
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
-              <span className="text-orange-600 font-bold">✓</span> Privacy Policy (<code className="text-[11px] text-gray-500">/privacy-policy</code>)
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border border-gray-200">
-              <span className="text-orange-600 font-bold">✓</span> Terms & Conditions (<code className="text-[11px] text-gray-500">/terms-conditions</code>)
-            </div>
+            <ToggleSwitch
+              checked={form.footerShowQuickLinks}
+              onChange={(val) => setForm({ ...form, footerShowQuickLinks: val })}
+              label={form.footerShowQuickLinks ? "Column Visible" : "Column Hidden"}
+            />
+          </div>
+
+          <div className={`space-y-2.5 ${!form.footerShowQuickLinks ? "opacity-60" : ""}`}>
+            {form.footerQuickLinks.map((link, idx) => (
+              <div key={link.id || idx} className="flex flex-col sm:flex-row items-center gap-2.5 bg-white p-2.5 rounded-lg border border-gray-200">
+                <div className="flex-1 w-full sm:w-auto">
+                  <input
+                    type="text"
+                    value={link.label}
+                    onChange={(e) => updateQuickLink(idx, "label", e.target.value)}
+                    className="w-full text-xs p-2 bg-gray-50 border border-gray-300 rounded-md"
+                    placeholder="Link Label"
+                  />
+                </div>
+                <div className="flex-1 w-full sm:w-auto">
+                  <input
+                    type="text"
+                    value={link.url}
+                    onChange={(e) => updateQuickLink(idx, "url", e.target.value)}
+                    className="w-full text-xs p-2 bg-gray-50 border border-gray-300 rounded-md font-mono"
+                    placeholder="Target URL (e.g. /products)"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-3 self-end sm:self-center shrink-0 min-w-[120px]">
+                  <ToggleSwitch
+                    checked={link.show}
+                    onChange={(val) => updateQuickLink(idx, "show", val)}
+                    label={link.show ? "Visible" : "Hidden"}
+                    size="sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => deleteQuickLink(idx)}
+                    className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md cursor-pointer transition-colors"
+                    title="Delete link"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={addQuickLink}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-dashed border-gray-300 hover:border-orange-500 text-xs font-semibold text-gray-700 hover:text-orange-600 rounded-lg transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Quick Link
+            </button>
           </div>
         </div>
 
-        {/* Section 4: Contact Us */}
+        {/* Section 5: Customer Service Links */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
-          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>📍</span> Contact Us Details
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Store Address</label>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <span>🤝</span> Customer Service Column
+              </h3>
+              <input
+                type="text"
+                value={form.footerCustomerServiceTitle}
+                onChange={(e) => setForm({ ...form, footerCustomerServiceTitle: e.target.value })}
+                className="text-xs font-semibold px-2.5 py-1 bg-white border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Column Title"
+              />
+            </div>
+            <ToggleSwitch
+              checked={form.footerShowCustomerService}
+              onChange={(val) => setForm({ ...form, footerShowCustomerService: val })}
+              label={form.footerShowCustomerService ? "Column Visible" : "Column Hidden"}
+            />
+          </div>
+
+          <div className={`space-y-2.5 ${!form.footerShowCustomerService ? "opacity-60" : ""}`}>
+            {form.footerCustomerServiceLinks.map((link, idx) => (
+              <div key={link.id || idx} className="flex flex-col sm:flex-row items-center gap-2.5 bg-white p-2.5 rounded-lg border border-gray-200">
+                <div className="flex-1 w-full sm:w-auto">
+                  <input
+                    type="text"
+                    value={link.label}
+                    onChange={(e) => updateCustomerServiceLink(idx, "label", e.target.value)}
+                    className="w-full text-xs p-2 bg-gray-50 border border-gray-300 rounded-md"
+                    placeholder="Link Label"
+                  />
+                </div>
+                <div className="flex-1 w-full sm:w-auto">
+                  <input
+                    type="text"
+                    value={link.url}
+                    onChange={(e) => updateCustomerServiceLink(idx, "url", e.target.value)}
+                    className="w-full text-xs p-2 bg-gray-50 border border-gray-300 rounded-md font-mono"
+                    placeholder="Target URL (e.g. /help-center)"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-3 self-end sm:self-center shrink-0 min-w-[120px]">
+                  <ToggleSwitch
+                    checked={link.show}
+                    onChange={(val) => updateCustomerServiceLink(idx, "show", val)}
+                    label={link.show ? "Visible" : "Hidden"}
+                    size="sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => deleteCustomerServiceLink(idx)}
+                    className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md cursor-pointer transition-colors"
+                    title="Delete link"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={addCustomerServiceLink}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-dashed border-gray-300 hover:border-orange-500 text-xs font-semibold text-gray-700 hover:text-orange-600 rounded-lg transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Customer Service Link
+            </button>
+          </div>
+        </div>
+
+        {/* Section 6: Contact Us Details */}
+        <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <span>📍</span> Contact Us Column
+              </h3>
+              <input
+                type="text"
+                value={form.footerContactTitle}
+                onChange={(e) => setForm({ ...form, footerContactTitle: e.target.value })}
+                className="text-xs font-semibold px-2.5 py-1 bg-white border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Column Title"
+              />
+            </div>
+            <ToggleSwitch
+              checked={form.footerShowContact}
+              onChange={(val) => setForm({ ...form, footerShowContact: val })}
+              label={form.footerShowContact ? "Column Visible" : "Column Hidden"}
+            />
+          </div>
+
+          <div className={`grid grid-cols-1 sm:grid-cols-3 gap-4 ${!form.footerShowContact ? "opacity-60" : ""}`}>
+            {/* Store Address */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-gray-700">Store Address</label>
+                <ToggleSwitch
+                  checked={form.footerShowAddress}
+                  onChange={(val) => setForm({ ...form, footerShowAddress: val })}
+                  label={form.footerShowAddress ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="text"
                 value={form.footerAddress}
                 onChange={(e) => setForm({ ...form, footerAddress: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="Address line..."
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Support Phone</label>
+
+            {/* Support Phone */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-gray-700">Support Phone</label>
+                <ToggleSwitch
+                  checked={form.footerShowPhone}
+                  onChange={(val) => setForm({ ...form, footerShowPhone: val })}
+                  label={form.footerShowPhone ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="text"
                 value={form.footerPhone}
                 onChange={(e) => setForm({ ...form, footerPhone: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="+971 ... / +1 ..."
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Support Email</label>
+
+            {/* Support Email */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-gray-700">Support Email</label>
+                <ToggleSwitch
+                  checked={form.footerShowEmail}
+                  onChange={(val) => setForm({ ...form, footerShowEmail: val })}
+                  label={form.footerShowEmail ? "Visible" : "Hidden"}
+                  size="sm"
+                />
+              </div>
               <input
                 type="email"
                 value={form.footerEmail}
                 onChange={(e) => setForm({ ...form, footerEmail: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 placeholder="support@naashyol.com"
               />
             </div>
           </div>
         </div>
 
-        {/* Section 5: Developer Credit & Copyright */}
+        {/* Section 7: Developer Credit & Copyright & Legal Links */}
         <div className="bg-gray-50/70 p-5 rounded-xl border border-gray-200/80">
-          <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-            <span>🛡️</span> Developer Credit & Copyright
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Developer Attribution Credit</label>
-              <input
-                type="text"
-                value="Designed and Developed by SciPy Technologies"
-                readOnly
-                disabled
-                className="w-full text-xs sm:text-sm p-2.5 bg-gray-100 border border-gray-300 rounded-lg font-semibold text-gray-600 cursor-not-allowed select-none"
-                placeholder="Designed and Developed by SciPy Technologies"
-              />
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+              <span>🛡️</span> Bottom Bar, Developer Credit & Copyright
+            </h3>
+            <ToggleSwitch
+              checked={form.footerShowBottomBar}
+              onChange={(val) => setForm({ ...form, footerShowBottomBar: val })}
+              label={form.footerShowBottomBar ? "Bottom Bar Visible" : "Bottom Bar Hidden"}
+            />
+          </div>
+
+          <div className={`space-y-4 ${!form.footerShowBottomBar ? "opacity-60" : ""}`}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Developer Attribution Credit - FULLY EDITABLE */}
+              <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-gray-700">Developer Attribution Credit</label>
+                  <ToggleSwitch
+                    checked={form.footerShowCredit}
+                    onChange={(val) => setForm({ ...form, footerShowCredit: val })}
+                    label={form.footerShowCredit ? "Visible" : "Hidden"}
+                    size="sm"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={form.footerCredit}
+                  onChange={(e) => setForm({ ...form, footerCredit: e.target.value })}
+                  className="w-full text-xs sm:text-sm p-2.5 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 font-medium text-gray-800"
+                  placeholder="Designed and Developed by SciPy Technologies"
+                />
+              </div>
+
+              {/* Copyright Note - FULLY EDITABLE */}
+              <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-gray-700">Copyright Note</label>
+                  <ToggleSwitch
+                    checked={form.footerShowCopyright}
+                    onChange={(val) => setForm({ ...form, footerShowCopyright: val })}
+                    label={form.footerShowCopyright ? "Visible" : "Hidden"}
+                    size="sm"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={form.footerCopyright}
+                  onChange={(e) => setForm({ ...form, footerCopyright: e.target.value })}
+                  className="w-full text-xs sm:text-sm p-2.5 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                  placeholder="NAASHYOL. All rights reserved."
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Copyright Note</label>
-              <input
-                type="text"
-                value={form.footerCopyright}
-                onChange={(e) => setForm({ ...form, footerCopyright: e.target.value })}
-                className="w-full text-xs sm:text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
-                placeholder="NAASHYOL. All rights reserved."
-              />
+
+            {/* Bottom Bar Legal Links */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200">
+              <div className="flex items-center justify-between mb-2.5">
+                <label className="block text-xs font-semibold text-gray-700">Bottom Bar Legal Links (Privacy, Terms, Help)</label>
+                <ToggleSwitch
+                  checked={form.footerShowBottomLinks}
+                  onChange={(val) => setForm({ ...form, footerShowBottomLinks: val })}
+                  label={form.footerShowBottomLinks ? "Links Visible" : "Links Hidden"}
+                  size="sm"
+                />
+              </div>
+              <div className="space-y-2">
+                {form.footerBottomLinks.map((link, idx) => (
+                  <div key={link.id || idx} className="flex flex-col sm:flex-row items-center gap-2">
+                    <input
+                      type="text"
+                      value={link.label}
+                      onChange={(e) => updateBottomLink(idx, "label", e.target.value)}
+                      className="w-full sm:w-1/3 text-xs p-1.5 bg-gray-50 border border-gray-300 rounded"
+                      placeholder="Label"
+                    />
+                    <input
+                      type="text"
+                      value={link.url}
+                      onChange={(e) => updateBottomLink(idx, "url", e.target.value)}
+                      className="w-full sm:flex-1 text-xs p-1.5 bg-gray-50 border border-gray-300 rounded font-mono"
+                      placeholder="URL"
+                    />
+                    <div className="flex items-center justify-end gap-2.5 shrink-0 w-full sm:w-auto min-w-[110px]">
+                      <ToggleSwitch
+                        checked={link.show}
+                        onChange={(val) => updateBottomLink(idx, "show", val)}
+                        label={link.show ? "Visible" : "Hidden"}
+                        size="sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => deleteBottomLink(idx)}
+                        className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded cursor-pointer transition-colors"
+                        title="Delete link"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2.5">
+                <button
+                  type="button"
+                  onClick={addBottomLink}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-gray-50 border border-dashed border-gray-300 hover:border-orange-500 rounded text-gray-700 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Add Link
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Submit */}
+        {/* Submit Button */}
         <div className="flex justify-end pt-2">
           <button
             type="submit"

@@ -143,8 +143,26 @@ export const getInventory = asyncHandler(async (req, res) => {
 
     const inventory = await Inventory.find(filter)
       .populate("category", "name code")
-      .populate("product", "title isActive")
+      .populate("product", "title isActive variants attributes images price paidAmount warehouse purchasedStock")
       .sort({ createdAt: -1 });
+
+    // Live sync inventory stock from product variants if linked
+    for (const inv of inventory) {
+      if (inv.product && Array.isArray(inv.product.variants) && inv.product.variants.length > 0) {
+        const liveTotalStock = inv.product.variants
+          .filter((v) => v.isActive !== false)
+          .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+
+        if (inv.currentStock !== liveTotalStock) {
+          inv.currentStock = liveTotalStock;
+          inv.status = calculateStatus(liveTotalStock, inv.reorderPoint);
+          Inventory.updateOne(
+            { _id: inv._id },
+            { $set: { currentStock: liveTotalStock, status: inv.status } }
+          ).catch((e) => console.error("Error background syncing inventory stock:", e));
+        }
+      }
+    }
 
     res.status(200).json({
       success: true,
@@ -248,10 +266,29 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       }
     }
 
+    // Resolve vendor if vendor name or ID is passed in brand or vendor
+    let resolvedVendorId = null;
+    const vendorInput = (brand || vendor || "").toString().trim();
+    if (vendorInput) {
+      if (mongoose.Types.ObjectId.isValid(vendorInput)) {
+        resolvedVendorId = new mongoose.Types.ObjectId(vendorInput);
+      } else {
+        const VendorModel = (await import("../models/Vendor.js")).default;
+        const foundVendor = await VendorModel.findOne({
+          $or: [
+            { storeName: { $regex: new RegExp(`^${escapeRegex(vendorInput)}$`, "i") } },
+            { name: { $regex: new RegExp(`^${escapeRegex(vendorInput)}$`, "i") } }
+          ]
+        });
+        if (foundVendor) resolvedVendorId = foundVendor._id;
+      }
+    }
+
     const newItem = await Inventory.create({
       title: itemTitle,
       sku: itemSku,
       brand: brand || vendor || "Generic",
+      vendor: resolvedVendorId,
       category: category || null,
       categoryName: resolvedCategoryName,
       categoryCode: resolvedCategoryCode,
@@ -259,6 +296,7 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       subCategoryCode: resolvedSubCategoryCode,
       warehouse: warehouse || "Central Hub - Mumbai",
       currentStock: stockQty,
+      purchasedStock: stockQty,
       reorderPoint: reorder,
       maxCapacity: max,
       price: Number(price) || 0,
@@ -276,7 +314,7 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
           type: "in",
           units: stockQty,
           reason: "Initial warehouse intake",
-          by: "Admin User",
+          by: req.user?.name || "Admin User",
           date: new Date(),
         },
       ],
@@ -334,6 +372,12 @@ export const adjustStock = asyncHandler(async (req, res) => {
     item.currentStock = newStock;
     item.status = calculateStatus(newStock, item.reorderPoint);
 
+    // If reason is "Supplier shipment", mark this intake as additional vendor purchase history
+    const isSupplierShipment = type === "in" && String(reason || "").toLowerCase().includes("supplier shipment");
+    if (isSupplierShipment) {
+      item.purchasedStock = (Number(item.purchasedStock) || Number(item.currentStock - qty) || 0) + qty;
+    }
+
     item.movements.unshift({
       type,
       units: qty,
@@ -349,9 +393,14 @@ export const adjustStock = asyncHandler(async (req, res) => {
       ? { $or: [{ _id: item.product }, { inventory: item._id }, { "variants.sku": item.sku }] }
       : { $or: [{ inventory: item._id }, { "variants.sku": item.sku }] };
 
+    const updateFields = { $set: { "variants.0.currentStock": newStock } };
+    if (isSupplierShipment) {
+      updateFields.$inc = { purchasedStock: qty };
+    }
+
     await Product.updateMany(
       productFilter,
-      { $set: { "variants.0.currentStock": newStock } }
+      updateFields
     );
 
     // Real-time synchronization event for stock adjustment

@@ -58,6 +58,13 @@ export function CheckoutPage() {
     discountAmount: number;
     discountType?: string;
     discountValue?: number;
+    applicableType?: string;
+    targetName?: string;
+    couponType?: string;
+    description?: string;
+    usageLimit?: number;
+    usedCount?: number;
+    maxUsesPerUser?: number;
   } | null>(null);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
@@ -89,13 +96,20 @@ export function CheckoutPage() {
     }
     setIsApplyingCoupon(true);
     try {
-      const res = await couponsApi.validate(couponCode.trim(), subtotal);
+      const res = await couponsApi.validate(couponCode.trim(), subtotal, items);
       if (res && res.valid) {
         setAppliedCoupon({
           code: couponCode.trim().toUpperCase(),
           discountAmount: res.discountAmount || 0,
-          discountType: (res as any).discountType,
-          discountValue: (res as any).discountValue,
+          discountType: res.discountType,
+          discountValue: res.discountValue,
+          applicableType: res.applicableType,
+          targetName: res.targetName,
+          couponType: res.couponType,
+          description: res.description,
+          usageLimit: res.usageLimit,
+          usedCount: res.usedCount,
+          maxUsesPerUser: res.maxUsesPerUser,
         });
         toast.success(`Coupon "${couponCode.trim().toUpperCase()}" applied! Saved AED ${(res.discountAmount || 0).toFixed(2)}`);
       } else {
@@ -396,56 +410,68 @@ export function CheckoutPage() {
           <div className="lg:col-span-2 space-y-4">
             {/* Shipping Information */}
             <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card">
-              <div className="flex items-center justify-between gap-2.5 mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 pb-3 border-b border-border">
                 <div className="flex items-center gap-2.5">
                   <Truck className="size-4 text-primary" />
                   <h2 className="text-lg font-bold text-foreground">Shipping Information</h2>
                 </div>
 
-                {/* Saved Address Dropdown Per Issues 22 & 40 */}
-                {savedAddresses.length > 0 && (
-                  <select
-                    value={selectedAddressId}
-                    onChange={(e) => handleSelectSavedAddress(e.target.value)}
-                    className="text-xs bg-muted border border-border rounded-lg px-2.5 py-1.5 font-medium text-foreground cursor-pointer focus:ring-1 focus:ring-[var(--primary-color)]"
-                  >
-                    {savedAddresses.map((a: any) => (
-                      <option key={a._id || a.id} value={a._id || a.id}>
-                        {a.type || "Home"}: {a.street ? `${a.street.substring(0, 24)}...` : a.fullName}
-                      </option>
-                    ))}
-                    <option value="new">+ Enter New Address</option>
-                  </select>
-                )}
-              </div>
+                <div className="flex items-center gap-2">
+                  {/* Saved Address Dropdown */}
+                  {savedAddresses.length > 0 && (
+                    <select
+                      value={selectedAddressId}
+                      onChange={(e) => handleSelectSavedAddress(e.target.value)}
+                      className="text-xs bg-muted border border-border rounded-lg px-2.5 py-1.5 font-medium text-foreground cursor-pointer focus:ring-1 focus:ring-[var(--primary-color)]"
+                    >
+                      {savedAddresses.map((a: any) => (
+                        <option key={a._id || a.id} value={a._id || a.id}>
+                          {a.type || "Home"}: {a.street ? `${a.street.substring(0, 24)}...` : a.fullName}
+                        </option>
+                      ))}
+                      <option value="new">+ Enter New Address</option>
+                    </select>
+                  )}
 
-              {/* 4 Provisions for Address Types Per Issue 22 (Home, Office, Commercial, Other) */}
-              <div className="mb-4">
-                <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 block">
-                  Address Type
-                </Label>
-                <div className="grid grid-cols-4 gap-2">
-                  {(["Home", "Office", "Commercial", "Other"] as const).map((type) => {
-                    const active = addressType === type;
-                    const Icon = type === "Home" ? Home : type === "Office" ? Briefcase : type === "Commercial" ? Building2 : MapPin;
-                    return (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => setAddressType(type)}
-                        className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
-                          active
-                            ? "bg-[var(--primary-color)] text-white border-[var(--primary-color)] shadow-sm"
-                            : "bg-muted/50 hover:bg-muted text-foreground border-border/60"
-                        }`}
-                      >
-                        <Icon className="size-3.5" />
-                        <span>{type}</span>
-                      </button>
-                    );
-                  })}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSavedAddress("new")}
+                    className="text-xs font-semibold px-2.5 py-1.5 bg-orange-500/10 text-orange-600 hover:bg-orange-500 hover:text-white rounded-lg border border-orange-500/30 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    + Add New Address
+                  </button>
                 </div>
               </div>
+
+              {/* Address Type Capsules - ONLY shown when adding a new address per user specification */}
+              {selectedAddressId === "new" && (
+                <div className="mb-4">
+                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 block">
+                    Address Type
+                  </Label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(["Home", "Office", "Commercial", "Other"] as const).map((type) => {
+                      const active = addressType === type;
+                      const Icon = type === "Home" ? Home : type === "Office" ? Briefcase : type === "Commercial" ? Building2 : MapPin;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => setAddressType(type)}
+                          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
+                            active
+                              ? "bg-[var(--primary-color)] text-white border-[var(--primary-color)] shadow-sm"
+                              : "bg-muted/50 hover:bg-muted text-foreground border-border/60"
+                          }`}
+                        >
+                          <Icon className="size-3.5" />
+                          <span>{type}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2.5">
                 <div className="space-y-1">
@@ -551,37 +577,91 @@ export function CheckoutPage() {
                   <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">Have a Coupon Code?</span>
                 </div>
                 {appliedCoupon ? (
-                  <div className="flex items-center justify-between p-2 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg">
-                    <div className="flex items-center gap-1.5">
-                      <div className="p-0.5 bg-emerald-500 text-white rounded-full">
-                        <Check className="size-2.5" />
+                  <div className="p-3 bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/80 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1 bg-emerald-600 text-white rounded-full">
+                          <Check className="size-3" />
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200 font-mono tracking-wider">
+                            {appliedCoupon.code}
+                          </span>
+                          <span className="ml-2 text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700">
+                            {appliedCoupon.couponType || "Discount Coupon"}
+                          </span>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 font-mono tracking-wide">{appliedCoupon.code}</p>
-                        <p className="text-[10px] text-emerald-600 dark:text-emerald-400">Discount: -AED {appliedCoupon.discountAmount.toFixed(2)}</p>
-                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleRemoveCoupon}
+                        className="h-6 text-[11px] text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 px-2 rounded cursor-pointer"
+                      >
+                        <X className="size-3 mr-1" /> Remove
+                      </Button>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={handleRemoveCoupon} className="h-6 text-[11px] text-red-500 hover:text-red-700 hover:bg-transparent px-1.5">
-                      <X className="size-3 mr-0.5" /> Remove
-                    </Button>
+
+                    {/* Detailed info under coupon input */}
+                    <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 text-[11px] space-y-1.5">
+                      <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-300">
+                        <span className="font-medium">Discount Applied:</span>
+                        <strong className="text-emerald-900 dark:text-emerald-100 font-bold">
+                          -AED {appliedCoupon.discountAmount.toFixed(2)}
+                          {appliedCoupon.discountType === "percentage" ? ` (${appliedCoupon.discountValue}% OFF)` : ""}
+                        </strong>
+                      </div>
+
+                      <div className="flex items-start gap-1.5 text-emerald-800/90 dark:text-emerald-300/90">
+                        <span className="font-semibold shrink-0">Applicability / Scope:</span>
+                        <span className="font-medium">
+                          {appliedCoupon.applicableType === "products" && (
+                            <>🎯 Valid only for product: <strong>{appliedCoupon.targetName}</strong></>
+                          )}
+                          {appliedCoupon.applicableType === "category" && (
+                            <>📁 Valid only for category: <strong>{appliedCoupon.targetName}</strong></>
+                          )}
+                          {appliedCoupon.applicableType === "subcategory" && (
+                            <>📂 Valid only for subcategory: <strong>{appliedCoupon.targetName}</strong></>
+                          )}
+                          {(!appliedCoupon.applicableType || appliedCoupon.applicableType === "all") && (
+                            <>🌐 Valid across all eligible products</>
+                          )}
+                        </span>
+                      </div>
+
+                      {appliedCoupon.maxUsesPerUser && (
+                        <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 flex items-center justify-between pt-0.5">
+                          <span>Usage: Max {appliedCoupon.maxUsesPerUser} use{appliedCoupon.maxUsesPerUser > 1 ? "s" : ""} per customer</span>
+                          {appliedCoupon.usageLimit && (
+                            <span>Total pool: {appliedCoupon.usageLimit} uses</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
-                  <div className="flex gap-1.5">
-                    <Input
-                      value={couponCode}
-                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. SAVE20"
-                      className="h-8 text-xs uppercase tracking-wider bg-background border-border"
-                      onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
-                    />
-                    <Button
-                      type="button"
-                      onClick={handleApplyCoupon}
-                      disabled={isApplyingCoupon || !couponCode.trim()}
-                      className="h-8 px-3 text-xs font-semibold bg-[var(--primary-color)] hover:bg-orange-600 text-white shrink-0"
-                    >
-                      {isApplyingCoupon ? "..." : "Apply"}
-                    </Button>
+                  <div className="space-y-1.5">
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={couponCode}
+                        onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                        placeholder="e.g. SAVE20"
+                        className="h-8 text-xs uppercase tracking-wider bg-background border-border"
+                        onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
+                      />
+                      <Button
+                        type="button"
+                        onClick={handleApplyCoupon}
+                        disabled={isApplyingCoupon || !couponCode.trim()}
+                        className="h-8 px-3 text-xs font-semibold bg-[var(--primary-color)] hover:bg-orange-600 text-white shrink-0 cursor-pointer"
+                      >
+                        {isApplyingCoupon ? "..." : "Apply"}
+                      </Button>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Product or category specific coupons will discount matching items only.
+                    </p>
                   </div>
                 )}
               </div>

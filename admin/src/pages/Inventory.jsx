@@ -1706,14 +1706,14 @@ function DeleteConfirmModal({ item, onClose, onConfirm }) {
 function DetailsModal({ item, onClose, onAdjust }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-      <div style={{ background: "#fff", borderRadius: 16, width: 560, maxWidth: "100%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
+      <div style={{ background: "#fff", borderRadius: 16, width: 720, maxWidth: "95%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
 
         {/* Header — scrolls with content */}
         <div style={{ background: "#fff", padding: "24px 24px 16px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
             <div>
               <h2 style={{ fontSize: 22, fontWeight: 700, color: "#111827", margin: 0 }}>Inventory Details</h2>
-              <p style={{ fontSize: 13, color: "#6b7280", margin: "4px 0 0" }}>View detailed stock information and movement history</p>
+              <p style={{ fontSize: 13, color: "#6b7280", margin: "4px 0 0" }}>View detailed stock information, product variants, and movement history</p>
             </div>
             <button onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", padding: 4 }}><X size={22} color="#6b7280" /></button>
           </div>
@@ -1750,7 +1750,7 @@ function DetailsModal({ item, onClose, onAdjust }) {
             {[
               { label: "Current Stock", val: item.currentStock, color: "#111827" },
               { label: "Reorder Point", val: item.reorderPoint, color: "#f97316" },
-              { label: "Max Stock", val: item.maxCapacity, color: "#111827" },
+              { label: "Max / Purchased Cap", val: item.purchasedStock || item.maxCapacity, color: "#111827" },
             ].map(({ label, val, color }) => (
               <div key={label} style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: "14px 16px" }}>
                 <p style={{ fontSize: 13, color: "#9ca3af", margin: "0 0 8px" }}>{label}</p>
@@ -1759,6 +1759,86 @@ function DetailsModal({ item, onClose, onAdjust }) {
             ))}
           </div>
         </div>
+
+        {/* Linked Product Variants Breakdown */}
+        {(() => {
+          const productDoc = item.product;
+          const variants = Array.isArray(productDoc?.variants) && productDoc.variants.length > 0 ? productDoc.variants : [];
+          if (variants.length === 0) return null;
+
+          const totalAllocated = variants
+            .filter(v => v.isActive !== false)
+            .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+          const maxPurchased = Number(item.purchasedStock || item.maxCapacity || item.currentStock || 0);
+
+          return (
+            <div style={{ margin: "16px 16px 0", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, padding: "16px 18px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+                <div>
+                  <p style={{ fontSize: 16, fontWeight: 700, color: "#111827", margin: 0 }}>Product Variants ({variants.length})</p>
+                  <p style={{ fontSize: 12, color: "#6b7280", margin: "2px 0 0" }}>Active variants allocated in the products catalog</p>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 11, background: "#f0fdf4", color: "#166534", border: "1px solid #bbf7d0", padding: "3px 8px", borderRadius: 10, fontWeight: 700 }}>
+                    Allocated: {totalAllocated} units
+                  </span>
+                  {maxPurchased > 0 && (
+                    <span style={{ fontSize: 11, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa", padding: "3px 8px", borderRadius: 10, fontWeight: 700 }}>
+                      Purchased Cap: {maxPurchased} units
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ border: "1px solid #f3f4f6", borderRadius: 8, overflow: "hidden", maxHeight: 240, overflowY: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                  <thead style={{ background: "#f9fafb", position: "sticky", top: 0, zIndex: 1 }}>
+                    <tr style={{ borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontSize: 11, textTransform: "uppercase" }}>
+                      <th style={{ padding: "8px 10px" }}>SKU</th>
+                      <th style={{ padding: "8px 10px" }}>Attributes</th>
+                      <th style={{ padding: "8px 10px" }}>Price (AED)</th>
+                      <th style={{ padding: "8px 10px" }}>Stock</th>
+                      <th style={{ padding: "8px 10px" }}>Subtotal</th>
+                      <th style={{ padding: "8px 10px" }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {variants.map((v, idx) => {
+                      const vStock = Number(v.currentStock || 0);
+                      const vPrice = Number(v.sellingPrice != null ? v.sellingPrice : item.price || 0);
+                      const vTotal = vStock * vPrice;
+                      const attrStr = Array.isArray(v.attributes) && v.attributes.length > 0
+                        ? v.attributes.map(a => `${a.name}: ${a.value}`).join(" | ")
+                        : v.combinationKey || "Standard";
+
+                      return (
+                        <tr key={v._id || v.sku || idx} style={{ borderBottom: "1px solid #f9fafb" }}>
+                          <td style={{ padding: "7px 10px", fontFamily: "monospace", fontWeight: 600, color: "#111" }}>{v.sku}</td>
+                          <td style={{ padding: "7px 10px", color: "#4b5563" }}>{attrStr}</td>
+                          <td style={{ padding: "7px 10px", fontWeight: 600, color: "#111" }}>AED {vPrice.toFixed(2)}</td>
+                          <td style={{ padding: "7px 10px", fontWeight: 700, color: vStock === 0 ? "#ef4444" : "#111" }}>{vStock}</td>
+                          <td style={{ padding: "7px 10px", fontWeight: 600, color: "#16a34a" }}>AED {vTotal.toFixed(2)}</td>
+                          <td style={{ padding: "7px 10px" }}>
+                            <span style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: "2px 6px",
+                              borderRadius: 10,
+                              background: v.isActive !== false ? "#dcfce7" : "#f3f4f6",
+                              color: v.isActive !== false ? "#166534" : "#6b7280",
+                            }}>
+                              {v.isActive !== false ? "Active" : "Inactive"}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Product FAQs */}
         {Array.isArray(item.faqs) && item.faqs.length > 0 && (
@@ -1974,7 +2054,12 @@ export default function InventoryManagement() {
         const items = Array.isArray(res) ? res : (res.inventory || res.items || res.data || res.available || []);
         if (Array.isArray(items)) {
           const mapped = items.map((item, i) => {
-            const stock = item.currentStock ?? item.stock ?? 0;
+            const productDoc = item.product;
+            const hasVariants = Array.isArray(productDoc?.variants) && productDoc.variants.length > 0;
+            const liveVariantStock = hasVariants
+              ? productDoc.variants.filter(v => v.isActive !== false).reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
+              : null;
+            const stock = liveVariantStock != null ? liveVariantStock : (item.currentStock ?? item.stock ?? 0);
             const reorder = item.reorderPoint ?? 10;
             const status = stock === 0 ? "out_of_stock" : stock <= reorder ? "low_stock" : "in_stock";
             return {
@@ -1991,6 +2076,7 @@ export default function InventoryManagement() {
               warehouse: item.warehouse || "Central Hub - Mumbai",
               price: Number(item.price) || 0,
               currentStock: stock,
+              purchasedStock: item.purchasedStock || item.maxCapacity || stock,
               reorderPoint: reorder,
               maxCapacity: item.maxCapacity || 100,
               lastRestocked: item.updatedAt ? new Date(item.updatedAt).toISOString().split("T")[0] : "",

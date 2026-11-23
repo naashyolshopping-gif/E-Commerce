@@ -15,6 +15,7 @@ import { sendNotification } from "./notificationController.js";
 import { logTransaction } from "./transactionController.js";
 import Setting from "../models/Setting.js";
 import { sendOrderConfirmation } from "../utils/whatsappService.js";
+import { evaluateCoupon } from "../utils/couponHelper.js";
 import { emitToAdmin } from "../utils/socket.js";
 import {
   notifyOrderCreated,
@@ -33,7 +34,13 @@ const deductInventoryStock = async (product, sku, qty, reason = "Product sale (O
     ];
     const inv = await Inventory.findOne({ $or: orConditions });
     if (inv) {
-      inv.currentStock = Math.max(0, (inv.currentStock || 0) - qty);
+      const freshProduct = await Product.findById(product._id);
+      if (freshProduct && Array.isArray(freshProduct.variants) && freshProduct.variants.length > 0) {
+        const remainingTotal = freshProduct.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+        inv.currentStock = remainingTotal;
+      } else {
+        inv.currentStock = Math.max(0, (inv.currentStock || 0) - qty);
+      }
       inv.status = calculateStatus(inv.currentStock, inv.reorderPoint);
       inv.movements.unshift({
         type: "out",
@@ -195,6 +202,7 @@ export const createOrder = asyncHandler(async (req, res) => {
   const taxRate = taxRateSetting ? Math.max(0, Number(taxRateSetting.value) || 0) : 0;
 
   const items = [];
+  const stockDeductions = [];
   let itemsSubtotal = 0;
   let itemCodChargeSum = 0;
   for (const line of cart.items) {
@@ -247,24 +255,12 @@ export const createOrder = asyncHandler(async (req, res) => {
     itemsSubtotal += price * qty;
     itemCodChargeSum += itemDeliveryCharge;
 
-    // Deduct stock on product variant atomically
-    await Product.updateOne(
-      { _id: product._id, "variants._id": variant._id },
-      { $inc: { "variants.$.currentStock": -qty } }
-    );
-
-    const remainingStock = Math.max(0, (variant.currentStock || 0) - qty);
-    notifyInventoryUpdated({
-      productId: product._id,
-      variantId: variant._id,
+    stockDeductions.push({
+      product,
+      variant,
       sku: line.sku,
-      currentStock: remainingStock,
-      reorderPoint: variant.reorderPoint || 10,
-      title: product.title,
+      qty,
     });
-
-    // Deduct stock on inventory item
-    await deductInventoryStock(product, line.sku, qty, "Product sale (Customer purchase)");
   }
 
   if (items.length === 0) {
@@ -286,34 +282,52 @@ export const createOrder = asyncHandler(async (req, res) => {
   let discountAmount = 0;
   const cleanCouponCode = couponCode && typeof couponCode === "string" && couponCode.trim() ? couponCode.trim().toUpperCase() : null;
   if (cleanCouponCode) {
-    const coupon = await Coupon.findOne({ code: cleanCouponCode, isActive: true });
-    if (
-      coupon &&
-      (!coupon.expiryDate || new Date(coupon.expiryDate) >= new Date()) &&
-      (coupon.usageLimit == null || coupon.usedCount < coupon.usageLimit)
-    ) {
-      const userRecord = (coupon.usedBy || []).find(
-        (u) => u.userId && u.userId.toString() === req.user._id.toString()
-      );
-      const userCount = userRecord ? userRecord.count : 0;
-      const maxPerUser = coupon.maxUsesPerUser || 1;
-
-      if (userCount < maxPerUser) {
-        if (coupon.discountType === "percentage") {
-          discountAmount = (itemsSubtotal * (coupon.discountValue || 0)) / 100;
-        } else {
-          discountAmount = Math.min(coupon.discountValue || 0, itemsSubtotal);
+    try {
+      const couponEval = await evaluateCoupon({
+        code: cleanCouponCode,
+        user: req.user,
+        subtotal: itemsSubtotal,
+        items: items,
+      });
+      if (couponEval.valid) {
+        discountAmount = couponEval.discountAmount || 0;
+        // Record usage
+        if (couponEval.isProductRule && couponEval.matchedProduct && couponEval.rule) {
+          couponEval.rule.used = (couponEval.rule.used || 0) + 1;
+          if (!couponEval.rule.usedBy) couponEval.rule.usedBy = [];
+          if (req.user?._id) {
+            const uRec = couponEval.rule.usedBy.find(
+              (u) => u.userId && u.userId.toString() === req.user._id.toString()
+            );
+            if (uRec) {
+              uRec.count = (uRec.count || 0) + 1;
+            } else {
+              couponEval.rule.usedBy.push({ userId: req.user._id, count: 1 });
+            }
+          }
+          if (typeof couponEval.matchedProduct.markModified === "function") {
+            couponEval.matchedProduct.markModified("referralCoupons");
+          }
+          await couponEval.matchedProduct.save();
+        } else if (couponEval.couponDoc) {
+          const cDoc = couponEval.couponDoc;
+          cDoc.usedCount = (cDoc.usedCount || 0) + 1;
+          if (!cDoc.usedBy) cDoc.usedBy = [];
+          if (req.user?._id) {
+            const uRec = cDoc.usedBy.find(
+              (u) => u.userId && u.userId.toString() === req.user._id.toString()
+            );
+            if (uRec) {
+              uRec.count = (uRec.count || 0) + 1;
+            } else {
+              cDoc.usedBy.push({ userId: req.user._id, count: 1 });
+            }
+          }
+          await cDoc.save();
         }
-        discountAmount = Math.min(discountAmount, itemsSubtotal);
-        coupon.usedCount = (coupon.usedCount || 0) + 1;
-        if (userRecord) {
-          userRecord.count += 1;
-        } else {
-          if (!coupon.usedBy) coupon.usedBy = [];
-          coupon.usedBy.push({ userId: req.user._id, count: 1 });
-        }
-        await coupon.save();
       }
+    } catch (couponErr) {
+      console.error("Error evaluating coupon during order creation:", couponErr);
     }
   }
   let customerDiscount = 0;
@@ -382,6 +396,24 @@ export const createOrder = asyncHandler(async (req, res) => {
     : "pending";
 
   const initialPaymentId = paymentId || (initialPaymentStatus === "paid" ? `PAY-${hexSuffix}` : undefined);
+
+  // Deduct stock only when order is ready to be created
+  for (const d of stockDeductions) {
+    await Product.updateOne(
+      { _id: d.product._id, "variants._id": d.variant._id },
+      { $inc: { "variants.$.currentStock": -d.qty } }
+    );
+    const remainingStock = Math.max(0, (d.variant.currentStock || 0) - d.qty);
+    notifyInventoryUpdated({
+      productId: d.product._id,
+      variantId: d.variant._id,
+      sku: d.sku,
+      currentStock: remainingStock,
+      reorderPoint: d.variant.reorderPoint || 10,
+      title: d.product.title,
+    });
+    await deductInventoryStock(d.product, d.sku, d.qty, "Product sale (Customer purchase)");
+  }
 
   const order = await Order.create({
     orderNumber,

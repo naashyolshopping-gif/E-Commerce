@@ -183,8 +183,11 @@ export function HomePage() {
 
   const getPopupImg = (url?: string) => {
     if (!url) return "/placeholder-image.jpg";
+    const base = (process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
+    if (url.includes("localhost:5000") || url.includes("127.0.0.1:5000")) {
+      return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, base);
+    }
     if (url.startsWith("http://") || url.startsWith("https://")) return url;
-    const base = process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com";
     return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
   };
 
