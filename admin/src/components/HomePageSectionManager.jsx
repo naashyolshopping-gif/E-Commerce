@@ -169,7 +169,7 @@ export default function HomePageSectionManager() {
   };
 
   const previewUrl =
-    import.meta.env.VITE_CLIENT_URL || "https://naashyol-frontend-client1.vercel.app";
+    import.meta.env.VITE_CLIENT_URL || "https://naashyol-frontend-client1.onrender.com";
 
   const filteredSections = sections.filter((s) => {
     const q = searchQuery.toLowerCase();
