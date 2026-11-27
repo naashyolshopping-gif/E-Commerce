@@ -741,6 +741,17 @@ export const recordVendorPayment = async (req, res) => {
         targetProduct.paidAmount = (Number(targetProduct.paidAmount) || 0) + numericAmount;
         if (paymentMethod) targetProduct.paymentMethod = paymentMethod;
         await targetProduct.save();
+      } else {
+        try {
+          const InventoryModel = (await import("../models/Inventory.js")).default;
+          const targetInv = await InventoryModel.findById(productId);
+          if (targetInv) {
+            prodName = targetInv.title || targetInv.name || "";
+            prodSku = targetInv.sku || "";
+            targetInv.paidAmount = (Number(targetInv.paidAmount) || 0) + numericAmount;
+            await targetInv.save();
+          }
+        } catch (_) {}
       }
     } else {
       // General payment: allocate to vendor's products with pending balance in order
@@ -820,6 +831,15 @@ export const deleteVendorPayment = async (req, res) => {
       if (prod) {
         prod.paidAmount = Math.max(0, (Number(prod.paidAmount) || 0) - payment.amount);
         await prod.save();
+      } else {
+        try {
+          const InventoryModel = (await import("../models/Inventory.js")).default;
+          const targetInv = await InventoryModel.findById(payment.product);
+          if (targetInv) {
+            targetInv.paidAmount = Math.max(0, (Number(targetInv.paidAmount) || 0) - payment.amount);
+            await targetInv.save();
+          }
+        } catch (_) {}
       }
     }
 

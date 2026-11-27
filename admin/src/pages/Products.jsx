@@ -1,6 +1,6 @@
 "use client";
 import { useState, useRef, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 
 import {
@@ -1039,7 +1039,7 @@ const cartesianHelper = (lists) => {
 // ─────────────────────────────────────────────────
 //  Add / Edit Product Modal
 // ─────────────────────────────────────────────────
-function ProductFormModal({ product, onClose, onSuccess }) {
+function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   const isEdit = !!product;
   const navigate = useNavigate();
   const { createProduct, updateProduct, loading, error } = useProductMutations({ onSuccess });
@@ -1530,7 +1530,7 @@ function ProductFormModal({ product, onClose, onSuccess }) {
   const [inventoryItems, setInventoryItems] = useState([]);
   const [inventoryLoading, setInventoryLoading] = useState(!isEdit);
   const [selectedInventoryId, setSelectedInventoryId] = useState(
-    product?.inventory?._id || product?.inventory || ""
+    initialInventoryId || product?.inventory?._id || product?.inventory || ""
   );
   const [selectedInventoryItem, setSelectedInventoryItem] = useState(null);
 
@@ -1541,26 +1541,34 @@ function ProductFormModal({ product, onClose, onSuccess }) {
         .then((res) => {
           const items = Array.isArray(res) ? res : (res.inventory || res.items || res.data || res.available || []);
           setInventoryItems(items);
+          const targetId = initialInventoryId || selectedInventoryId;
+          if (targetId) {
+            const match = items.find((i) => (i._id || i.id) === targetId);
+            if (match) {
+              handleSelectInventoryItem(targetId, items);
+            }
+          }
         })
         .catch((err) => {
           console.error("Failed to load inventory items:", err);
         })
         .finally(() => setInventoryLoading(false));
     }
-  }, [isEdit]);
+  }, [isEdit, initialInventoryId]);
 
   // Only show ready-to-add items (not already in product catalog)
   const readyInventoryItems = useMemo(() => {
     return (inventoryItems || []).filter((item) => !item.isAddedToProducts);
   }, [inventoryItems]);
 
-  const handleSelectInventoryItem = (invId) => {
+  const handleSelectInventoryItem = (invId, overrideList) => {
     setSelectedInventoryId(invId);
     if (!invId) {
       setSelectedInventoryItem(null);
       return;
     }
-    const item = inventoryItems.find((i) => (i._id || i.id) === invId);
+    const itemsList = Array.isArray(overrideList) ? overrideList : inventoryItems;
+    const item = itemsList.find((i) => (i._id || i.id) === invId);
     if (!item) return;
     setSelectedInventoryItem(item);
 
@@ -3532,8 +3540,18 @@ export default function Products() {
   const [categoryFilter, setCategoryFilter] = useState("All Categories");
   const [subcategoryFilter, setSubcategoryFilter] = useState("All Subcategories");
   const [statusFilter, setStatusFilter] = useState("All Status");
+  const location = useLocation();
   const [selectedProduct, setSelectedProduct] = useState(null); // { id, raw }
   const [showAddModal, setShowAddModal] = useState(false);
+  const [initialInventoryId, setInitialInventoryId] = useState(null);
+
+  useEffect(() => {
+    if (location.state?.addInventoryId) {
+      setInitialInventoryId(location.state.addInventoryId);
+      setShowAddModal(true);
+      window.history.replaceState({}, document.title);
+    }
+  }, [location.state]);
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
   const [openMenuId, setOpenMenuId] = useState(null);
@@ -3766,8 +3784,9 @@ export default function Products() {
         {/* Modals */}
         {showAddModal && (
           <ProductFormModal
-            onClose={() => setShowAddModal(false)}
-            onSuccess={() => { setShowAddModal(false); refetch(); }}
+            initialInventoryId={initialInventoryId}
+            onClose={() => { setShowAddModal(false); setInitialInventoryId(null); }}
+            onSuccess={() => { setShowAddModal(false); setInitialInventoryId(null); refetch(); }}
           />
         )}
         {editingProduct && (

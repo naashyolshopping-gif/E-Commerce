@@ -1,10 +1,13 @@
 import asyncHandler from "express-async-handler";
+import mongoose from "mongoose";
 import Inventory from "../models/Inventory.js";
 import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Warehouse from "../models/Warehouse.js";
 import Faq from "../models/Faq.js";
 import { notifyInventoryUpdated } from "../services/realtimeService.js";
+
+const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
 
 // Helper to determine status from stock
 export const calculateStatus = (stock, reorderPoint = 10) => {
@@ -268,10 +271,18 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
 
     // Resolve vendor if vendor name or ID is passed in brand or vendor
     let resolvedVendorId = null;
-    const vendorInput = (brand || vendor || "").toString().trim();
+    let resolvedBrand = (brand || "").trim();
+    const vendorInput = (vendor || brand || "").toString().trim();
     if (vendorInput) {
       if (mongoose.Types.ObjectId.isValid(vendorInput)) {
         resolvedVendorId = new mongoose.Types.ObjectId(vendorInput);
+        try {
+          const VendorModel = (await import("../models/Vendor.js")).default;
+          const foundVendor = await VendorModel.findById(resolvedVendorId);
+          if (foundVendor && !resolvedBrand) {
+            resolvedBrand = foundVendor.storeName || foundVendor.name || "Generic";
+          }
+        } catch (_) {}
       } else {
         const VendorModel = (await import("../models/Vendor.js")).default;
         const foundVendor = await VendorModel.findOne({
@@ -280,14 +291,17 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
             { name: { $regex: new RegExp(`^${escapeRegex(vendorInput)}$`, "i") } }
           ]
         });
-        if (foundVendor) resolvedVendorId = foundVendor._id;
+        if (foundVendor) {
+          resolvedVendorId = foundVendor._id;
+          if (!resolvedBrand) resolvedBrand = foundVendor.storeName || foundVendor.name || vendorInput;
+        }
       }
     }
 
     const newItem = await Inventory.create({
       title: itemTitle,
       sku: itemSku,
-      brand: brand || vendor || "Generic",
+      brand: resolvedBrand || brand || vendor || "Generic",
       vendor: resolvedVendorId,
       category: category || null,
       categoryName: resolvedCategoryName,
@@ -313,12 +327,17 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
         {
           type: "in",
           units: stockQty,
-          reason: "Initial warehouse intake",
+          reason: req.body.reason || (resolvedVendorId ? "Supplier shipment from vendor" : "Initial warehouse intake"),
           by: req.user?.name || "Admin User",
           date: new Date(),
         },
       ],
     });
+
+    // Notify realtime listeners
+    try {
+      notifyInventoryUpdated({ action: "create", item: newItem });
+    } catch (_) {}
 
     // Update Warehouse currentOccupancy if warehouse is provided
     if (newItem.warehouse && stockQty > 0) {

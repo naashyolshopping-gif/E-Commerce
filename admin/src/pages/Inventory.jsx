@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { inventoryAPI, categoriesAPI, vendorsAPI, warehousesAPI, uploadAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
@@ -2038,6 +2039,7 @@ function AdjustModal({ item, onClose, onConfirm }) {
 
 /* ─── MAIN PAGE ─── */
 export default function InventoryManagement() {
+  const navigate = useNavigate();
   const [data, setData] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
@@ -2492,12 +2494,56 @@ export default function InventoryManagement() {
                           </button>
                         </div>
                       ) : (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600, background: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe" }}>
-                          Ready for Product Catalog
-                        </span>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600, background: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe" }}>
+                            Ready for Product Catalog
+                          </span>
+                          <button
+                            type="button"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              background: "#f97316",
+                              border: "none",
+                              borderRadius: 999,
+                              padding: "3px 12px",
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: "#fff",
+                              cursor: "pointer",
+                              boxShadow: "0 1px 2px rgba(249,115,22,0.3)"
+                            }}
+                            title="Add this inventory product to store products catalog"
+                            onClick={() => navigate("/products", { state: { addInventoryId: item.id } })}
+                          >
+                            <Plus size={13} color="#fff" /> Add to Products
+                          </button>
+                        </div>
                       )}
                     </div>
                     <div className="inv-row-buttons" style={{ display: "flex", gap: 8 }}>
+                      {!item.isAddedToProducts && (
+                        <button
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            border: "1px solid #f97316",
+                            borderRadius: 8,
+                            padding: "7px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: "#ea580c",
+                            background: "#fff7ed",
+                            cursor: "pointer",
+                          }}
+                          onClick={() => navigate("/products", { state: { addInventoryId: item.id } })}
+                          title="Add to Product Catalog"
+                        >
+                          <Plus size={14} color="#ea580c" />Add to Products
+                        </button>
+                      )}
                       <button style={btnRowDetails} onClick={() => setDetailItem(item)}>
                         <Eye size={14} color="#111827" />Details
                       </button>

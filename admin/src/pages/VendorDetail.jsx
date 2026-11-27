@@ -1371,59 +1371,31 @@ export default function VendorDetail({ initialTab }) {
 
     setSavingProduct(true);
     try {
-      // 1. Create in Inventory
-      let invId = null;
-      try {
-        const invRes = await inventoryAPI.create({
-          title: newProduct.name,
-          sku: newProduct.sku,
-          brand: vendorName,
-          category: categoryId,
-          categoryName: newProduct.category,
-          subCategory: newProduct.subCategory || "",
-          warehouse: selectedWh,
-          currentStock: pStock,
-          purchasedStock: pStock,
-          price: pPrice,
-          paidAmount: pPaid,
-          description: newProduct.description || "",
-        });
-        invId = invRes?.item?._id || invRes?._id || null;
-      } catch (invErr) {
-        console.warn("Inventory create notice:", invErr?.message);
-      }
-
-      // 2. Create in Products so it permanently persists in MongoDB
-      const prodPayload = {
+      // 1. Create in Inventory (User requirement: purchased vendor products must appear in Inventory first, and only be available on client side after manually added to Products catalog)
+      const invRes = await inventoryAPI.create({
         title: newProduct.name,
+        sku: newProduct.sku,
         brand: vendorName,
         vendor: vendorId,
-        vendorId: vendorId,
         category: categoryId,
+        categoryName: newProduct.category,
         subCategory: newProduct.subCategory || "",
         warehouse: selectedWh,
+        currentStock: pStock,
+        purchasedStock: pStock,
         price: pPrice,
         paidAmount: pPaid,
-        purchasedStock: pStock,
-        paymentMethod: newProduct.paymentMethod || "Bank Transfer",
         description: newProduct.description || "",
-        inventoryId: invId,
-        variants: [
-          {
-            sku: newProduct.sku,
-            sellingPrice: pPrice,
-            currentStock: pStock,
-            currentVendor: vendorId,
-            isActive: true,
-          }
-        ],
-      };
-      const createdProd = await productsAPI.create(prodPayload);
+        reason: `Supplier shipment from ${vendorName}`,
+      });
+      const invId = invRes?.item?._id || invRes?._id || null;
+
+      // 2. Record initial advance payment to vendor if paidAmount > 0
       if (pPaid > 0 && vendorId) {
         try {
           await vendorsAPI.recordPayment(vendorId, {
             amount: pPaid,
-            productId: createdProd?._id || createdProd?.product?._id || null,
+            productId: invId,
             paymentMethod: newProduct.paymentMethod || "Bank Transfer",
             referenceNumber: `INIT-VP-${Date.now().toString().slice(-6)}`,
             notes: `Initial advance payment on purchase of ${newProduct.name}`,
@@ -1431,7 +1403,7 @@ export default function VendorDetail({ initialTab }) {
         } catch (_) {}
       }
 
-      // 3. Item 8: Update warehouse occupancy automatically
+      // 3. Update warehouse occupancy automatically
       if (selectedWh) {
         try {
           const whObj = warehouses.find(w => w.name === selectedWh || w._id === selectedWh);
@@ -1445,7 +1417,7 @@ export default function VendorDetail({ initialTab }) {
         }
       }
 
-      toast.success("Purchased product recorded and saved to database successfully!");
+      toast.success("Purchased product recorded to Inventory successfully! Go to Products page to add it to catalog.");
       setNewProduct({ name:"", sku:"", category:"", subCategory:"", warehouse:"", price:"", stock:"", paidAmount:"", paymentMethod:"Bank Transfer", description:"" });
       setShowAddProduct(false);
 
@@ -1864,8 +1836,19 @@ export default function VendorDetail({ initialTab }) {
                     products.map(p => (
                       <tr key={p.id} className="vd2-tr">
                         <td className="vd2-td">
-                          <div style={{ fontWeight:600, color:"#111" }}>{p.name}</div>
-                          <div style={{ fontSize:11, color:"#9ca3af" }}>{p.warehouse}</div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span style={{ fontWeight:600, color:"#111" }}>{p.name}</span>
+                            {p.isInventoryItem ? (
+                              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe" }}>
+                                In Inventory
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#ecfdf5", color: "#059669", border: "1px solid #a7f3d0" }}>
+                                In Catalog
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize:11, color:"#9ca3af" }}>{p.warehouse} • SKU: {p.sku}</div>
                         </td>
                         <td className="vd2-td">
                           <Badge label={p.category}
@@ -1887,6 +1870,29 @@ export default function VendorDetail({ initialTab }) {
                         </td>
                         <td className="vd2-td">
                           <div style={{ display:"flex", alignItems:"center", gap:4 }}>
+                            {p.isInventoryItem && (
+                              <button
+                                type="button"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  background: "#f97316",
+                                  color: "#fff",
+                                  border: "none",
+                                  borderRadius: 6,
+                                  padding: "4px 8px",
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  whiteSpace: "nowrap"
+                                }}
+                                title="Add this purchased product to the Store Catalog"
+                                onClick={() => navigate("/products", { state: { addInventoryId: p.id } })}
+                              >
+                                <Plus size={12} /> Add to Catalog
+                              </button>
+                            )}
                             <IconBtn icon={<Eye size={16}/>} title="View Details"
                               onClick={() => { setSelectedProduct(p); setShowViewProduct(true); }} />
                             <IconBtn icon={<Pencil size={16}/>} title="Edit Product"
