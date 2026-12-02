@@ -221,20 +221,20 @@ export function ProductCard({
 
   return (
     <>
-      <Link href={`/products/${product.id}`} className="block group">
+      <Link href={`/products/${product.id}`} className="block group h-full w-full">
         <div
           className={`glass-card rounded-xl sm:rounded-2xl overflow-hidden transition-all duration-300 h-full flex flex-col ${
-            variant === "compact" ? "p-2 sm:p-3" : "p-3 sm:p-4"
+            variant === "compact" ? "p-2 sm:p-3" : "p-2.5 sm:p-4"
           }`}
         >
           {/* Product Image Container */}
-          <div className="relative mb-3 sm:mb-4 rounded-lg sm:rounded-xl overflow-hidden bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900">
-            <div className="aspect-square relative">
+          <div className="relative mb-2 sm:mb-3.5 rounded-lg sm:rounded-xl overflow-hidden bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900 shrink-0">
+            <div className="aspect-square relative w-full overflow-hidden">
               {/* Product Image */}
               <ImageWithFallback
                 src={product.image}
                 alt={product.name}
-                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
               />
 
               {/* Top-Right: Translucent Sleek Action Buttons (Like & Share) */}
@@ -306,14 +306,14 @@ export function ProductCard({
           </div>
 
           {/* Product Info */}
-          <div className="flex-1 flex flex-col space-y-2 sm:space-y-3">
+          <div className="flex-1 flex flex-col space-y-1.5 sm:space-y-2.5">
             {/* Category */}
-            <span className="text-[10px] sm:text-xs text-[var(--primary-color)] font-semibold uppercase tracking-wide">
+            <span className="text-[10px] sm:text-xs text-[var(--primary-color)] font-semibold uppercase tracking-wide truncate">
               {product.category}
             </span>
 
             {/* Product Name */}
-            <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2 min-h-[2.5rem] sm:min-h-[3rem] leading-snug">
+            <h3 className="text-xs sm:text-base font-semibold text-foreground line-clamp-2 min-h-[2rem] sm:min-h-[3rem] leading-snug">
               {product.name}
             </h3>
 
@@ -325,45 +325,50 @@ export function ProductCard({
               </span>
             </div>
 
-            {/* Price Section */}
-            <div className="flex items-end justify-between pt-1 sm:pt-2 mt-auto">
-              <div className="flex flex-col gap-0.5 sm:gap-1">
-                <span className="text-base sm:text-xl font-bold text-[var(--primary-color)]">
-                  AED {priceNum.toFixed(2)}
-                </span>
-                {hasDiscount && (
-                  <span className="text-[11px] sm:text-xs text-muted-foreground line-through">
-                    AED {origPriceNum.toFixed(2)}
+            {/* Price Section (Flipkart-style: ↓X% OriginalPrice SellingPrice) */}
+            <div className="flex flex-col justify-start gap-1 pt-1 sm:pt-2 mt-auto min-h-[44px] sm:min-h-[58px]">
+              <div className="flex flex-wrap items-baseline gap-1 sm:gap-2">
+                {hasDiscount && discountPercentage > 0 && (
+                  <span className="text-[11px] sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                    ↓{discountPercentage}%
                   </span>
                 )}
+                {hasDiscount && (
+                  <span className="text-[11px] sm:text-sm text-muted-foreground line-through font-medium">
+                    AED {origPriceNum.toFixed(origPriceNum % 1 === 0 ? 0 : 2)}
+                  </span>
+                )}
+                <span className="text-sm sm:text-xl font-extrabold text-foreground">
+                  AED {priceNum.toFixed(priceNum % 1 === 0 ? 0 : 2)}
+                </span>
               </div>
               {hasDiscount && (
-                <div className="bg-green-50 dark:bg-green-900/20 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg">
-                  <span className="text-[10px] sm:text-xs font-bold text-green-600 dark:text-green-400">
-                    SAVE AED {(origPriceNum - priceNum).toFixed(2)}
+                <div className="inline-flex w-fit bg-emerald-50 dark:bg-emerald-950/40 px-1.5 sm:px-2 py-0.5 rounded-md">
+                  <span className="text-[10px] sm:text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    Save AED {(origPriceNum - priceNum).toFixed(2)}
                   </span>
                 </div>
               )}
             </div>
 
             {/* Action Buttons: Add to Cart & Buy Now */}
-            <div className="grid grid-cols-2 gap-2 mt-2 sm:mt-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 mt-2 sm:mt-3 pt-1">
               <Button
                 onClick={handleAddToCart}
                 disabled={!inStock || isAddingToCart}
                 variant="outline"
-                className="w-full h-8 sm:h-9 text-[11px] sm:text-xs font-semibold border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 px-1"
+                className="w-full h-8 sm:h-9 text-xs font-semibold bg-orange-500/12 dark:bg-orange-500/15 border border-orange-500/60 text-orange-600 dark:text-orange-300 hover:bg-orange-500/20 hover:border-orange-500 px-2 gap-1.5 shadow-xs"
               >
-                <ShoppingCart className="size-3 mr-1 shrink-0" />
-                <span className="truncate">{!inStock ? "Out of Stock" : isAddingToCart ? "Adding..." : "Add to Cart"}</span>
+                <ShoppingCart className="size-3.5 shrink-0" />
+                <span className="whitespace-nowrap">{!inStock ? "Out of Stock" : isAddingToCart ? "Adding..." : "Add to Cart"}</span>
               </Button>
               <Button
                 onClick={handleBuyNow}
                 disabled={!inStock || isBuyingNow}
-                className="w-full h-8 sm:h-9 text-[11px] sm:text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-sm px-1 border-0"
+                className="w-full h-8 sm:h-9 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-sm px-2 gap-1.5 border-0"
               >
-                <Zap className="size-3 mr-1 shrink-0 fill-white" />
-                <span className="truncate">{isBuyingNow ? "Opening..." : "Buy Now"}</span>
+                <Zap className="size-3.5 shrink-0 fill-white" />
+                <span className="whitespace-nowrap">{isBuyingNow ? "Opening..." : "Buy Now"}</span>
               </Button>
             </div>
           </div>
@@ -412,18 +417,20 @@ export function ProductCard({
                 </div>
 
                 {/* Price */}
-                <div className="flex items-center gap-3">
-                  <span className="text-3xl font-bold text-[var(--primary-color)]">
-                    ${priceNum.toFixed(2)}
-                  </span>
-                  {hasDiscount && (
-                    <>
-                      <span className="text-xl text-muted-foreground line-through">
-                        ${origPriceNum.toFixed(2)}
-                      </span>
-                      <Badge className="bg-green-500">-{discountPercentage}%</Badge>
-                    </>
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  {hasDiscount && discountPercentage > 0 && (
+                    <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
+                      ↓{discountPercentage}%
+                    </span>
                   )}
+                  {hasDiscount && (
+                    <span className="text-xl text-muted-foreground line-through font-medium">
+                      AED {origPriceNum.toFixed(origPriceNum % 1 === 0 ? 0 : 2)}
+                    </span>
+                  )}
+                  <span className="text-3xl font-extrabold text-foreground">
+                    AED {priceNum.toFixed(priceNum % 1 === 0 ? 0 : 2)}
+                  </span>
                 </div>
 
                 {/* Description */}

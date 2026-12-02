@@ -286,6 +286,7 @@ export const notifyReviewCreated = (review, product) => {
     rating: review.rating,
     comment: review.comment,
     title: review.title,
+    images: review.images || [],
     user: review.user,
     createdAt: review.createdAt || new Date(),
   };
@@ -333,6 +334,38 @@ export const notifyReviewDeleted = (reviewId, productId, product) => {
       productRating: product?.modeRating || product?.averageRating,
       totalReviews: product?.totalReviews,
     });
+  }
+};
+
+export const notifySupportTicketCreated = (ticket) => {
+  emitToAdmins(EVENTS.SUPPORT_TICKET_CREATED, ticket._id, ticket);
+  const customerId = ticket.userId?._id || ticket.userId;
+  if (customerId) {
+    emitToCustomer(customerId, EVENTS.SUPPORT_TICKET_CREATED, ticket._id, ticket);
+  }
+};
+
+export const notifySupportMessage = (ticket, latestMessage, senderRole = "user") => {
+  const payload = {
+    ticketId: String(ticket._id),
+    ticket,
+    message: latestMessage,
+    senderRole,
+  };
+
+  emitToAdmins(EVENTS.SUPPORT_MESSAGE_RECEIVED, ticket._id, payload);
+
+  const customerId = ticket.userId?._id || ticket.userId;
+  if (customerId) {
+    emitToCustomer(customerId, EVENTS.SUPPORT_MESSAGE_RECEIVED, ticket._id, payload);
+  }
+};
+
+export const notifySupportTicketUpdated = (ticket) => {
+  emitToAdmins(EVENTS.SUPPORT_TICKET_UPDATED, ticket._id, ticket);
+  const customerId = ticket.userId?._id || ticket.userId;
+  if (customerId) {
+    emitToCustomer(customerId, EVENTS.SUPPORT_TICKET_UPDATED, ticket._id, ticket);
   }
 };
 
@@ -399,5 +432,8 @@ export default {
   notifyReviewCreated,
   notifyReviewUpdated,
   notifyReviewDeleted,
+  notifySupportTicketCreated,
+  notifySupportMessage,
+  notifySupportTicketUpdated,
   sendRealtimeNotification,
 };

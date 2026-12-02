@@ -6,12 +6,22 @@ import { logTransaction } from "./transactionController.js";
 import { getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import generateToken from "../utils/generateToken.js";
-import { formatPhoneNumber } from "../utils/formatPhoneNumber.js";
+import { formatPhoneNumber, buildPhoneLookupQuery } from "../utils/formatPhoneNumber.js";
 import { sendWhatsappOTP } from "../utils/whatsappService.js";
+import { notifyCustomerRegistered, sendRealtimeNotification } from "../services/realtimeService.js";
 
 // Helper to generate dynamic 6-digit OTP
 const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
+};
+
+const isRegisteredAccount = (user) => {
+  if (!user) return false;
+  return Boolean(
+    user.password ||
+      (user.isPhoneVerified && (user.email || (user.name && user.name !== "WhatsApp User"))) ||
+      user.isVerified
+  );
 };
 
 /**
@@ -24,17 +34,14 @@ export const phonePasswordLogin = async (req, res) => {
       return res.status(400).json({ message: "Phone number and password are required" });
     }
 
-    const formattedPhone = formatPhoneNumber(phone);
-    const digitsOnly = formattedPhone.replace(/\D/g, "");
-    // Find user by normalized phone, digits only, or exact input
-    const user = await User.findOne({
-      $or: [
-        { phone: formattedPhone },
-        { phone: digitsOnly },
-        { phone: `+${digitsOnly}` },
-        { phone: phone.toString().trim() }
-      ],
-    }).select("+password");
+    const { formattedPhone, query } = buildPhoneLookupQuery(phone);
+    // Find user by normalized phone, digits only, spaced/legacy formatting, or national number
+    const candidates = await User.find(query).select("+password");
+    // Prefer a fully registered account (with password/verified) if multiple legacy docs exist
+    const user =
+      candidates.find((u) => isRegisteredAccount(u)) ||
+      candidates[0] ||
+      null;
 
     if (!user) {
       return res.status(404).json({ message: "User does not exist, please create an account", userNotFound: true });
@@ -55,8 +62,20 @@ export const phonePasswordLogin = async (req, res) => {
       return res.status(401).json({ message: "Invalid phone number or password" });
     }
 
+    let needsSave = false;
     if (!user.referralCode) {
       user.referralCode = crypto.randomBytes(4).toString("hex").toUpperCase();
+      needsSave = true;
+    }
+    // Canonicalize stored phone number to strict E.164 if no conflicting user owns it
+    if (formattedPhone && user.phone !== formattedPhone) {
+      const conflict = await User.findOne({ phone: formattedPhone, _id: { $ne: user._id } }).lean();
+      if (!conflict) {
+        user.phone = formattedPhone;
+        needsSave = true;
+      }
+    }
+    if (needsSave) {
       await user.save();
     }
 
@@ -74,6 +93,7 @@ export const phonePasswordLogin = async (req, res) => {
         role: user.role,
         isPhoneVerified: user.isPhoneVerified,
         referralCode: user.referralCode,
+        referredBy: user.referredBy || null,
         referralPoints: user.referralPoints || user.walletBalance || 0,
         referralCount: user.referralCount || 0,
         walletBalance: user.walletBalance,
@@ -97,23 +117,20 @@ export const sendRegistrationOTP = async (req, res) => {
       return res.status(400).json({ message: "Phone number is required" });
     }
 
-    const formattedPhone = formatPhoneNumber(phone);
-    const digitsOnly = formattedPhone.replace(/\D/g, "");
-    let user = await User.findOne({
-      $or: [
-        { phone: formattedPhone },
-        { phone: digitsOnly },
-        { phone: `+${digitsOnly}` },
-        { phone: phone.toString().trim() }
-      ],
-    });
+    const { formattedPhone, query } = buildPhoneLookupQuery(phone);
+    // IMPORTANT: select("+password") so we reliably detect already-registered users!
+    const existingMatches = await User.find(query).select("+password");
 
-    // If user already fully registered with verified phone and password
-    if (user && user.isPhoneVerified && user.password) {
+    // Block registration if ANY matching user is already registered
+    const registeredUser = existingMatches.find((u) => isRegisteredAccount(u));
+    if (registeredUser) {
       return res.status(400).json({
         message: "This phone number is already registered. Please login with your password.",
+        alreadyRegistered: true,
       });
     }
+
+    let user = existingMatches[0] || null;
 
     // Cooldown check (prevent spamming resend within cooldown, reduced to 10s for testing)
     if (user?.otpResendAfter && user.otpResendAfter > Date.now()) {
@@ -196,16 +213,18 @@ export const verifyRegistrationOTP = async (req, res) => {
       return res.status(400).json({ message: "Password must be at least 6 characters" });
     }
 
-    const formattedPhone = formatPhoneNumber(phone);
-    const digitsOnly = formattedPhone.replace(/\D/g, "");
-    const user = await User.findOne({
-      $or: [
-        { phone: formattedPhone },
-        { phone: digitsOnly },
-        { phone: `+${digitsOnly}` },
-        { phone: phone.toString().trim() }
-      ],
-    }).select("+otp");
+    const { formattedPhone, query } = buildPhoneLookupQuery(phone);
+    const matches = await User.find(query).select("+otp +password");
+
+    // Double-check that no already-registered account owns this phone number
+    if (matches.some((u) => isRegisteredAccount(u))) {
+      return res.status(400).json({
+        message: "This phone number is already registered. Please login with your password.",
+        alreadyRegistered: true,
+      });
+    }
+
+    const user = matches[0] || null;
 
     if (!user) {
       return res.status(404).json({ message: "Registration session not found. Please request OTP first." });
@@ -255,6 +274,7 @@ export const verifyRegistrationOTP = async (req, res) => {
     }
 
     // Save final details
+    user.phone = formattedPhone;
     user.name = name.trim();
     user.email = normalizedEmail;
     user.password = password; // pre-save hook will hash it
@@ -279,7 +299,7 @@ export const verifyRegistrationOTP = async (req, res) => {
 
         try {
           await Referral.findOneAndUpdate(
-            { referredUser: user._id },
+            { referredUser: user._id, type: "general" },
             {
               referrer: referrer._id,
               referredUser: user._id,
@@ -312,6 +332,15 @@ export const verifyRegistrationOTP = async (req, res) => {
       }
     }
 
+    notifyCustomerRegistered(user);
+    sendRealtimeNotification({
+      isAdmin: true,
+      title: "New Customer Registered",
+      message: `${user.name} (${user.phone || user.email}) just registered an account.`,
+      type: "customer",
+      link: "/customers",
+    }).catch(() => {});
+
     const token = generateToken(user._id);
 
     return res.status(201).json({
@@ -326,6 +355,7 @@ export const verifyRegistrationOTP = async (req, res) => {
         role: user.role,
         isPhoneVerified: user.isPhoneVerified,
         referralCode: user.referralCode,
+        referredBy: user.referredBy || null,
         referralPoints: user.referralPoints || user.walletBalance || 0,
         referralCount: user.referralCount || 0,
         walletBalance: user.walletBalance,
@@ -349,16 +379,9 @@ export const forgotPasswordWhatsapp = async (req, res) => {
       return res.status(400).json({ message: "Phone number is required" });
     }
 
-    const formattedPhone = formatPhoneNumber(phone);
-    const digitsOnly = formattedPhone.replace(/\D/g, "");
-    const user = await User.findOne({
-      $or: [
-        { phone: formattedPhone },
-        { phone: digitsOnly },
-        { phone: `+${digitsOnly}` },
-        { phone: phone.toString().trim() }
-      ],
-    });
+    const { formattedPhone, query } = buildPhoneLookupQuery(phone);
+    const candidates = await User.find(query).select("+password");
+    const user = candidates.find((u) => isRegisteredAccount(u)) || candidates[0] || null;
 
     if (!user) {
       return res.status(404).json({ message: "User with this WhatsApp number not found" });
@@ -419,16 +442,9 @@ export const resetPasswordWhatsapp = async (req, res) => {
       return res.status(400).json({ message: "New password must be at least 6 characters" });
     }
 
-    const formattedPhone = formatPhoneNumber(phone);
-    const digitsOnly = formattedPhone.replace(/\D/g, "");
-    const user = await User.findOne({
-      $or: [
-        { phone: formattedPhone },
-        { phone: digitsOnly },
-        { phone: `+${digitsOnly}` },
-        { phone: phone.toString().trim() }
-      ],
-    }).select("+otp");
+    const { query } = buildPhoneLookupQuery(phone);
+    const candidates = await User.find(query).select("+otp +password");
+    const user = candidates.find((u) => u.otp) || candidates[0] || null;
 
     if (!user || !user.otp || user.otpExpiry < Date.now()) {
       return res.status(400).json({ message: "Invalid or expired OTP" });

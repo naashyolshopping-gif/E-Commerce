@@ -125,8 +125,40 @@ export function CheckoutPage() {
   const handleRemoveCoupon = () => {
     setAppliedCoupon(null);
     setCouponCode("");
+    try {
+      sessionStorage.removeItem("nashyol_applied_coupon");
+    } catch {}
     toast.info("Coupon removed");
   };
+
+  // Auto-apply coupon carried over from Cart or Product Detail page
+  useEffect(() => {
+    if (items.length === 0 || subtotal <= 0 || appliedCoupon) return;
+    const savedCode = typeof window !== "undefined" ? sessionStorage.getItem("nashyol_applied_coupon") : null;
+    if (!savedCode) return;
+
+    setCouponCode(savedCode.toUpperCase());
+    couponsApi
+      .validate(savedCode, subtotal, items)
+      .then((res) => {
+        if (res && res.valid) {
+          setAppliedCoupon({
+            code: (res.code || savedCode).toUpperCase(),
+            discountAmount: Number(res.discountAmount) || 0,
+            discountType: res.discountType,
+            discountValue: res.discountValue,
+            applicableType: res.applicableType,
+            targetName: res.targetName,
+            couponType: res.couponType,
+            description: res.description,
+            usageLimit: res.usageLimit,
+            usedCount: res.usedCount,
+            maxUsesPerUser: res.maxUsesPerUser,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [subtotal, items.length]);
 
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -186,11 +218,11 @@ export function CheckoutPage() {
             const saved = items.find((a: any) => a.isDefault) || items[0];
             if (saved && (saved.street || saved.city || saved.state || saved.pincode)) {
               setSelectedAddressId(saved._id || "default");
-              if (saved.fullName) {
-                const parts = saved.fullName.split(" ");
-                setFirstName(parts[0] || "");
-                setLastName(parts.slice(1).join(" ") || "");
-              }
+              const parts = (saved.fullName || "").trim().split(/\s+/).filter(Boolean);
+              const fName = (saved.firstName || parts[0] || "").trim();
+              const lName = (saved.lastName || parts.slice(1).join(" ") || "").trim();
+              if (fName) setFirstName(fName);
+              if (lName) setLastName(lName);
               if (saved.phone) setPhone(saved.phone);
               setAddress(saved.street || "");
               setCity(saved.city || "");
@@ -230,11 +262,11 @@ export function CheckoutPage() {
     }
     const found = savedAddresses.find((a: any) => (a._id || a.id) === addrId);
     if (found) {
-      if (found.fullName) {
-        const parts = found.fullName.split(" ");
-        setFirstName(parts[0] || "");
-        setLastName(parts.slice(1).join(" ") || "");
-      }
+      const parts = (found.fullName || "").trim().split(/\s+/).filter(Boolean);
+      const fName = (found.firstName || parts[0] || "").trim();
+      const lName = (found.lastName || parts.slice(1).join(" ") || "").trim();
+      setFirstName(fName);
+      setLastName(lName);
       if (found.phone) setPhone(found.phone);
       setAddress(found.street || "");
       setCity(found.city || "");
@@ -282,7 +314,9 @@ export function CheckoutPage() {
     try {
       if (user && saveAddressToProfile && selectedAddressId === "new") {
         addressesApi.add({
-          fullName: `${firstName} ${lastName}`.trim(),
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          fullName: `${firstName.trim()} ${lastName.trim()}`.trim(),
           phone,
           street: address,
           city,
@@ -368,6 +402,9 @@ export function CheckoutPage() {
       };
 
       localStorage.setItem("lastOrder", JSON.stringify(placedOrder));
+      try {
+        sessionStorage.removeItem("nashyol_applied_coupon");
+      } catch {}
       clearCart();
       router.push("/order-success");
     } catch (err: any) {

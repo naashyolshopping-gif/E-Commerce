@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from "react";
 import { useAuth } from "./AuthContext";
 import { cartApi } from "@/services/api";
 
@@ -58,13 +58,18 @@ function mapApiItemToCartItem(apiItem: any): CartItem {
 export function CartProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth();
   const [items, setItems] = useState<CartItem[]>([]);
-  const [subtotal, setSubtotal] = useState(0);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const pendingQtyTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const itemsRef = useRef<CartItem[]>([]);
 
-  const calculateSubtotal = (cartItems: CartItem[]) => {
-    return cartItems.reduce((acc, i) => acc + i.price * i.quantity, 0);
-  };
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  const subtotal = useMemo(() => {
+    return items.reduce((acc, i) => acc + (Number(i.price) || 0) * (Number(i.quantity) || 0), 0);
+  }, [items]);
 
   const refreshCart = useCallback(async () => {
     if (!token) return;
@@ -72,11 +77,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const data = await cartApi.get();
       const mapped = (data.items || []).map(mapApiItemToCartItem);
       setItems(mapped);
-      setSubtotal(data.subtotal ?? calculateSubtotal(mapped));
       setIsLoaded(true);
     } catch {
       setItems([]);
-      setSubtotal(0);
       setIsLoaded(true);
     }
   }, [token]);
@@ -92,7 +95,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
           const parsed = JSON.parse(localCart);
           const cartItems = parsed.items || [];
           setItems(cartItems);
-          setSubtotal(parsed.subtotal || calculateSubtotal(cartItems));
         } catch {}
       }
       setIsLoaded(true);
@@ -102,11 +104,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // Persist local cart
   useEffect(() => {
     if (isLoaded && !token) {
-      const sub = calculateSubtotal(items);
-      setSubtotal(sub);
-      localStorage.setItem("cart", JSON.stringify({ items, subtotal: sub }));
+      localStorage.setItem("cart", JSON.stringify({ items, subtotal }));
     }
-  }, [items, token, isLoaded]);
+  }, [items, subtotal, token, isLoaded]);
 
   const addItem = useCallback(
     async (
@@ -118,8 +118,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     ) => {
       const attributes = fallbackItem?.variant?.attributes;
       const prefCode = typeof window !== "undefined" ? localStorage.getItem("nashyol_pref_" + productId) : null;
+      const previousItems = itemsRef.current;
 
-      // Optimistic instant local update
+      // Instant optimistic UI update + immediate drawer open (no network delay!)
       if (fallbackItem) {
         setItems((prev) => {
           const existing = prev.find((i) => i.id === productId && i.sku === sku);
@@ -134,18 +135,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      if (openDrawer) {
+        setIsDrawerOpen(true);
+      }
+
       if (token) {
         try {
           const varId = fallbackItem?.variant?._id || fallbackItem?.variant?.id;
           await cartApi.add(productId, sku, quantity, attributes, prefCode || undefined, varId);
+          // Background reconcile without blocking UI
           refreshCart().catch(() => {});
         } catch (e: any) {
+          // Roll back optimistic state on server rejection (e.g. out of stock)
+          setItems(previousItems);
+          refreshCart().catch(() => {});
           throw new Error(e instanceof Error ? e.message : "Failed to add item to cart");
         }
-      }
-
-      if (openDrawer) {
-        setIsDrawerOpen(true);
       }
     },
     [token, refreshCart]
@@ -153,14 +158,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const removeItem = useCallback(
     async (productId: string, sku: string) => {
+      const timerKey = `${productId}::${sku}`;
+      const existingTimer = pendingQtyTimers.current.get(timerKey);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        pendingQtyTimers.current.delete(timerKey);
+      }
+
+      const previousItems = itemsRef.current;
+      // Instant optimistic removal
       setItems((prev) => prev.filter((i) => !(i.id === productId && (!sku || i.sku === sku))));
       if (token) {
         try {
           await cartApi.remove(productId, sku);
-          await refreshCart();
         } catch (e) {
           console.error("Failed to remove item from cart:", e);
-          await refreshCart();
+          setItems(previousItems);
+          refreshCart().catch(() => {});
         }
       }
     },
@@ -173,17 +187,31 @@ export function CartProvider({ children }: { children: ReactNode }) {
         await removeItem(productId, sku);
         return;
       }
+
+      // Instant optimistic quantity update (zero lag on rapid +/- clicks)
+      setItems((prev) =>
+        prev.map((i) => (i.id === productId && i.sku === sku ? { ...i, quantity } : i))
+      );
+
       if (token) {
-        try {
-          await cartApi.update(productId, sku, quantity);
-          await refreshCart();
-        } catch (e) {
-          throw e;
-        }
-      } else {
-        setItems((prev) =>
-          prev.map((i) => (i.id === productId && i.sku === sku ? { ...i, quantity } : i))
-        );
+        const timerKey = `${productId}::${sku}`;
+        const existingTimer = pendingQtyTimers.current.get(timerKey);
+        if (existingTimer) clearTimeout(existingTimer);
+
+        return new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(async () => {
+            pendingQtyTimers.current.delete(timerKey);
+            try {
+              await cartApi.update(productId, sku, quantity);
+              resolve();
+            } catch (e) {
+              // Sync accurate server stock/quantity on error
+              refreshCart().catch(() => {});
+              reject(e);
+            }
+          }, 220);
+          pendingQtyTimers.current.set(timerKey, timer);
+        });
       }
     },
     [token, refreshCart, removeItem]
@@ -192,8 +220,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const openDrawer = () => setIsDrawerOpen(true);
   const closeDrawer = () => setIsDrawerOpen(false);
   const clearCart = useCallback(() => {
+    pendingQtyTimers.current.forEach((t) => clearTimeout(t));
+    pendingQtyTimers.current.clear();
     setItems([]);
-    setSubtotal(0);
     if (typeof window !== "undefined") {
       localStorage.removeItem("cart");
     }

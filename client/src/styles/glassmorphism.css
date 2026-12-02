@@ -615,7 +615,7 @@ html {
 
 /* Touch scrolling performance */
 * {
-  -webkit-tap-highlight-color: rgba(247, 147, 26, 0.1);
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Scale animations for premium feel */

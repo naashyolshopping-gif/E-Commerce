@@ -98,7 +98,6 @@ const request = async (method, path, body = undefined, isRetry = false) => {
 // ─────────────────────────────────────────────
 export const authAPI = {
   login: (email, password) => request("POST", "/auth/login", { email, password }),
-  verify2FA: (email, code) => request("POST", "/auth/verify-2fa", { email, code }),
   register: (data) => request("POST", "/auth/register", data),
   getMe: () => request("GET", "/auth/me"),
 };
@@ -314,6 +313,7 @@ export const supportAPI = {
       attachments: image ? [image] : [],
     }),
   updateStatus: (id, status) => request("PUT", `/support-tickets/${id}/status`, { status }),
+  markReadAdmin: (id) => request("PUT", `/support-tickets/${id}/read-admin`),
 };
 
 // ─────────────────────────────────────────────

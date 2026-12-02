@@ -42,6 +42,153 @@ export const calculateModeRating = (reviews = []) => {
   return { rating: modeStar, count };
 };
 
+export const COLOR_HEX_MAP = {
+  black: "#111827",
+  "space black": "#1f242d",
+  white: "#f9fafb",
+  blue: "#2563eb",
+  "midnight blue": "#1e3a8a",
+  navy: "#0f172a",
+  "navy blue": "#0f172a",
+  red: "#dc2626",
+  crimson: "#991b1b",
+  "crimson reserve": "#881337",
+  green: "#16a34a",
+  "emerald green": "#059669",
+  gold: "#eab308",
+  yellow: "#eab308",
+  silver: "#94a3b8",
+  grey: "#6b7280",
+  gray: "#6b7280",
+  purple: "#9333ea",
+  orange: "#ea580c",
+  brown: "#78350f",
+  coffee: "#6f4e37",
+  beige: "#f5f5dc",
+  pink: "#ec4899",
+  rose: "#f43f5e",
+  titanium: "#78716c",
+  natural: "#d6d3d1",
+  teal: "#0d9488",
+  violet: "#7c3aed",
+};
+
+export const normalizeAttributeConfig = (rawAttributes = [], variants = []) => {
+  if (!Array.isArray(rawAttributes)) return [];
+
+  const VALID_DISPLAY_TYPES = [
+    "image-swatch",
+    "color-swatch",
+    "button",
+    "price-card",
+    "dropdown",
+    "thumbnail",
+    "text-label",
+    "image-text-card",
+  ];
+
+  return rawAttributes
+    .filter((a) => a && typeof a === "object" && a.name && (Array.isArray(a.values) ? a.values.length > 0 : true))
+    .map((a, aIdx) => {
+      const name = String(a.name || "").trim();
+      const label = String(a.label || name).trim();
+      const lower = name.toLowerCase();
+
+      // Determine default display type if invalid or unspecified
+      let displayType = a.displayType;
+      if (!VALID_DISPLAY_TYPES.includes(displayType)) {
+        if (lower.includes("color") || lower.includes("colour") || lower.includes("shade")) {
+          displayType = "image-swatch";
+        } else if (lower.includes("storage") || lower.includes("ram") || lower.includes("memory") || lower.includes("capacity")) {
+          displayType = "price-card";
+        } else if (lower.includes("size")) {
+          displayType = "button";
+        } else {
+          displayType = "button";
+        }
+      }
+
+      // Automatically determine if controlsGallery
+      const controlsGallery = a.controlsGallery !== undefined
+        ? Boolean(a.controlsGallery)
+        : (lower.includes("color") || lower.includes("colour") || lower.includes("shade") || displayType === "image-swatch" || displayType === "thumbnail");
+
+      const rawValues = [];
+      const normalizedValues = [];
+
+      (Array.isArray(a.values) ? a.values : []).forEach((valItem, vIdx) => {
+        let valStr = "";
+        let valLabel = "";
+        let valImage = "";
+        let valColorCode = "";
+        let valSecondary = "";
+        let isActive = true;
+        let displayOrder = vIdx;
+
+        if (typeof valItem === "string") {
+          valStr = valItem.trim();
+          valLabel = valStr;
+          valColorCode = COLOR_HEX_MAP[valStr.toLowerCase()] || "";
+        } else if (valItem && typeof valItem === "object") {
+          valStr = String(valItem.value || valItem.label || "").trim();
+          valLabel = String(valItem.label || valStr).trim();
+          valImage = String(valItem.image || "").trim();
+          valColorCode = String(valItem.colorCode || COLOR_HEX_MAP[valStr.toLowerCase()] || "").trim();
+          valSecondary = String(valItem.secondaryColorCode || "").trim();
+          isActive = valItem.isActive !== false;
+          displayOrder = Number(valItem.displayOrder ?? vIdx);
+        }
+
+        if (!valStr) return;
+        if (rawValues.includes(valStr)) return;
+
+        rawValues.push(valStr);
+
+        // If no image on value, try to find an image from a variant that matches this attribute value
+        if (!valImage && Array.isArray(variants)) {
+          const matchingVar = variants.find((v) =>
+            Array.isArray(v.attributes) &&
+            v.attributes.some(
+              (va) =>
+                va.name.toLowerCase() === name.toLowerCase() &&
+                va.value.toLowerCase() === valStr.toLowerCase()
+            ) &&
+            (v.image || (Array.isArray(v.images) && v.images[0]))
+          );
+          if (matchingVar) {
+            valImage = matchingVar.image || matchingVar.images[0] || "";
+          }
+        }
+
+        normalizedValues.push({
+          id: valItem?.id || `val-${valStr.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${vIdx}`,
+          value: valStr,
+          label: valLabel || valStr,
+          image: valImage,
+          colorCode: valColorCode,
+          secondaryColorCode: valSecondary,
+          isActive,
+          displayOrder,
+        });
+      });
+
+      return {
+        id: a.id || `attr-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${aIdx}`,
+        name,
+        label,
+        slug: (a.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        displayType,
+        displayOrder: Number(a.displayOrder ?? aIdx),
+        required: a.required !== false,
+        controlsGallery,
+        isFilterable: a.isFilterable !== false,
+        isVariant: a.isVariant !== false,
+        values: normalizedValues,
+        rawValues,
+      };
+    });
+};
+
 export const normalizeCombinationKey = (attributes) => {
   if (!Array.isArray(attributes) || attributes.length === 0) return "";
   return [...attributes]
@@ -85,7 +232,7 @@ export const generateVariantsFromAttributes = ({
     .map((a) => ({
       name: a.name.trim(),
       slug: (a.slug || a.name).trim().toLowerCase().replace(/\s+/g, "-"),
-      values: Array.from(new Set(a.values.map((v) => String(v).trim()).filter(Boolean))),
+      values: Array.from(new Set(a.values.map((v) => typeof v === "object" ? String(v?.value || v?.label || "").trim() : String(v).trim()).filter(Boolean))),
       isVariant: true,
     }))
     .filter((a) => a.values.length > 0);
@@ -287,6 +434,51 @@ export const getProducts = asyncHandler(async (req, res) => {
 
   if (minPrice) filter["variants.sellingPrice"] = { $gte: Number(minPrice) };
   if (maxPrice) filter["variants.sellingPrice"] = { ...filter["variants.sellingPrice"], $lte: Number(maxPrice) };
+
+  // Dynamic attribute filtering (Flipkart style: Color, RAM, Storage, Size, etc.)
+  const attributeFilters = [];
+  const RESERVED_QUERY_KEYS = [
+    "page", "limit", "sort", "keyword", "search", "category", "subcategory",
+    "subCategory", "brand", "minPrice", "maxPrice", "includeInactive",
+    "inStock", "availableOnly", "section", "featured"
+  ];
+  Object.keys(req.query).forEach((key) => {
+    if (RESERVED_QUERY_KEYS.includes(key)) return;
+    const cleanAttrKey = key.startsWith("attr_") ? key.replace(/^attr_/, "") : key;
+    const rawVal = req.query[key];
+    if (rawVal) {
+      const values = Array.isArray(rawVal) ? rawVal : String(rawVal).split(",").map((s) => s.trim()).filter(Boolean);
+      if (values.length > 0) {
+        attributeFilters.push({
+          name: cleanAttrKey,
+          values: values.map((v) => new RegExp(`^${escapeRegex(v)}$`, "i")),
+        });
+      }
+    }
+  });
+
+  if (attributeFilters.length > 0) {
+    filter.$and = filter.$and || [];
+    attributeFilters.forEach((af) => {
+      filter.$and.push({
+        "variants.attributes": {
+          $elemMatch: {
+            name: new RegExp(`^${escapeRegex(af.name)}$`, "i"),
+            value: { $in: af.values },
+          },
+        },
+      });
+    });
+  }
+
+  if (req.query.inStock === "true") {
+    filter["variants"] = {
+      $elemMatch: {
+        isActive: true,
+        currentStock: { $gt: 0 },
+      },
+    };
+  }
 
   const skip = (page - 1) * limit;
 
@@ -497,6 +689,16 @@ export const getProductById = asyncHandler(async (req, res) => {
   pObj.salesCount = completedPurchases;
   pObj.purchasesCount = completedPurchases;
 
+  // Normalize attributes to provide full Flipkart-style dynamic configuration
+  pObj.attributes = normalizeAttributeConfig(pObj.attributes, pObj.variants);
+  pObj.hasVariants = Boolean(
+    pObj.variants &&
+      pObj.variants.length > 0 &&
+      pObj.attributes &&
+      pObj.attributes.length > 0 &&
+      pObj.variants.some((v) => v.attributes && v.attributes.length > 0)
+  );
+
   pObj.analytics = {
     totalRevenue: Math.round(totalRevenue * 100) / 100,
     totalUnitsSold,
@@ -538,7 +740,10 @@ export const getOffers = asyncHandler(async (req, res) => {
 
   const products = await Product.find({
     isActive: true,
-    offerPrice: { $gt: 0 },
+    $or: [
+      { offerPrice: { $gt: 0 } },
+      { "variants.compareAtPrice": { $gt: 0 } },
+    ],
   })
     .populate("category", "name")
     .limit(12);
@@ -637,15 +842,45 @@ export const createProduct = asyncHandler(async (req, res) => {
   const seenSkus = new Set();
   const seenCombKeys = new Set();
 
+  // Resolve top-level Original Price & Discounted (Selling) Price
+  const rawOrigInput =
+    req.body.originalPrice !== undefined && req.body.originalPrice !== "" && req.body.originalPrice !== null
+      ? Number(req.body.originalPrice)
+      : (req.body.compareAtPrice !== undefined && req.body.compareAtPrice !== "" && req.body.compareAtPrice !== null
+          ? Number(req.body.compareAtPrice)
+          : null);
+  const rawDiscountInput =
+    req.body.discountedPrice !== undefined && req.body.discountedPrice !== "" && req.body.discountedPrice !== null
+      ? Number(req.body.discountedPrice)
+      : (req.body.offerPrice !== undefined && req.body.offerPrice !== "" && req.body.offerPrice !== null
+          ? Number(req.body.offerPrice)
+          : null);
+  const rawPriceInput =
+    req.body.price !== undefined && req.body.price !== "" && req.body.price !== null
+      ? Number(req.body.price)
+      : null;
+
+  const baseSellingPrice =
+    rawDiscountInput != null && !isNaN(rawDiscountInput) && rawDiscountInput > 0
+      ? rawDiscountInput
+      : (rawPriceInput != null && !isNaN(rawPriceInput) && rawPriceInput >= 0
+          ? rawPriceInput
+          : (rawOrigInput != null && !isNaN(rawOrigInput) && rawOrigInput > 0
+              ? rawOrigInput
+              : (inventoryDoc?.price || 99)));
+  const baseCompareAtPrice =
+    rawOrigInput != null && !isNaN(rawOrigInput) && rawOrigInput > baseSellingPrice
+      ? rawOrigInput
+      : null;
+
   if (!variants || !Array.isArray(variants) || variants.length === 0) {
-    const price = Number(req.body.price) || inventoryDoc?.price || 99;
     const stock = req.body.stock !== undefined ? Number(req.body.stock) : (inventoryDoc?.currentStock ?? 10);
     variants = [{
       sku: finalSku,
       attributes: [],
       combinationKey: "",
-      sellingPrice: price,
-      compareAtPrice: req.body.compareAtPrice ? Number(req.body.compareAtPrice) : null,
+      sellingPrice: baseSellingPrice,
+      compareAtPrice: baseCompareAtPrice,
       currentStock: stock,
       warehouse: req.body.warehouse || inventoryDoc?.warehouse || "",
       isActive: req.body.isActive !== undefined ? req.body.isActive : true,
@@ -660,13 +895,37 @@ export const createProduct = asyncHandler(async (req, res) => {
       seenSkus.add(sku);
       if (combKey) seenCombKeys.add(combKey);
 
+      const vOrigInput =
+        v.originalPrice != null && v.originalPrice !== "" ? Number(v.originalPrice) : null;
+      const vDiscInput =
+        v.discountedPrice != null && v.discountedPrice !== "" ? Number(v.discountedPrice) : null;
+
+      let vSell;
+      let vCompare;
+      if (vOrigInput != null && !isNaN(vOrigInput) && vOrigInput > 0) {
+        if (vDiscInput != null && !isNaN(vDiscInput) && vDiscInput > 0 && vDiscInput < vOrigInput) {
+          vSell = vDiscInput;
+          vCompare = vOrigInput;
+        } else {
+          vSell = vOrigInput;
+          vCompare = null;
+        }
+      } else {
+        vSell = Number(v.sellingPrice) >= 0 ? Number(v.sellingPrice) : baseSellingPrice;
+        const vRawCompare =
+          v.compareAtPrice != null && v.compareAtPrice !== ""
+            ? Number(v.compareAtPrice)
+            : (v.compareAtPrice === undefined && variants.length === 1 ? baseCompareAtPrice : null);
+        vCompare = vRawCompare != null && !isNaN(vRawCompare) && vRawCompare > vSell ? vRawCompare : null;
+      }
+
       return {
         ...v,
         sku,
         attributes: Array.isArray(v.attributes) ? v.attributes : [],
         combinationKey: combKey,
-        sellingPrice: Number(v.sellingPrice) >= 0 ? Number(v.sellingPrice) : (Number(req.body.price) || 0),
-        compareAtPrice: v.compareAtPrice != null && v.compareAtPrice !== "" ? Number(v.compareAtPrice) : null,
+        sellingPrice: vSell,
+        compareAtPrice: vCompare,
         currentStock: Number(v.currentStock) >= 0 ? Number(v.currentStock) : (Number(req.body.stock) || 0),
         image: v.image || (Array.isArray(v.images) && v.images[0]) || "",
         images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : []),
@@ -675,6 +934,19 @@ export const createProduct = asyncHandler(async (req, res) => {
       };
     });
   }
+
+  // Derive top-level originalPrice & offerPrice from primary variant for consistent storefront & offer queries
+  const primaryVariantForPrice = variants.find((v) => v.isActive !== false) || variants[0];
+  const resolvedOriginalPrice =
+    primaryVariantForPrice?.compareAtPrice && primaryVariantForPrice.compareAtPrice > primaryVariantForPrice.sellingPrice
+      ? primaryVariantForPrice.compareAtPrice
+      : (rawOrigInput && rawOrigInput > (primaryVariantForPrice?.sellingPrice ?? 0)
+          ? rawOrigInput
+          : (primaryVariantForPrice?.sellingPrice ?? null));
+  const resolvedOfferPrice =
+    primaryVariantForPrice?.compareAtPrice && primaryVariantForPrice.compareAtPrice > primaryVariantForPrice.sellingPrice
+      ? primaryVariantForPrice.sellingPrice
+      : null;
 
   let maxPurchasedStock = Number(req.body.purchasedStock || 0);
   if (!maxPurchasedStock && inventoryDoc) {
@@ -715,15 +987,15 @@ export const createProduct = asyncHandler(async (req, res) => {
 
   let attributes = [];
   if (Array.isArray(req.body.attributes)) {
-    attributes = req.body.attributes
-      .filter((a) => a && a.name && Array.isArray(a.values) && a.values.length > 0)
-      .map((a) => ({
-        name: a.name.trim(),
-        slug: (a.slug || a.name).trim().toLowerCase().replace(/\s+/g, "-"),
-        values: Array.from(new Set(a.values.map((v) => String(v).trim()).filter(Boolean))),
-        isVariant: a.isVariant !== false,
-      }));
+    attributes = normalizeAttributeConfig(req.body.attributes, variants);
   }
+  const hasVariants = Boolean(
+    variants &&
+      variants.length > 0 &&
+      attributes &&
+      attributes.length > 0 &&
+      variants.some((v) => v.attributes && v.attributes.length > 0)
+  );
 
   const productData = {
     ...req.body,
@@ -739,6 +1011,22 @@ export const createProduct = asyncHandler(async (req, res) => {
     subCategory,
     attributes,
     variants,
+    hasVariants,
+    originalPrice: resolvedOriginalPrice,
+    offerPrice: resolvedOfferPrice,
+    deliveryCharge: Number(req.body.deliveryCharge) || 0,
+    weight: req.body.weight !== undefined && req.body.weight !== "" && req.body.weight !== null ? Number(req.body.weight) : null,
+    weightUnit: ["kg", "g", "lb", "oz"].includes(req.body.weightUnit) ? req.body.weightUnit : "kg",
+    dimensions: req.body.dimensions && typeof req.body.dimensions === "object"
+      ? {
+          length: req.body.dimensions.length !== "" && req.body.dimensions.length != null ? Number(req.body.dimensions.length) : null,
+          width: req.body.dimensions.width !== "" && req.body.dimensions.width != null ? Number(req.body.dimensions.width) : null,
+          height: req.body.dimensions.height !== "" && req.body.dimensions.height != null ? Number(req.body.dimensions.height) : null,
+          unit: ["cm", "in", "mm", "m"].includes(req.body.dimensions.unit) ? req.body.dimensions.unit : "cm",
+        }
+      : { length: null, width: null, height: null, unit: "cm" },
+    fragile: Boolean(req.body.fragile),
+    packageSize: typeof req.body.packageSize === "string" ? req.body.packageSize.trim() : "",
     purchasedStock: maxPurchasedStock,
     stock: totalAllocatedVariantStock,
     specifications,
@@ -801,16 +1089,44 @@ export const updateProduct = asyncHandler(async (req, res) => {
     throw new Error("Product not found");
   }
 
-  if (req.body.price !== undefined || req.body.stock !== undefined) {
+  if (
+    req.body.price !== undefined ||
+    req.body.stock !== undefined ||
+    req.body.originalPrice !== undefined ||
+    req.body.discountedPrice !== undefined ||
+    req.body.compareAtPrice !== undefined
+  ) {
+    const rawOrig =
+      req.body.originalPrice !== undefined && req.body.originalPrice !== "" && req.body.originalPrice !== null
+        ? Number(req.body.originalPrice)
+        : (req.body.compareAtPrice !== undefined && req.body.compareAtPrice !== "" && req.body.compareAtPrice !== null
+            ? Number(req.body.compareAtPrice)
+            : null);
+    const rawDisc =
+      req.body.discountedPrice !== undefined && req.body.discountedPrice !== "" && req.body.discountedPrice !== null
+        ? Number(req.body.discountedPrice)
+        : null;
+    const resolvedSell =
+      rawDisc != null && !isNaN(rawDisc) && rawDisc > 0
+        ? rawDisc
+        : (req.body.price !== undefined && req.body.price !== "" ? Number(req.body.price) : (rawOrig ?? product.variants?.[0]?.sellingPrice ?? 0));
+    const resolvedCompare = rawOrig != null && !isNaN(rawOrig) && rawOrig > resolvedSell ? rawOrig : null;
+
     if (!product.variants || product.variants.length === 0) {
       product.variants = [{
         sku: `SKU-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        sellingPrice: Number(req.body.price) || 0,
+        sellingPrice: resolvedSell,
+        compareAtPrice: resolvedCompare,
         currentStock: Number(req.body.stock) || 0,
         isActive: true,
       }];
     } else if (!req.body.variants || req.body.variants.length === 0) {
-      if (req.body.price !== undefined) product.variants[0].sellingPrice = Number(req.body.price);
+      if (req.body.price !== undefined || req.body.discountedPrice !== undefined || req.body.originalPrice !== undefined) {
+        product.variants[0].sellingPrice = resolvedSell;
+      }
+      if (req.body.originalPrice !== undefined || req.body.compareAtPrice !== undefined || req.body.discountedPrice !== undefined) {
+        product.variants[0].compareAtPrice = resolvedCompare;
+      }
       if (req.body.stock !== undefined) product.variants[0].currentStock = Number(req.body.stock);
     }
     product.markModified("variants");
@@ -842,13 +1158,34 @@ export const updateProduct = asyncHandler(async (req, res) => {
       }
       seenSkus.add(sku);
 
+      const vOrigInput =
+        v.originalPrice != null && v.originalPrice !== "" ? Number(v.originalPrice) : null;
+      const vDiscInput =
+        v.discountedPrice != null && v.discountedPrice !== "" ? Number(v.discountedPrice) : null;
+
+      let vSell;
+      let vCompare;
+      if (vOrigInput != null && !isNaN(vOrigInput) && vOrigInput > 0) {
+        if (vDiscInput != null && !isNaN(vDiscInput) && vDiscInput > 0 && vDiscInput < vOrigInput) {
+          vSell = vDiscInput;
+          vCompare = vOrigInput;
+        } else {
+          vSell = vOrigInput;
+          vCompare = null;
+        }
+      } else {
+        vSell = Number(v.sellingPrice) >= 0 ? Number(v.sellingPrice) : (existing?.sellingPrice || 0);
+        const vRawCompare = v.compareAtPrice != null && v.compareAtPrice !== "" ? Number(v.compareAtPrice) : null;
+        vCompare = vRawCompare != null && !isNaN(vRawCompare) && vRawCompare > vSell ? vRawCompare : null;
+      }
+
       reconciledVariants.push({
         _id: existing?._id || v._id || new mongoose.Types.ObjectId(),
         sku,
         attributes: Array.isArray(v.attributes) ? v.attributes : [],
         combinationKey: combKey,
-        sellingPrice: Number(v.sellingPrice) >= 0 ? Number(v.sellingPrice) : (existing?.sellingPrice || 0),
-        compareAtPrice: v.compareAtPrice != null && v.compareAtPrice !== "" ? Number(v.compareAtPrice) : null,
+        sellingPrice: vSell,
+        compareAtPrice: vCompare,
         currentStock: Number(v.currentStock) >= 0 ? Number(v.currentStock) : (existing?.currentStock || 0),
         image: v.image || (Array.isArray(v.images) && v.images[0]) || existing?.image || "",
         images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : (existing?.images || [])),
@@ -880,17 +1217,44 @@ export const updateProduct = asyncHandler(async (req, res) => {
       updateData.purchasedStock = maxCap;
     }
     updateData.variants = reconciledVariants;
+
+    // Synchronize top-level originalPrice & offerPrice from reconciled primary variant
+    const primaryVar = reconciledVariants.find((v) => v.isActive !== false) || reconciledVariants[0];
+    if (primaryVar) {
+      if (primaryVar.compareAtPrice && primaryVar.compareAtPrice > primaryVar.sellingPrice) {
+        updateData.originalPrice = primaryVar.compareAtPrice;
+        updateData.offerPrice = primaryVar.sellingPrice;
+      } else {
+        updateData.originalPrice = primaryVar.sellingPrice;
+        updateData.offerPrice = null;
+      }
+    }
+  } else if (
+    req.body.originalPrice !== undefined ||
+    req.body.discountedPrice !== undefined ||
+    req.body.compareAtPrice !== undefined ||
+    req.body.price !== undefined
+  ) {
+    const primaryVar = product.variants?.find((v) => v.isActive !== false) || product.variants?.[0];
+    if (primaryVar) {
+      if (primaryVar.compareAtPrice && primaryVar.compareAtPrice > primaryVar.sellingPrice) {
+        updateData.originalPrice = primaryVar.compareAtPrice;
+        updateData.offerPrice = primaryVar.sellingPrice;
+      } else {
+        updateData.originalPrice = primaryVar.sellingPrice;
+        updateData.offerPrice = null;
+      }
+    }
   }
 
   if (Array.isArray(req.body.attributes)) {
-    updateData.attributes = req.body.attributes
-      .filter((a) => a && a.name && Array.isArray(a.values) && a.values.length > 0)
-      .map((a) => ({
-        name: a.name.trim(),
-        slug: (a.slug || a.name).trim().toLowerCase().replace(/\s+/g, "-"),
-        values: Array.from(new Set(a.values.map((v) => String(v).trim()).filter(Boolean))),
-        isVariant: a.isVariant !== false,
-      }));
+    const varsForAttr = updateData.variants || product.variants || [];
+    updateData.attributes = normalizeAttributeConfig(req.body.attributes, varsForAttr);
+    updateData.hasVariants = Boolean(
+      varsForAttr.length > 0 &&
+        updateData.attributes.length > 0 &&
+        varsForAttr.some((v) => v.attributes && v.attributes.length > 0)
+    );
   }
 
   if (req.body.subCategory !== undefined || req.body.subcategory !== undefined) {

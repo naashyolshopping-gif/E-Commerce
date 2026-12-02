@@ -19,14 +19,18 @@ function mapApiProduct(p: Record<string, unknown>) {
   const variants = (p.variants as Array<Record<string, unknown>> | undefined) || [];
   const firstVariant = variants[0] || {};
 
+  const sellingPrice = Number(firstVariant.sellingPrice ?? p.offerPrice ?? p.price ?? 0);
+  const rawOrig = Number(firstVariant.compareAtPrice ?? p.originalPrice ?? (p.offerPrice != null && Number(p.price) > Number(p.offerPrice) ? p.price : 0));
+  const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
+
   return {
     id: (p._id as string) ?? "",
     name: (p.title as string) ?? (p.name as string) ?? "",
     category: (cat?.name as string) ?? "",
-    price: (p.offerPrice as number) ?? (firstVariant.sellingPrice as number) ?? (p.price as number) ?? 0,
-    originalPrice: p.offerPrice != null ? (p.price as number) : undefined,
+    price: sellingPrice,
+    originalPrice,
     image: (firstVariant.image as string) || images[0] || "",
-    badge: p.offerPrice != null ? "Sale" : undefined,
+    badge: originalPrice != null ? "Sale" : undefined,
     rating: typeof p.rating === "number" ? p.rating : 0,
     reviews: typeof p.numReviews === "number" ? p.numReviews : (Array.isArray(p.reviews) ? p.reviews.length : 0),
     inStock: ((firstVariant.currentStock as number) ?? (p.stock as number) ?? 1) > 0,

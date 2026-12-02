@@ -236,11 +236,7 @@ export default function SettingsPage() {
   const [newLocationInput, setNewLocationInput] = useState("");
 
   // Security & GDPR
-  const [twoFA, setTwoFA] = useState(false);
   const [gdpr, setGdpr] = useState(true);
-  const [passExpiry, setPassExpiry] = useState("90");
-  const [sessionTimeout, setSessionTimeout] = useState("60");
-  const [ipWhitelist, setIpWhitelist] = useState("");
 
   const TIMEZONE_OPTIONS = [
     "Asia/Dubai (GST +04:00)",
@@ -273,11 +269,7 @@ export default function SettingsPage() {
         if (Array.isArray(res.deliveryLocations) && res.deliveryLocations.length > 0) {
           setDeliveryLocations(res.deliveryLocations);
         }
-        if (res.twoFA !== undefined) setTwoFA(Boolean(res.twoFA));
         if (res.gdpr !== undefined) setGdpr(res.gdpr !== false);
-        if (res.passExpiry !== undefined) setPassExpiry(String(res.passExpiry));
-        if (res.sessionTimeout !== undefined) setSessionTimeout(String(res.sessionTimeout));
-        if (res.ipWhitelist !== undefined) setIpWhitelist(res.ipWhitelist || "");
       })
       .catch((err) => toast.error("Failed to load settings: " + err.message))
       .finally(() => setLoading(false));
@@ -301,11 +293,7 @@ export default function SettingsPage() {
         shippingCharge: Number(shippingCharge) || 0,
         freeShippingThreshold: Number(freeShippingThreshold) || 0,
         deliveryLocations,
-        twoFA,
         gdpr,
-        passExpiry: Number(passExpiry) || 90,
-        sessionTimeout: Number(sessionTimeout) || 60,
-        ipWhitelist,
       });
       toast.success("Settings saved successfully!");
     } catch (err) {
@@ -640,21 +628,11 @@ export default function SettingsPage() {
         {/* 4. Security & GDPR */}
         <Card>
           <div style={{ fontWeight: 700, fontSize: 19, color: "#0f172a", marginBottom: 8 }}>
-            Security & Privacy
+            Privacy & Compliance
           </div>
           <p style={{ fontSize: 13, color: "#64748b", marginBottom: 20 }}>
-            Configure session policies, two-factor authentication, and data privacy features.
+            Manage customer data privacy and compliance features.
           </p>
-
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0" }}>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 600, color: "#0f172a" }}>Two-Factor Authentication (2FA)</div>
-              <div style={{ fontSize: 13, color: "#64748b" }}>Enforce 2FA verification for admin logins</div>
-            </div>
-            <Toggle checked={twoFA} onChange={setTwoFA} />
-          </div>
-
-          <Divider />
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0" }}>
             <div>
@@ -662,46 +640,6 @@ export default function SettingsPage() {
               <div style={{ fontSize: 13, color: "#64748b" }}>Enable personal data export (JSON) in user profile (Account deletion remains permanently available)</div>
             </div>
             <Toggle checked={gdpr} onChange={setGdpr} />
-          </div>
-
-          <Divider />
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
-            <InputField
-              label="Password Expiry (days)"
-              type="number"
-              value={passExpiry}
-              onChange={setPassExpiry}
-              placeholder="90"
-            />
-            <InputField
-              label="Session Timeout (minutes)"
-              type="number"
-              value={sessionTimeout}
-              onChange={setSessionTimeout}
-              placeholder="60"
-            />
-          </div>
-
-          <div>
-            <div style={{ fontSize: 14, color: "#6b7280", marginBottom: 6, fontWeight: 500 }}>
-              Admin IP Access Whitelist (Optional)
-            </div>
-            <textarea
-              rows={3}
-              value={ipWhitelist}
-              onChange={(e) => setIpWhitelist(e.target.value)}
-              placeholder="e.g. 192.168.1.1 (one IP per line, leave empty to allow all)"
-              style={{
-                width: "100%",
-                border: "1px solid #e5e7eb",
-                borderRadius: 10,
-                padding: "12px 16px",
-                fontSize: 14,
-                boxSizing: "border-box",
-                fontFamily: "monospace",
-              }}
-            />
           </div>
         </Card>
 

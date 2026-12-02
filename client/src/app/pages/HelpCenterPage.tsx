@@ -24,11 +24,14 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cmsApi, supportTicketsApi, uploadApi, settingsApi } from "@/services/api";
 import { useAuth } from "../contexts/AuthContext";
+import { useSocket } from "../contexts/SocketContext";
+import { SOCKET_EVENTS } from "@/constants/socketEvents";
 import { toast } from "sonner";
 
 export function HelpCenterPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { subscribe } = useSocket();
   const [supportEmail, setSupportEmail] = useState("support@NAASHYOL.com");
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
@@ -204,16 +207,40 @@ export function HelpCenterPage() {
       .then((s: any) => {
         if (s?.supportEmail) setSupportEmail(s.supportEmail);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
-  // Polling when chat modal is open
+  // Real-time Socket.IO listener for instant support replies
+  useEffect(() => {
+    const unsubMsg = subscribe(SOCKET_EVENTS.SUPPORT_MESSAGE_RECEIVED, (payload: any) => {
+      const ticket = payload?.ticket || payload;
+      if (!ticket?._id) return;
+      setUserTickets((prev) => {
+        const exists = prev.some((t) => t._id === ticket._id);
+        const next = exists ? prev.map((t) => (t._id === ticket._id ? ticket : t)) : [ticket, ...prev];
+        setUnreadCount(next.reduce((acc, t) => acc + (t.unreadCountUser || 0), 0));
+        return next;
+      });
+    });
+
+    const unsubUpdated = subscribe(SOCKET_EVENTS.SUPPORT_TICKET_UPDATED, (ticket: any) => {
+      if (!ticket?._id) return;
+      setUserTickets((prev) => prev.map((t) => (t._id === ticket._id ? ticket : t)));
+    });
+
+    return () => {
+      unsubMsg();
+      unsubUpdated();
+    };
+  }, [subscribe]);
+
+  // Polling fallback when chat modal is open
   useEffect(() => {
     if (!chatModalOpen) return;
     loadTickets(false);
     const interval = setInterval(() => {
       loadTickets(false);
-    }, 3500);
+    }, 10000);
     return () => clearInterval(interval);
   }, [chatModalOpen]);
 
@@ -231,7 +258,7 @@ export function HelpCenterPage() {
             prev.map((t) => (t._id === activeTicket._id ? { ...t, unreadCountUser: 0 } : t))
           );
           setUnreadCount((prev) => Math.max(0, prev - activeTicket.unreadCountUser));
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
   }, [chatModalOpen, chatView, activeTicketId, activeTicket?.messages?.length]);
@@ -519,11 +546,10 @@ export function HelpCenterPage() {
                   setSelectedCategory(category.title);
                   scrollToFaqs();
                 }}
-                className={`p-6 hover:shadow-xl transition-all duration-300 cursor-pointer rounded-2xl border-2 ${
-                  selectedCategory === category.title
+                className={`p-6 hover:shadow-xl transition-all duration-300 cursor-pointer rounded-2xl border-2 ${selectedCategory === category.title
                     ? "border-[var(--primary-color)] bg-[var(--primary-color)]/5"
                     : "hover:border-[var(--primary-color)]/40"
-                }`}
+                  }`}
               >
                 <div className="text-4xl mb-4">{category.icon}</div>
                 <h3 className="text-lg font-bold text-foreground mb-3 flex items-center justify-between">
@@ -707,24 +733,24 @@ export function HelpCenterPage() {
         </div>
 
         {/* Video Tutorials Card */}
-        <Card className="mt-12 p-8 bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50 dark:from-gray-900 dark:to-gray-900 border border-orange-200 dark:border-gray-800 rounded-3xl shadow-sm">
+        <Card className="mt-12 p-8 bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 border border-orange-200 dark:border-slate-700 rounded-3xl shadow-sm">
           <div className="text-center max-w-2xl mx-auto">
             <Badge className="mb-4 bg-[var(--primary-color)] hover:bg-[var(--primary-color)] text-white">
               Guided Help
             </Badge>
-            <h3 className="text-2xl sm:text-3xl font-bold text-foreground mb-3">
+            <h3 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mb-3">
               Step-by-Step Shopping Guides
             </h3>
-            <p className="text-muted-foreground mb-6 text-sm sm:text-base">
+            <p className="text-slate-600 dark:text-slate-300 mb-6 text-sm sm:text-base">
               Learn how to track orders, apply coupon codes, request hassle-free returns,
               and manage your profile address with ease.
             </p>
             <Button
               onClick={() => setTutorialsModalOpen(true)}
               variant="outline"
-              className="bg-card hover:bg-muted font-semibold px-6 h-11 rounded-xl"
+              className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-orange-300 dark:border-slate-600 hover:bg-orange-100 dark:hover:bg-slate-700 font-semibold px-6 h-11 rounded-xl"
             >
-              Watch Video Guides
+              View guides
             </Button>
           </div>
         </Card>
@@ -764,20 +790,19 @@ export function HelpCenterPage() {
                       {chatView === "new"
                         ? "New Support Inquiry"
                         : chatView === "history"
-                        ? "Support Conversations"
-                        : activeTicket?.subject || "Live Support Chat"}
+                          ? "Support Conversations"
+                          : activeTicket?.subject || "Live Support Chat"}
                     </h3>
                     {chatView === "chat" && activeTicket && (
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                          activeTicket.status === "open"
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${activeTicket.status === "open"
                             ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                             : activeTicket.status === "resolved"
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                            : activeTicket.status === "closed"
-                            ? "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                            : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                        }`}
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                              : activeTicket.status === "closed"
+                                ? "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                                : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                          }`}
                       >
                         {activeTicket.status || "open"}
                       </span>
@@ -874,11 +899,10 @@ export function HelpCenterPage() {
                         key={tag}
                         type="button"
                         onClick={() => setTicketSubject(tag)}
-                        className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
-                          ticketSubject === tag
+                        className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${ticketSubject === tag
                             ? "bg-[var(--primary-color)]/10 border-[var(--primary-color)] text-[var(--primary-color)] font-semibold"
                             : "bg-muted/50 border-border hover:bg-muted text-muted-foreground"
-                        }`}
+                          }`}
                       >
                         + {tag}
                       </button>
@@ -966,22 +990,20 @@ export function HelpCenterPage() {
                           setActiveTicketId(t._id);
                           setChatView("chat");
                         }}
-                        className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                          isSelected
+                        className={`p-4 rounded-2xl border transition-all cursor-pointer ${isSelected
                             ? "border-[var(--primary-color)] bg-[var(--primary-color)]/5 shadow-xs"
                             : "border-border hover:border-[var(--primary-color)]/40 hover:bg-muted/40"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <h5 className="font-semibold text-sm text-foreground truncate">{t.subject}</h5>
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
-                              t.status === "open"
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${t.status === "open"
                                 ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                                 : t.status === "resolved"
-                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                                : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                            }`}
+                                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                                  : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                              }`}
                           >
                             {t.status || "open"}
                           </span>
@@ -1018,9 +1040,8 @@ export function HelpCenterPage() {
                       return (
                         <div
                           key={msg._id || idx}
-                          className={`flex items-start gap-2.5 ${
-                            isAdmin ? "justify-start" : "justify-end"
-                          }`}
+                          className={`flex items-start gap-2.5 ${isAdmin ? "justify-start" : "justify-end"
+                            }`}
                         >
                           {isAdmin && (
                             <div className="size-8 rounded-full bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -1029,24 +1050,21 @@ export function HelpCenterPage() {
                           )}
 
                           <div
-                            className={`max-w-[80%] sm:max-w-[70%] rounded-2xl p-3.5 shadow-xs ${
-                              isAdmin
+                            className={`max-w-[80%] sm:max-w-[70%] rounded-2xl p-3.5 shadow-xs ${isAdmin
                                 ? "bg-card border border-border text-foreground rounded-tl-sm"
                                 : "bg-[var(--primary-color)] text-white rounded-tr-sm"
-                            }`}
+                              }`}
                           >
                             <div className="flex items-center justify-between gap-3 mb-1 text-[11px]">
                               <span
-                                className={`font-semibold ${
-                                  isAdmin ? "text-[var(--primary-color)]" : "text-white/90"
-                                }`}
+                                className={`font-semibold ${isAdmin ? "text-[var(--primary-color)]" : "text-white/90"
+                                  }`}
                               >
                                 {isAdmin ? msg.senderName || "Support Team" : "You"}
                               </span>
                               <span
-                                className={`text-[10px] ${
-                                  isAdmin ? "text-muted-foreground" : "text-white/70"
-                                }`}
+                                className={`text-[10px] ${isAdmin ? "text-muted-foreground" : "text-white/70"
+                                  }`}
                               >
                                 {new Date(msg.createdAt || Date.now()).toLocaleTimeString([], {
                                   hour: "2-digit",

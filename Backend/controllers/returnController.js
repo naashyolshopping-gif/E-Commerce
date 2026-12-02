@@ -344,14 +344,32 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     throw new Error("Return request not found");
   }
 
+  const prevStatus = returnReq.status;
   if (status) returnReq.status = status;
   if (refundAmount !== undefined && refundAmount !== null) returnReq.refundAmount = Number(refundAmount);
   if (refundMethod) returnReq.refundMethod = refundMethod;
   if (deliveryStatus) returnReq.deliveryStatus = deliveryStatus;
   if (tracking !== undefined) returnReq.tracking = tracking;
-  if (adminNotes !== undefined) returnReq.adminNotes = adminNotes;
+  if (adminNotes !== undefined) {
+    returnReq.adminNotes = adminNotes;
+  } else if (status === "approved" && prevStatus !== "approved" && returnReq.dispute?.isDisputed) {
+    returnReq.adminNotes = "Return dispute approved for processing.";
+  }
   if (req.body.reason && status === "rejected") {
     returnReq.adminNotes = req.body.reason;
+  }
+
+  // Keep dispute.status strictly synchronized with return status updates
+  if (returnReq.dispute?.isDisputed && status) {
+    const normalizedStatus = String(status).toLowerCase();
+    if (normalizedStatus === "approved" || normalizedStatus === "refunded") {
+      returnReq.dispute.status = "approved";
+    } else if (normalizedStatus === "rejected") {
+      returnReq.dispute.status = "rejected";
+    } else if (normalizedStatus === "pending") {
+      returnReq.dispute.status = "pending";
+    }
+    returnReq.markModified("dispute");
   }
 
   await returnReq.save();
@@ -367,8 +385,15 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
       }
       if (status === "refunded") {
         orderUpdates.paymentStatus = "refunded";
+        orderUpdates.orderStatus = "refunded";
       }
-      await Order.findByIdAndUpdate(ordId, orderUpdates);
+      const updatedOrder = await Order.findByIdAndUpdate(ordId, orderUpdates, { new: true });
+      if (updatedOrder) {
+        try {
+          const { notifyOrderUpdated } = await import("../services/realtimeService.js");
+          notifyOrderUpdated(updatedOrder);
+        } catch (_) {}
+      }
     } catch (err) {
       console.warn("Failed to update Order on return status change:", err.message);
     }
@@ -576,6 +601,23 @@ export const submitReturnDispute = asyncHandler(async (req, res) => {
   }
   await returnReq.save();
 
+  // Sync order returnStatus to disputed/pending and broadcast real-time update
+  try {
+    const ordId = returnReq.orderId?._id || returnReq.orderId;
+    if (ordId) {
+      await Order.findByIdAndUpdate(ordId, { returnStatus: "pending" });
+    }
+  } catch (_) {}
+
+  const populatedReturn = await Return.findById(returnReq._id)
+    .populate("userId", "name email phone")
+    .populate("orderId")
+    .populate("items.productId", "title images price SKU");
+
+  try {
+    notifyRefundUpdated(populatedReturn || returnReq);
+  } catch (_) {}
+
   try {
     const adminUsers = await User.find({ role: { $in: ["admin", "superadmin"] } }).select("_id");
     for (const adm of adminUsers) {
@@ -597,7 +639,7 @@ export const submitReturnDispute = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: "Dispute submitted successfully",
-    data: returnReq,
+    data: populatedReturn || returnReq,
   });
 });
 

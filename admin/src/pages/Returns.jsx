@@ -198,7 +198,8 @@ export default function ReturnsRefunds() {
       setTrackingNum(ret.tracking || "");
     }
     if (type === "approve") {
-      setApproveNote(ret.adminNotes || "");
+      // Do not prefill an old rejection note when approving a rejected/disputed return
+      setApproveNote(ret.status === "Approved" ? (ret.adminNotes || "") : "");
     }
     if (type === "reject") {
       setRejectReason("");

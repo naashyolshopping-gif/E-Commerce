@@ -131,6 +131,53 @@ const referralCouponSchema = new mongoose.Schema({
   },
 });
 
+// ── Attribute Value Schema (Supports Swatch, Image, Color Code, Display Order) ──
+const attributeValueSchema = new mongoose.Schema(
+  {
+    id: { type: String, default: () => new mongoose.Types.ObjectId().toString() },
+    value: { type: String, required: true, trim: true },
+    label: { type: String, trim: true },
+    image: { type: String, default: "" },
+    colorCode: { type: String, default: "" },
+    secondaryColorCode: { type: String, default: "" },
+    isActive: { type: Boolean, default: true },
+    displayOrder: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+// ── Attribute Configuration Schema (Supports Flipkart-style Display Types) ──
+const attributeConfigSchema = new mongoose.Schema(
+  {
+    id: { type: String, default: () => new mongoose.Types.ObjectId().toString() },
+    name: { type: String, required: true, trim: true },
+    label: { type: String, trim: true },
+    slug: { type: String, trim: true },
+    displayType: {
+      type: String,
+      enum: [
+        "image-swatch",
+        "color-swatch",
+        "button",
+        "price-card",
+        "dropdown",
+        "thumbnail",
+        "text-label",
+        "image-text-card",
+      ],
+      default: "button",
+    },
+    displayOrder: { type: Number, default: 0 },
+    required: { type: Boolean, default: true },
+    controlsGallery: { type: Boolean, default: false },
+    isFilterable: { type: Boolean, default: true },
+    isVariant: { type: Boolean, default: true },
+    values: { type: mongoose.Schema.Types.Mixed, default: [] },
+    rawValues: [{ type: String, trim: true }],
+  },
+  { _id: false }
+);
+
 // ── Product Schema ──
 const productSchema = new mongoose.Schema(
   {
@@ -185,14 +232,13 @@ const productSchema = new mongoose.Schema(
 
     images: [String],
 
-    attributes: [
-      {
-        name: { type: String, required: true, trim: true },
-        slug: { type: String, trim: true },
-        values: [{ type: String, trim: true }],
-        isVariant: { type: Boolean, default: true },
-      },
-    ],
+    hasVariants: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    attributes: [attributeConfigSchema],
 
     variants: [variantSchema],
 
@@ -218,6 +264,12 @@ const productSchema = new mongoose.Schema(
       index: true,
     },
 
+    originalPrice: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+
     offerPrice: {
       type: Number,
       default: null,
@@ -232,6 +284,37 @@ const productSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+
+    // Shipping & Delivery Logistics Metadata
+    weight: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+
+    weightUnit: {
+      type: String,
+      enum: ["kg", "g", "lb", "oz"],
+      default: "kg",
+    },
+
+    dimensions: {
+      length: { type: Number, default: null, min: 0 },
+      width: { type: Number, default: null, min: 0 },
+      height: { type: Number, default: null, min: 0 },
+      unit: { type: String, enum: ["cm", "in", "mm", "m"], default: "cm" },
+    },
+
+    fragile: {
+      type: Boolean,
+      default: false,
+    },
+
+    packageSize: {
+      type: String,
+      trim: true,
+      default: "",
     },
 
     warehouse: {

@@ -7,6 +7,7 @@ import { logTransaction } from "./transactionController.js";
 import { getStoredReferralSettings } from "./referralController.js";
 import { body, validationResult } from "express-validator";
 import { generateToken } from "../utils/generateToken.js";
+import { buildPhoneLookupQuery } from "../utils/formatPhoneNumber.js";
 import { notifyCustomerRegistered, sendRealtimeNotification } from "../services/realtimeService.js";
 
 export const register = asyncHandler(async (req, res) => {
@@ -72,7 +73,7 @@ export const register = asyncHandler(async (req, res) => {
 
       try {
         await Referral.findOneAndUpdate(
-          { referredUser: user._id },
+          { referredUser: user._id, type: "general" },
           {
             referrer: referrerUser._id,
             referredUser: user._id,
@@ -165,27 +166,6 @@ export const login = asyncHandler(async (req, res) => {
     return res.status(401).json({ message: "Invalid email or password" });
   }
 
-  // Check if 2FA is enforced in Settings or user has 2FA enabled
-  const Setting = (await import("../models/Setting.js")).default;
-  const twoFASetting = await Setting.findOne({ key: "twoFA" }).lean();
-  const is2FAEnforced = twoFASetting?.value === true;
-
-  if ((is2FAEnforced || user.twoFactorEnabled) && (user.role === "admin" || user.role === "superadmin")) {
-    const twoFACode = Math.floor(100000 + Math.random() * 900000).toString();
-    user.otp = twoFACode;
-    user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
-    await user.save();
-
-    console.log(`[2FA Security] Generated verification code for ${user.email}: ${twoFACode}`);
-
-    return res.json({
-      requires2FA: true,
-      email: user.email,
-      message: "Two-factor authentication code required. Please enter your 6-digit verification code.",
-      previewCode: process.env.NODE_ENV !== "production" ? twoFACode : undefined,
-    });
-  }
-
   if (!user.referralCode) {
     user.referralCode = crypto.randomBytes(4).toString("hex").toUpperCase();
     await user.save();
@@ -206,48 +186,6 @@ export const login = asyncHandler(async (req, res) => {
     token,
   });
 
-});
-
-export const verify2FA = asyncHandler(async (req, res) => {
-  const { email, code } = req.body;
-  if (!email || !code) {
-    res.status(400);
-    throw new Error("Email and 2FA code are required");
-  }
-
-  const user = await User.findOne({ email }).select("+otp +password");
-  if (!user) {
-    res.status(404);
-    throw new Error("User not found");
-  }
-
-  if (!user.otp || !user.otpExpiry || new Date() > user.otpExpiry) {
-    res.status(400);
-    throw new Error("2FA code has expired. Please sign in again to receive a new code.");
-  }
-
-  if (user.otp.toString().trim() !== code.toString().trim()) {
-    res.status(401);
-    throw new Error("Invalid 2FA verification code. Please check and try again.");
-  }
-
-  // Clear OTP on successful verification
-  user.otp = undefined;
-  user.otpExpiry = undefined;
-  await user.save();
-
-  const token = generateToken(user._id);
-
-  res.json({
-    _id: user._id,
-    name: user.name,
-    email: user.email,
-    phone: user.phone || "",
-    avatar: user.avatar || "",
-    role: user.role,
-    referralCode: user.referralCode,
-    token,
-  });
 });
 
 
@@ -277,7 +215,15 @@ export const updateMe = asyncHandler(async (req, res) => {
   }
 
   if (phone !== undefined && phone.trim()) {
-    req.user.phone = phone.trim();
+    const { formattedPhone, query } = buildPhoneLookupQuery(phone);
+    const conflict = await User.findOne({
+      ...query,
+      _id: { $ne: req.user._id },
+    }).lean();
+    if (conflict) {
+      return res.status(400).json({ message: "This phone number is already linked to another account" });
+    }
+    req.user.phone = formattedPhone || phone.trim();
   }
 
   if (avatar !== undefined) {

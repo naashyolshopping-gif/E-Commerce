@@ -13,16 +13,19 @@ export function FeaturedProductsSection() {
         const raw = Array.isArray(res) ? res : [];
         const mapped = raw.map((p) => {
           const v = p.variants?.[0] || {};
+          const sellingPrice = Number(v.sellingPrice || p.offerPrice || p.price || 0);
+          const rawOrig = Number(v.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
+          const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
           return {
             id: p._id,
             name: p.title || p.name,
             image: v.image || p.images?.[0] || "https://placehold.co/300x300?text=No+Image",
-            price: p.offerPrice || v.sellingPrice || p.price || 0,
-            originalPrice: p.offerPrice ? p.price : undefined,
+            price: sellingPrice,
+            originalPrice,
             category: p.category?.name || "Product",
             rating: typeof p.rating === "number" ? p.rating : 0,
             reviews: typeof p.numReviews === "number" ? p.numReviews : (p.reviews?.length || 0),
-            badge: p.offerPrice ? "Sale" : p.featured ? "Featured" : undefined,
+            badge: originalPrice ? "Sale" : p.featured ? "Featured" : undefined,
             bgColor: "bg-card",
           };
         });
@@ -89,17 +92,20 @@ export function FeaturedProductsSection() {
                     {product.rating} ({product.reviews})
                   </span>
                 </div>
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <span className="text-xl font-bold text-foreground">
-                      AED {product.price}
+                <div className="flex flex-wrap items-baseline gap-2 mb-3">
+                  {product.originalPrice && product.originalPrice > product.price && (
+                    <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                      ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
                     </span>
-                    {product.originalPrice && (
-                      <span className="text-sm text-muted-foreground dark:text-muted-foreground line-through ml-2">
-                        AED {product.originalPrice}
-                      </span>
-                    )}
-                  </div>
+                  )}
+                  {product.originalPrice && product.originalPrice > product.price && (
+                    <span className="text-sm text-muted-foreground line-through">
+                      AED {product.originalPrice}
+                    </span>
+                  )}
+                  <span className="text-xl font-extrabold text-foreground">
+                    AED {product.price}
+                  </span>
                 </div>
               </div>
             </div>

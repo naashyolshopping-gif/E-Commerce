@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Minus, Plus, Trash2, ShoppingBag, ArrowRight } from "lucide-react";
+import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Tag, X, Loader2, ExternalLink } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Input } from "../components/ui/input";
@@ -12,12 +12,20 @@ import { Badge } from "../components/ui/badge";
 import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { useCart } from "../contexts/CartContext";
-import { settingsApi } from "@/services/api";
+import { settingsApi, couponsApi } from "@/services/api";
 
 export function CartPage() {
   const router = useRouter();
   const { items, updateQuantity, removeItem, subtotal } = useCart();
   const [couponCode, setCouponCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountAmount: number;
+    discountType?: string;
+    discountValue?: number;
+    description?: string;
+  } | null>(null);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState(10);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(100);
@@ -38,6 +46,39 @@ export function CartPage() {
       .catch(() => {});
   }, []);
 
+  // Re-validate applied coupon (or restore saved coupon from product page/session) when cart changes
+  useEffect(() => {
+    if (items.length === 0 || subtotal <= 0) {
+      setAppliedCoupon(null);
+      return;
+    }
+    const codeToCheck =
+      appliedCoupon?.code ||
+      (typeof window !== "undefined" ? sessionStorage.getItem("nashyol_applied_coupon") : null);
+    if (!codeToCheck) return;
+
+    couponsApi
+      .validate(codeToCheck, subtotal, items)
+      .then((res) => {
+        if (res && res.valid) {
+          setAppliedCoupon({
+            code: (res.code || codeToCheck).toUpperCase(),
+            discountAmount: Number(res.discountAmount) || 0,
+            discountType: res.discountType,
+            discountValue: res.discountValue,
+            description: res.description,
+          });
+          setCouponCode((res.code || codeToCheck).toUpperCase());
+        } else {
+          setAppliedCoupon(null);
+          try {
+            sessionStorage.removeItem("nashyol_applied_coupon");
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, [subtotal, items.length]);
+
   const handleUpdateQuantity = async (productId: string, sku: string, newQuantity: number) => {
     try {
       await updateQuantity(productId, sku, newQuantity);
@@ -55,19 +96,54 @@ export function CartPage() {
     }
   };
 
-  const applyCoupon = () => {
-    if (couponCode.trim()) {
-      toast.success("Coupon applied!", {
-        description: `${couponCode} - 10% discount`,
-      });
+  const applyCoupon = async () => {
+    const clean = couponCode.trim().toUpperCase();
+    if (!clean) {
+      toast.error("Please enter a coupon code");
+      return;
     }
+    setApplyingCoupon(true);
+    try {
+      const res = await couponsApi.validate(clean, subtotal, items);
+      if (res && res.valid) {
+        const discountVal = Number(res.discountAmount) || 0;
+        setAppliedCoupon({
+          code: (res.code || clean).toUpperCase(),
+          discountAmount: discountVal,
+          discountType: res.discountType,
+          discountValue: res.discountValue,
+          description: res.description,
+        });
+        try {
+          sessionStorage.setItem("nashyol_applied_coupon", (res.code || clean).toUpperCase());
+        } catch {}
+        toast.success(`Coupon "${(res.code || clean).toUpperCase()}" applied!`, {
+          description: `You save AED ${discountVal.toFixed(2)}${res.discountType === "percentage" && res.discountValue ? ` (${res.discountValue}% off)` : ""}`,
+        });
+      } else {
+        toast.error(res?.message || "Invalid or expired coupon code");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Invalid or expired coupon code");
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponCode("");
+    try {
+      sessionStorage.removeItem("nashyol_applied_coupon");
+    } catch {}
+    toast.info("Coupon removed");
   };
 
   const shipping = shippingOn
     ? (freeShippingThreshold > 0 && subtotal >= freeShippingThreshold ? 0 : shippingCharge)
     : 0;
-  const discount = 0;
-  const total = subtotal + shipping - discount;
+  const discount = appliedCoupon ? Math.min(appliedCoupon.discountAmount, subtotal) : 0;
+  const total = Math.max(0, subtotal - discount + shipping);
 
   if (items.length === 0) {
     return (
@@ -111,14 +187,26 @@ export function CartPage() {
             {items.map((item) => (
               <Card key={`${item.id}-${item.sku}`} className="glass-card p-6 border-0 rounded-2xl overflow-hidden hover:shadow-xl transition-all duration-300">
                 <div className="flex gap-4 sm:gap-6">
-                  <div className="relative size-24 sm:size-32 bg-muted rounded-xl overflow-hidden flex-shrink-0">
-                    <ImageWithFallback src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                  </div>
+                  <Link
+                    href={`/products/${item.id}`}
+                    className="relative size-24 sm:size-32 bg-muted rounded-xl overflow-hidden flex-shrink-0 group block"
+                    title={`View ${item.name} details`}
+                  >
+                    <ImageWithFallback src={item.image} alt={item.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  </Link>
 
-                  <div className="flex-1 flex flex-col justify-between py-1">
+                  <div className="flex-1 flex flex-col justify-between py-1 min-w-0">
                     <div>
-                      <div className="flex justify-between items-start">
-                        <h3 className="text-lg font-bold text-foreground line-clamp-1">{item.name}</h3>
+                      <div className="flex justify-between items-start gap-2">
+                        <Link
+                          href={`/products/${item.id}`}
+                          className="group inline-flex items-center gap-1.5 min-w-0 hover:text-[var(--primary-color)] transition-colors"
+                        >
+                          <h3 className="text-lg font-bold text-foreground group-hover:text-[var(--primary-color)] line-clamp-1 transition-colors">
+                            {item.name}
+                          </h3>
+                          <ExternalLink className="size-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                        </Link>
                         <button onClick={() => handleRemoveItem(item.id, item.sku)} className="text-muted-foreground hover:text-red-500 p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/10 transition-all">
                           <Trash2 className="size-5" />
                         </button>
@@ -165,23 +253,77 @@ export function CartPage() {
                   <span>Shipping Estimate</span>
                   <span className="text-green-600">{shipping === 0 ? "FREE" : `AED ${shipping.toFixed(2)}`}</span>
                 </div>
+                {discount > 0 && appliedCoupon && (
+                  <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <span className="flex items-center gap-1.5 text-sm">
+                      <Tag className="size-3.5" />
+                      Discount ({appliedCoupon.code})
+                    </span>
+                    <span>-AED {discount.toFixed(2)}</span>
+                  </div>
+                )}
                 <Separator className="bg-muted" />
                 <div className="flex justify-between items-center pt-2">
                   <span className="text-lg font-bold text-foreground">Order Total</span>
-                  <span className="text-2xl font-black text-[var(--primary-color)]">AED {total.toFixed(2)}</span>
+                  <div className="text-right">
+                    {discount > 0 && (
+                      <span className="text-xs text-muted-foreground line-through block">
+                        AED {(subtotal + shipping).toFixed(2)}
+                      </span>
+                    )}
+                    <span className="text-2xl font-black text-[var(--primary-color)]">AED {total.toFixed(2)}</span>
+                  </div>
                 </div>
               </div>
 
               <div className="space-y-4">
-                <div className="flex gap-2">
-                  <Input 
-                    placeholder="Promo Code" 
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value)}
-                    className="glass-input border-0 rounded-xl"
-                  />
-                  <Button variant="outline" onClick={applyCoupon} className="font-bold border-2 border-border rounded-xl hover:bg-muted">Apply</Button>
-                </div>
+                {appliedCoupon ? (
+                  <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                        <Tag className="size-3.5 shrink-0" />
+                        <span className="truncate">{appliedCoupon.code} applied</span>
+                      </p>
+                      <p className="text-[11px] text-emerald-600/90 dark:text-emerald-300/90">
+                        Saved AED {discount.toFixed(2)}
+                        {appliedCoupon.discountType === "percentage" && appliedCoupon.discountValue
+                          ? ` (${appliedCoupon.discountValue}% off)`
+                          : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={removeCoupon}
+                      className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer shrink-0"
+                      title="Remove coupon"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <Input 
+                      placeholder="Promo Code" 
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          applyCoupon();
+                        }
+                      }}
+                      className="glass-input border-0 rounded-xl uppercase font-mono"
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={applyCoupon}
+                      disabled={applyingCoupon || !couponCode.trim()}
+                      className="font-bold border-2 border-border rounded-xl hover:bg-muted shrink-0"
+                    >
+                      {applyingCoupon ? <Loader2 className="size-4 animate-spin" /> : "Apply"}
+                    </Button>
+                  </div>
+                )}
                 <Button
                   className="w-full h-14 font-bold text-lg bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-inverse shadow-xl shadow-orange-500/20 rounded-2xl group transition-all border-0"
                   onClick={() => router.push("/checkout")}

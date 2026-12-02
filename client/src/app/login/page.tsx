@@ -17,10 +17,26 @@ function AuthForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get("redirect") || "/";
-  const initialTab = searchParams.get("tab") === "register" || searchParams.get("register") === "true" ? "register" : "login";
+  const initialTab =
+    searchParams.get("tab") === "register" ||
+    searchParams.get("register") === "true" ||
+    Boolean(searchParams.get("ref") || searchParams.get("referral"))
+      ? "register"
+      : "login";
 
   const { loginWithPhone, registerWithPhoneOtp } = useAuth();
   const [activeTab, setActiveTab] = useState<"login" | "register">(initialTab);
+
+  // Keep activeTab synced when URL query params change (e.g. /register?ref=... redirect)
+  useEffect(() => {
+    if (
+      searchParams.get("tab") === "register" ||
+      searchParams.get("register") === "true" ||
+      Boolean(searchParams.get("ref") || searchParams.get("referral"))
+    ) {
+      setActiveTab("register");
+    }
+  }, [searchParams]);
 
   // Login form state (Phone only)
   const [loginPhone, setLoginPhone] = useState("+91");
@@ -93,25 +109,23 @@ function AuthForm() {
     } catch (err: any) {
       const errMsg = err?.message || "";
       if (
-        errMsg.toLowerCase().includes("user does not exist") ||
-        errMsg.toLowerCase().includes("not found") ||
-        errMsg.toLowerCase().includes("create an account") ||
-        errMsg.toLowerCase().includes("invalid phone number or password") ||
+        err?.userNotFound ||
         err?.status === 404 ||
-        err?.userNotFound
+        errMsg.toLowerCase().includes("user does not exist") ||
+        errMsg.toLowerCase().includes("create an account")
       ) {
         toast.error("User does not exist, please create an account");
       } else {
-        toast.error(errMsg || "Login failed. Check your phone number and password.");
+        toast.error(errMsg || "Invalid phone number or password.");
       }
     } finally {
       setLoginLoading(false);
     }
   };
 
-  // Register Step 1: Send WhatsApp OTP
-  const handleSendOTP = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Register Step 1: Send WhatsApp OTP (also used for Resend OTP)
+  const handleSendOTP = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     const cleanPhone = regPhone.trim();
     if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
       toast.error("Please enter a valid phone number with country code (e.g. +91...)");
@@ -122,11 +136,9 @@ function AuthForm() {
       setRegLoading(true);
       const res: any = await authApi.sendRegistrationOTP({ phone: cleanPhone });
       toast.success(res.message || "OTP sent to your WhatsApp!");
-      if (res.otp) {
-        setRegOtp(res.otp);
-      }
+      setRegOtp(res.otp || "");
       setRegStep(2);
-      setCountdown(60);
+      setCountdown(30);
     } catch (err: any) {
       const msg = err.message || "Failed to send registration OTP";
       toast.error(msg);
@@ -171,6 +183,10 @@ function AuthForm() {
         password: regPassword,
         referralCode: referralEnabled ? (referralCode.trim() || undefined) : undefined,
       });
+
+      try {
+        localStorage.removeItem("nashyol_ref_code");
+      } catch {}
 
       toast.success("Account created successfully!");
       router.push(redirectTarget);
@@ -365,6 +381,20 @@ function AuthForm() {
                     <Label htmlFor="reg-otp" className="text-sm font-medium">
                       6-Digit WhatsApp OTP
                     </Label>
+                    {countdown > 0 ? (
+                      <span className="text-xs text-muted-foreground">
+                        Resend in {countdown}s
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleSendOTP()}
+                        disabled={regLoading}
+                        className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                      >
+                        {regLoading ? "Sending..." : "Resend OTP"}
+                      </button>
+                    )}
                   </div>
                   <Input
                     id="reg-otp"

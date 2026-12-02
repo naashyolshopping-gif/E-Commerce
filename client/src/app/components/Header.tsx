@@ -474,7 +474,7 @@ export function Header() {
                   size="icon"
                   className="hidden md:hidden hover:bg-muted text-foreground active:scale-95 transition-transform touch-manipulation"
                   style={{
-                    WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                    WebkitTapHighlightColor: 'transparent',
                     touchAction: 'manipulation',
                   }}
                 >
@@ -539,7 +539,7 @@ export function Header() {
                         className="block px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
                         onClick={() => setMobileMenuOpen(false)}
                         style={{
-                          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                          WebkitTapHighlightColor: 'transparent',
                           touchAction: 'manipulation',
                         }}
                       >
@@ -550,7 +550,7 @@ export function Header() {
                         className="block px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
                         onClick={() => setMobileMenuOpen(false)}
                         style={{
-                          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                          WebkitTapHighlightColor: 'transparent',
                           touchAction: 'manipulation',
                         }}
                       >
@@ -639,7 +639,7 @@ export function Header() {
                         className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
                         onClick={() => setMobileMenuOpen(false)}
                         style={{
-                          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                          WebkitTapHighlightColor: 'transparent',
                           touchAction: 'manipulation',
                         }}
                       >
@@ -657,7 +657,7 @@ export function Header() {
                         className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
                         onClick={() => setMobileMenuOpen(false)}
                         style={{
-                          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                          WebkitTapHighlightColor: 'transparent',
                           touchAction: 'manipulation',
                         }}
                       >
@@ -670,7 +670,7 @@ export function Header() {
                         className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
                         onClick={() => setMobileMenuOpen(false)}
                         style={{
-                          WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                          WebkitTapHighlightColor: 'transparent',
                           touchAction: 'manipulation',
                         }}
                       >

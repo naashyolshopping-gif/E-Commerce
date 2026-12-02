@@ -51,6 +51,8 @@ export function AccountPage() {
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
   const [addressForm, setAddressForm] = useState({
+    firstName: "",
+    lastName: "",
     fullName: "",
     phone: "",
     street: "",
@@ -165,8 +167,12 @@ export function AccountPage() {
 
   const handleOpenAddAddress = () => {
     setEditingAddressId(null);
+    const defaultName = (name || user?.name || "").trim();
+    const parts = defaultName.split(/\s+/).filter(Boolean);
     setAddressForm({
-      fullName: name || user?.name || "",
+      firstName: parts[0] || "",
+      lastName: parts.slice(1).join(" ") || "",
+      fullName: defaultName,
       phone: phone || user?.phone || "",
       street: "",
       city: "",
@@ -180,8 +186,14 @@ export function AccountPage() {
 
   const handleOpenEditAddress = (addr: any) => {
     setEditingAddressId(addr._id);
+    const rawFull = (addr.fullName || name || "").trim();
+    const parts = rawFull.split(/\s+/).filter(Boolean);
+    const fName = addr.firstName || parts[0] || "";
+    const lName = addr.lastName || parts.slice(1).join(" ") || "";
     setAddressForm({
-      fullName: addr.fullName || name || "",
+      firstName: fName,
+      lastName: lName,
+      fullName: `${fName} ${lName}`.trim() || rawFull,
       phone: addr.phone || phone || "",
       street: addr.street || "",
       city: addr.city || "",
@@ -195,23 +207,30 @@ export function AccountPage() {
 
   const handleSaveAddressModal = async () => {
     if (
-      !addressForm.fullName.trim() ||
+      !addressForm.firstName.trim() ||
+      !addressForm.lastName.trim() ||
       !addressForm.phone.trim() ||
       !addressForm.street.trim() ||
       !addressForm.city.trim() ||
       !addressForm.state.trim() ||
       !addressForm.pincode.trim()
     ) {
-      toast.error("Please fill in all address fields");
+      toast.error("Please fill in all address fields including First Name and Last Name");
       return;
     }
+    const payload = {
+      ...addressForm,
+      firstName: addressForm.firstName.trim(),
+      lastName: addressForm.lastName.trim(),
+      fullName: `${addressForm.firstName.trim()} ${addressForm.lastName.trim()}`.trim(),
+    };
     setSavingAddrModal(true);
     try {
       if (editingAddressId) {
-        await addressesApi.update(editingAddressId, addressForm);
+        await addressesApi.update(editingAddressId, payload);
         toast.success("Address updated successfully!");
       } else {
-        await addressesApi.add(addressForm);
+        await addressesApi.add(payload);
         toast.success("Address added successfully!");
       }
       setAddressModalOpen(false);
@@ -760,23 +779,33 @@ export function AccountPage() {
                 <div className="space-y-4 pt-2">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Full Name *</Label>
+                      <Label className="text-xs font-semibold">First Name *</Label>
                       <Input
-                        value={addressForm.fullName}
-                        onChange={(e) => setAddressForm({ ...addressForm, fullName: e.target.value })}
-                        placeholder="e.g. John Doe"
+                        value={addressForm.firstName}
+                        onChange={(e) => setAddressForm({ ...addressForm, firstName: e.target.value, fullName: `${e.target.value} ${addressForm.lastName}`.trim() })}
+                        placeholder="e.g. John"
                         className="h-10 text-xs"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Phone Number *</Label>
+                      <Label className="text-xs font-semibold">Last Name *</Label>
                       <Input
-                        value={addressForm.phone}
-                        onChange={(e) => setAddressForm({ ...addressForm, phone: e.target.value })}
-                        placeholder="e.g. +971 50 123 4567"
-                        className="h-10 text-xs font-mono"
+                        value={addressForm.lastName}
+                        onChange={(e) => setAddressForm({ ...addressForm, lastName: e.target.value, fullName: `${addressForm.firstName} ${e.target.value}`.trim() })}
+                        placeholder="e.g. Doe"
+                        className="h-10 text-xs"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Phone Number *</Label>
+                    <Input
+                      value={addressForm.phone}
+                      onChange={(e) => setAddressForm({ ...addressForm, phone: e.target.value })}
+                      placeholder="e.g. +971 50 123 4567"
+                      className="h-10 text-xs font-mono"
+                    />
                   </div>
 
                   <div className="space-y-1.5">

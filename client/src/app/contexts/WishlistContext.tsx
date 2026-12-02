@@ -31,11 +31,13 @@ function mapWishlistItem(item: any): WishlistItem {
   if (!item) return { id: "", name: "", price: 0, image: "" };
   const id = String(item.id || item._id || "");
   const v = item.variants?.[0] || {};
+  const sellingPrice = Number(v.sellingPrice || item.offerPrice || item.price || 0);
+  const rawOrig = Number(v.compareAtPrice || item.originalPrice || (item.offerPrice && item.price > item.offerPrice ? item.price : 0));
   return {
     id,
     name: item.title || item.name || "Product",
-    price: Number(v.sellingPrice || item.offerPrice || item.price || 0),
-    originalPrice: item.originalPrice || (item.offerPrice ? v.sellingPrice : undefined),
+    price: sellingPrice,
+    originalPrice: rawOrig > sellingPrice ? rawOrig : undefined,
     image: v.image || (Array.isArray(item.images) ? item.images[0] : item.image) || "https://placehold.co/400x400?text=No+Image",
     category: typeof item.category === "object" ? item.category?.name : (typeof item.category === "string" && !item.category.match(/^[0-9a-fA-F]{24}$/) ? item.category : ""),
     rating: Number(item.rating) || 0,

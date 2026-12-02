@@ -15,7 +15,6 @@ import { customersAPI } from "../services/api";
 
 export default function AdminUsers() {
   const [showModal, setShowModal] = useState(false);
-  const [require2FA, setRequire2FA] = useState(false);
   const [openDropdown, setOpenDropdown] = useState(null);
   const [selectedAdmin, setSelectedAdmin] = useState(null);
   const [adminList, setAdminList] = useState([]);
@@ -45,7 +44,6 @@ export default function AdminUsers() {
             email: u.email,
             role: u.role === "superadmin" ? "Super Admin" : "Admin",
             status: u.isBlocked ? "blocked" : "active",
-            twoFA: true,
             lastActive: u.updatedAt ? new Date(u.updatedAt).toLocaleDateString() : "Recently",
             initials: (u.name || "AD").slice(0, 2).toUpperCase(),
           }));
@@ -162,10 +160,9 @@ export default function AdminUsers() {
       </div>
 
       {/* STATS */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         <StatCard title="Total Admins" value={adminList.length} />
-        <StatCard title="Active Now" value={adminList.length} />
-        <StatCard title="With 2FA" value={adminList.length} />
+        <StatCard title="Active Admins" value={adminList.filter((a) => a.status === "active").length} />
         <StatCard title="Super Admins" value={superAdminsCount} />
       </div>
 
@@ -193,7 +190,6 @@ export default function AdminUsers() {
                 <th className="py-3 text-left">User</th>
                 <th className="text-left">Role</th>
                 <th className="text-left">Status</th>
-                <th className="text-left">2FA</th>
                 <th className="text-left">Last Active</th>
                 <th className="text-left">Actions</th>
               </tr>
@@ -218,11 +214,6 @@ export default function AdminUsers() {
                   <td>
                     <span className={`px-3 py-1 rounded-full text-xs ${admin.status === "active" ? "bg-green-100 text-green-600" : "bg-gray-200 text-gray-500"}`}>
                       {admin.status}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`px-3 py-1 rounded-full text-xs ${admin.twoFA ? "bg-green-100 text-green-600" : "bg-gray-200 text-gray-500"}`}>
-                      {admin.twoFA ? "Enabled" : "Disabled"}
                     </span>
                   </td>
                   <td className="text-gray-500">{admin.lastActive}</td>
@@ -250,7 +241,7 @@ export default function AdminUsers() {
               ))}
               {filteredAdmins.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="text-center py-12 text-gray-400">
+                  <td colSpan={5} className="text-center py-12 text-gray-400">
                     No admin users found
                   </td>
                 </tr>
@@ -304,12 +295,6 @@ export default function AdminUsers() {
                   <p className="text-gray-400 mb-1">Status</p>
                   <span className={`px-2 py-0.5 rounded-full ${admin.status === "active" ? "bg-green-100 text-green-600" : "bg-gray-200 text-gray-500"}`}>
                     {admin.status}
-                  </span>
-                </div>
-                <div>
-                  <p className="text-gray-400 mb-1">2FA</p>
-                  <span className={`px-2 py-0.5 rounded-full ${admin.twoFA ? "bg-green-100 text-green-600" : "bg-gray-200 text-gray-500"}`}>
-                    {admin.twoFA ? "Enabled" : "Disabled"}
                   </span>
                 </div>
                 <div>
@@ -407,24 +392,6 @@ export default function AdminUsers() {
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 outline-none"
                 />
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-sm">Require 2FA</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={require2FA}
-                  onClick={() => setRequire2FA(!require2FA)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    require2FA ? "bg-orange-500 shadow-sm" : "bg-slate-300"
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                      require2FA ? "translate-x-5" : "translate-x-0"
-                    }`}
-                  />
-                </button>
               </div>
             </div>
 

@@ -350,19 +350,44 @@
   transform: scale(1.15) !important;
 }
 
-/* Global Scrollbar Hiding (Preserves Scrolling Behavior) */
+/* Simple, Elegant, Small Global Scrollbar Across All Pages */
 html, body, * {
-  scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 
-*::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
+.dark, .dark * {
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
 
-/* Utilities for touch and mobile responsive scrolling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.42);
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(247, 147, 26, 0.78);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(247, 147, 26, 0.85);
+}
+
+/* Opt-in hidden scrollbar utility */
 .no-scrollbar::-webkit-scrollbar {
   display: none !important;
 }

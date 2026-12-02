@@ -34,7 +34,12 @@ async function request<T>(
         localStorage.removeItem("token");
       }
     }
-    throw new Error(data.message || res.statusText || "Request failed");
+    const err: any = new Error(data.message || res.statusText || "Request failed");
+    err.status = res.status;
+    err.userNotFound = Boolean(data.userNotFound);
+    err.alreadyRegistered = Boolean(data.alreadyRegistered);
+    err.data = data;
+    throw err;
   }
   return data as T;
 }
@@ -285,9 +290,9 @@ export const ordersApi = {
 // Addresses
 export const addressesApi = {
   list: () => request<unknown[]>("/api/addresses"),
-  add: (body: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault?: boolean; type?: string }) =>
+  add: (body: { firstName?: string; lastName?: string; fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault?: boolean; type?: string }) =>
     request<unknown>("/api/addresses", { method: "POST", body: JSON.stringify(body) }),
-  update: (id: string, body: Partial<{ fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault: boolean; type: string }>) =>
+  update: (id: string, body: Partial<{ firstName: string; lastName: string; fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault: boolean; type: string }>) =>
     request<unknown>(`/api/addresses/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: string) => request<unknown>(`/api/addresses/${id}`, { method: "DELETE" }),
 };

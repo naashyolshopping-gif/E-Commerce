@@ -1,6 +1,8 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { supportAPI, uploadAPI } from "../services/api";
+import { useSocket } from "../context/SocketContext";
+import { SOCKET_EVENTS } from "../constants/socketEvents";
 
 
 const priorityConfig = {
@@ -123,10 +125,21 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [conversation, setConversation] = useState(ticket.conversation || []);
   const fileInputRef = useRef(null);
+  const chatEndRef = useRef(null);
 
   useEffect(() => {
     setConversation(ticket.conversation || []);
   }, [ticket]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [conversation.length]);
+
+  useEffect(() => {
+    if (ticket?._id && ticket.unreadCountAdmin > 0) {
+      supportAPI.markReadAdmin(ticket._id).catch(() => {});
+    }
+  }, [ticket?._id, ticket?.unreadCountAdmin]);
 
   const hasContent = reply.trim().length > 0 || attachedImage;
 
@@ -263,13 +276,20 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
                 </div>
               </div>
             ))}
+            <div ref={chatEndRef} />
           </div>
 
           <h4 className="text-sm sm:text-base font-bold text-gray-900 mb-3">Reply to Customer</h4>
           <textarea
             value={reply}
             onChange={(e) => setReply(e.target.value)}
-            placeholder="Type your response here..."
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && hasContent && !sending && !uploadingImage) {
+                e.preventDefault();
+                document.getElementById("admin-send-reply-btn")?.click();
+              }
+            }}
+            placeholder="Type your response here... (Press Enter to send, Shift+Enter for new line)"
             rows={4}
             className="w-full px-3 sm:px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition resize-none mb-3"
           />
@@ -313,29 +333,33 @@ function TicketModal({ ticket, onClose, onReplySuccess }) {
               {uploadingImage ? "Uploading..." : attachedImage ? "Change Image" : "Attach File"}
             </button>
             <button
+              id="admin-send-reply-btn"
               onClick={async () => {
                 if (!hasContent || sending) return;
                 const sentText = reply.trim();
                 const sentImg = attachedImage;
                 setSending(true);
                 try {
-                  await supportAPI.reply(ticket._id, sentText, "in-progress", sentImg);
-                  setConversation(prev => [
-                    ...prev,
-                    {
-                      sender: "Support Agent",
-                      role: "Admin",
-                      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                      message: sentText,
-                      image: sentImg || null,
-                      initials: "AD",
-                      color: "bg-orange-500",
-                    }
-                  ]);
+                  const updated = await supportAPI.reply(ticket._id, sentText, "in-progress", sentImg);
+                  if (updated && onReplySuccess) {
+                    onReplySuccess(updated);
+                  } else {
+                    setConversation(prev => [
+                      ...prev,
+                      {
+                        sender: "Support Agent",
+                        role: "Admin",
+                        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                        message: sentText,
+                        image: sentImg || null,
+                        initials: "AD",
+                        color: "bg-orange-500",
+                      }
+                    ]);
+                  }
                   setReply("");
                   setAttachedImage("");
                   toast.success("Reply sent successfully!");
-                  if (onReplySuccess) onReplySuccess();
                 } catch (err) {
                   toast.error("Failed to send reply: " + err.message);
                 } finally {
@@ -367,6 +391,11 @@ function TicketRow({ ticket, onView, onStatusChange }) {
           <span className="font-bold text-gray-700 text-xs sm:text-sm tracking-wide whitespace-nowrap">{ticket.id}</span>
           <PriorityBadge priority={ticket.priority} />
           <StatusBadge status={ticket.status} />
+          {ticket.unreadCountAdmin > 0 && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-500 text-white animate-pulse">
+              {ticket.unreadCountAdmin} new
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           <button onClick={onView} className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border border-gray-200 text-xs sm:text-sm text-gray-600 font-medium hover:bg-gray-100 transition-colors whitespace-nowrap">
@@ -434,82 +463,141 @@ function TicketRow({ ticket, onView, onStatusChange }) {
   );
 }
 
+const mapRawTicket = (t) => ({
+  id: `TCK-${(t._id || "101").slice(-4).toUpperCase()}`,
+  _id: t._id,
+  title: t.subject,
+  customer: t.userId?.name || "Customer",
+  email: t.userId?.email || "N/A",
+  category: "General Inquiry",
+  date: new Date(t.createdAt || Date.now()).toLocaleDateString(),
+  priority: (t.priority || "medium").toUpperCase(),
+  unreadCountAdmin: t.unreadCountAdmin || 0,
+  status:
+    t.status === "open"
+      ? "Open"
+      : t.status === "in-progress" || t.status === "pending"
+      ? "Pending"
+      : t.status === "resolved"
+      ? "Resolved"
+      : "Closed",
+  assignedTo: "Support Agent",
+  conversation: (t.messages && t.messages.length > 0)
+    ? t.messages.map((m) => {
+        const isAdmin = m.senderRole === "admin" || m.senderRole === "Admin";
+        return {
+          sender: isAdmin ? (m.senderName || "Support Agent") : (t.userId?.name || m.senderName || "Customer"),
+          role: isAdmin ? "Admin" : "Customer",
+          message: m.message,
+          image: m.image || (m.attachments && m.attachments[0]) || "",
+          attachments: m.attachments || (m.image ? [m.image] : []),
+          time: new Date(m.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          initials: isAdmin ? "AD" : ((t.userId?.name || m.senderName || "C").slice(0, 2).toUpperCase()),
+          color: isAdmin ? "bg-orange-500" : "bg-blue-500",
+        };
+      })
+    : [
+        {
+          sender: t.userId?.name || "Customer",
+          role: "Customer",
+          message: t.message,
+          image: t.image || (t.attachments && t.attachments[0]) || "",
+          time: "Initial Query",
+          initials: (t.userId?.name || "C").slice(0, 2).toUpperCase(),
+          color: "bg-blue-500",
+        },
+        ...(t.adminReply || []).map((r) => ({
+          sender: "Admin",
+          role: "Admin",
+          message: r.message,
+          image: r.image || "",
+          time: new Date(r.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          initials: "AD",
+          color: "bg-orange-500",
+        })),
+      ],
+});
+
 export default function Support() {
+  const { subscribe, isConnected, playChime } = useSocket();
   const [tickets, setTickets] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [priorityFilter, setPriorityFilter] = useState("All Priority");
   const [selectedTicket, setSelectedTicket] = useState(null);
 
-  const fetchTickets = () => {
+  const upsertTicket = useCallback((rawTicket) => {
+    if (!rawTicket?._id) return;
+    const mapped = mapRawTicket(rawTicket);
+    setTickets((prev) => {
+      const exists = prev.some((t) => t._id === mapped._id);
+      if (exists) {
+        return [mapped, ...prev.filter((t) => t._id !== mapped._id)];
+      }
+      return [mapped, ...prev];
+    });
+    setSelectedTicket((prev) => (prev && prev._id === mapped._id ? mapped : prev));
+  }, []);
+
+  const fetchTickets = useCallback(() => {
     supportAPI
       .getAll()
       .then((res) => {
         const data = Array.isArray(res) ? res : res.tickets || [];
         if (Array.isArray(data)) {
-          const mapped = data.map((t) => ({
-            id: `TCK-${(t._id || "101").slice(-4).toUpperCase()}`,
-            _id: t._id,
-            title: t.subject,
-            customer: t.userId?.name || "Customer",
-            email: t.userId?.email || "N/A",
-            category: "General Inquiry",
-            date: new Date(t.createdAt || Date.now()).toLocaleDateString(),
-            priority: (t.priority || "medium").toUpperCase(),
-            status:
-              t.status === "open"
-                ? "Open"
-                : t.status === "in-progress"
-                ? "Pending"
-                : t.status === "resolved"
-                ? "Resolved"
-                : "Closed",
-            assignedTo: "Support Agent",
-            conversation: (t.messages && t.messages.length > 0)
-              ? t.messages.map((m) => {
-                  const isAdmin = m.senderRole === "admin" || m.senderRole === "Admin";
-                  return {
-                    sender: isAdmin ? (m.senderName || "Support Agent") : (t.userId?.name || m.senderName || "Customer"),
-                    role: isAdmin ? "Admin" : "Customer",
-                    message: m.message,
-                    image: m.image || (m.attachments && m.attachments[0]) || "",
-                    attachments: m.attachments || (m.image ? [m.image] : []),
-                    time: new Date(m.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                    initials: isAdmin ? "AD" : ((t.userId?.name || m.senderName || "C").slice(0, 2).toUpperCase()),
-                    color: isAdmin ? "bg-orange-500" : "bg-blue-500",
-                  };
-                })
-              : [
-                  {
-                    sender: t.userId?.name || "Customer",
-                    role: "Customer",
-                    message: t.message,
-                    image: t.image || (t.attachments && t.attachments[0]) || "",
-                    time: "Initial Query",
-                    initials: (t.userId?.name || "C").slice(0, 2).toUpperCase(),
-                    color: "bg-blue-500",
-                  },
-                  ...(t.adminReply || []).map((r) => ({
-                    sender: "Admin",
-                    role: "Admin",
-                    message: r.message,
-                    image: r.image || "",
-                    time: new Date(r.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                    initials: "AD",
-                    color: "bg-orange-500",
-                  })),
-                ],
-          }));
+          const mapped = data.map(mapRawTicket);
           setTickets(mapped);
           setSelectedTicket((prev) => (prev ? mapped.find((m) => m._id === prev._id) || null : null));
         }
       })
       .catch((err) => console.error("Support tickets fetch error:", err));
-  };
+  }, []);
 
   useEffect(() => {
     fetchTickets();
-  }, []);
+  }, [fetchTickets]);
+
+  // Real-time Socket.IO subscription for instant customer messages and new tickets
+  useEffect(() => {
+    const unsubCreated = subscribe(SOCKET_EVENTS.SUPPORT_TICKET_CREATED, (ticketData) => {
+      if (ticketData?._id) {
+        upsertTicket(ticketData);
+        playChime();
+        toast.info(`New Support Ticket: ${ticketData.subject || "Customer Inquiry"}`, {
+          description: `From ${ticketData.userId?.name || "Customer"}`,
+        });
+      }
+    });
+
+    const unsubMessage = subscribe(SOCKET_EVENTS.SUPPORT_MESSAGE_RECEIVED, (payload) => {
+      const ticketData = payload?.ticket || payload;
+      if (ticketData?._id) {
+        upsertTicket(ticketData);
+        if (payload?.senderRole === "user") {
+          playChime();
+          toast.info(`New message from ${ticketData.userId?.name || "Customer"}`, {
+            description: payload?.message?.message || "Sent an attachment",
+          });
+        }
+      }
+    });
+
+    const unsubUpdated = subscribe(SOCKET_EVENTS.SUPPORT_TICKET_UPDATED, (ticketData) => {
+      if (ticketData?._id) {
+        upsertTicket(ticketData);
+      }
+    });
+
+    // Periodic fallback sync in case of temporary socket reconnects
+    const interval = setInterval(fetchTickets, 15000);
+
+    return () => {
+      unsubCreated();
+      unsubMessage();
+      unsubUpdated();
+      clearInterval(interval);
+    };
+  }, [subscribe, playChime, upsertTicket, fetchTickets]);
 
   const stats = useMemo(() => ({
     openCount: tickets.filter((t) => t.status === "Open").length,
@@ -542,13 +630,19 @@ export default function Support() {
         <TicketModal
           ticket={selectedTicket}
           onClose={() => setSelectedTicket(null)}
-          onReplySuccess={fetchTickets}
+          onReplySuccess={(updated) => (updated?._id ? upsertTicket(updated) : fetchTickets())}
         />
       )}
 
-      <div className="mb-4 sm:mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Support</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Manage customer support tickets</p>
+      <div className="mb-4 sm:mb-6 flex items-center justify-between flex-wrap gap-2">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Support</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Manage customer support tickets</p>
+        </div>
+        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${isConnected ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+          <span className={`w-2 h-2 rounded-full ${isConnected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`} />
+          {isConnected ? "Live Chat Connected" : "Reconnecting..."}
+        </span>
       </div>
 
       {/* Stats Cards */}

@@ -85,7 +85,7 @@ const returnSchema = new mongoose.Schema(
       images: { type: [String], default: [] },
       status: {
         type: String,
-        enum: ["none", "pending", "resolved", "rejected"],
+        enum: ["none", "pending", "approved", "resolved", "rejected"],
         default: "none",
       },
       createdAt: { type: Date },

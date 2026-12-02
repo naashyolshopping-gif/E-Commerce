@@ -113,20 +113,28 @@ export function CartDrawer() {
                 key={`${item.id}-${item.sku}`}
                 className="flex gap-4 p-3 bg-card border border-border rounded-xl shadow-sm group relative"
               >
-                <div className="relative size-20 sm:size-24 bg-muted rounded-lg overflow-hidden flex-shrink-0">
+                <Link
+                  href={`/products/${item.id}`}
+                  onClick={onClose}
+                  className="relative size-20 sm:size-24 bg-muted rounded-lg overflow-hidden flex-shrink-0 block"
+                >
                   <ImageWithFallback
                     src={item.image}
                     alt={item.name}
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                   />
-                </div>
+                </Link>
 
                 <div className="flex-1 flex flex-col justify-between py-1 min-w-0">
                   <div>
                     <div className="flex justify-between items-start gap-2">
-                      <h3 className="text-sm font-bold text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+                      <Link
+                        href={`/products/${item.id}`}
+                        onClick={onClose}
+                        className="text-sm font-bold text-foreground line-clamp-1 group-hover:text-primary hover:underline transition-colors min-w-0"
+                      >
                         {item.name}
-                      </h3>
+                      </Link>
                       <button
                         onClick={() => onRemoveItem(item.id, item.sku)}
                         className="text-muted-foreground hover:text-red-500 p-1 rounded-lg transition-colors"

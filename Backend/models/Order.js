@@ -36,8 +36,26 @@ const orderSchema = new mongoose.Schema(
             value: String,
           }
         ],
+        deliveryMeta: {
+          weight: { type: Number, default: null },
+          weightUnit: { type: String, default: "kg" },
+          dimensions: {
+            length: { type: Number, default: null },
+            width: { type: Number, default: null },
+            height: { type: Number, default: null },
+            unit: { type: String, default: "cm" },
+          },
+          fragile: { type: Boolean, default: false },
+          packageSize: { type: String, default: "" },
+        },
       },
     ],
+
+    deliveryDetails: {
+      totalWeightKg: { type: Number, default: 0 },
+      hasFragileItems: { type: Boolean, default: false },
+      packageSizes: { type: [String], default: [] },
+    },
 
     totalAmount: {
       type: Number,

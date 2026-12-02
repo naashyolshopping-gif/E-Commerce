@@ -534,24 +534,20 @@ export function MobileHomeView({
                         </div>
 
                         {/* Price Section */}
-                        <div className="flex items-end justify-between pt-2">
-                          <div className="flex flex-col">
-                            <span className="text-2xl font-bold text-[var(--primary-color)]">
-                              ${product.price.toFixed(2)}
-                            </span>
-                            {product.originalPrice != null && product.originalPrice > product.price && (
-                              <span className="text-sm text-muted-foreground dark:text-muted-foreground line-through">
-                                ${product.originalPrice.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
+                        <div className="flex flex-wrap items-baseline gap-2 pt-2">
                           {product.originalPrice != null && product.originalPrice > product.price && (
-                            <div className="bg-green-50 dark:bg-green-900/20 px-3 py-1.5 rounded-lg">
-                              <span className="text-sm font-bold text-green-600 dark:text-green-400">
-                                {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
-                              </span>
-                            </div>
+                            <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                              ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
+                            </span>
                           )}
+                          {product.originalPrice != null && product.originalPrice > product.price && (
+                            <span className="text-sm text-muted-foreground line-through">
+                              AED {product.originalPrice.toFixed(product.originalPrice % 1 === 0 ? 0 : 2)}
+                            </span>
+                          )}
+                          <span className="text-xl font-extrabold text-foreground">
+                            AED {product.price.toFixed(product.price % 1 === 0 ? 0 : 2)}
+                          </span>
                         </div>
                       </div>
                     </div>

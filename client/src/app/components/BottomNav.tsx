@@ -68,8 +68,8 @@ export function BottomNav() {
   };
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[9999] bg-background/95 dark:bg-card/95 backdrop-blur-xl border-t border-border shadow-[0_-2px_10px_rgba(0,0,0,0.08)] dark:shadow-[0_-2px_10px_rgba(0,0,0,0.25)] safe-area-inset-bottom">
-      <div className="grid grid-cols-5 px-1 py-1 pb-safe max-w-screen-sm mx-auto h-13 items-center">
+    <nav className="md:hidden fixed -bottom-[2px] left-0 right-0 z-[9999] bg-background dark:bg-card rounded-t-2xl border-t border-border/80 shadow-[0_-6px_24px_rgba(0,0,0,0.14)] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.5)] pb-[calc(env(safe-area-inset-bottom,0px)+2px)]">
+      <div className="grid grid-cols-5 px-2 py-1.5 max-w-screen-sm mx-auto min-h-[64px] items-center">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.path);
@@ -78,28 +78,28 @@ export function BottomNav() {
             <div
               key={item.label}
               onClick={() => handleClick(item.path)}
-              className="flex flex-col items-center justify-center gap-0.5 py-0.5 px-0.5 rounded-xl transition-all relative cursor-pointer select-none"
+              className="flex flex-col items-center justify-center gap-1 py-0.5 px-0.5 rounded-xl transition-all relative cursor-pointer select-none"
               style={{
-                WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                WebkitTapHighlightColor: 'transparent',
                 touchAction: 'manipulation',
               }}
             >
-              <div className={`relative flex items-center justify-center w-7 h-7 rounded-full transition-all duration-200 ${
+              <div className={`relative flex items-center justify-center w-9 h-9 rounded-full transition-all duration-200 ${
                 active 
                   ? "bg-[var(--primary-color)] text-white shadow-md shadow-[var(--primary-color)]/30" 
                   : "bg-muted/70 text-muted-foreground"
               }`}>
                 <Icon 
-                  className={`size-3.5 transition-all pointer-events-none ${active ? "scale-105" : ""}`}
+                  className={`size-5 transition-all pointer-events-none ${active ? "scale-105" : ""}`}
                   strokeWidth={2.2}
                 />
                 {item.badge !== undefined && item.badge > 0 && (
-                  <Badge className="absolute -top-1 -right-1 min-w-[14px] h-[14px] flex items-center justify-center px-0.5 bg-red-500 hover:bg-red-500 text-white text-[8px] font-bold border border-white dark:border-gray-900 rounded-full shadow pointer-events-none">
+                  <Badge className="absolute -top-1 -right-1 min-w-[16px] h-[16px] flex items-center justify-center px-1 bg-red-500 hover:bg-red-500 text-white text-[9px] font-bold border border-white dark:border-gray-900 rounded-full shadow pointer-events-none">
                     {item.badge > 99 ? '99+' : item.badge}
                   </Badge>
                 )}
               </div>
-              <span className={`text-[8px] font-semibold transition-colors pointer-events-none ${
+              <span className={`text-[10px] leading-tight font-semibold transition-colors pointer-events-none ${
                 active 
                   ? "text-[var(--primary-color)] font-bold" 
                   : "text-muted-foreground"

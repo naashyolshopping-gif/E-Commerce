@@ -30,6 +30,11 @@ export const SOCKET_EVENTS = {
   // Notifications
   NOTIFICATION_NEW: "notification:new",
   NOTIFICATION_READ: "notification:read",
+
+  // Support Chat / Tickets
+  SUPPORT_TICKET_CREATED: "support:ticket-created",
+  SUPPORT_MESSAGE_RECEIVED: "support:message",
+  SUPPORT_TICKET_UPDATED: "support:ticket-updated",
 } as const;
 
 export const SOCKET_ROOMS = {

@@ -1836,18 +1836,7 @@ export default function VendorDetail({ initialTab }) {
                     products.map(p => (
                       <tr key={p.id} className="vd2-tr">
                         <td className="vd2-td">
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span style={{ fontWeight:600, color:"#111" }}>{p.name}</span>
-                            {p.isInventoryItem ? (
-                              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe" }}>
-                                In Inventory
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#ecfdf5", color: "#059669", border: "1px solid #a7f3d0" }}>
-                                In Catalog
-                              </span>
-                            )}
-                          </div>
+                          <div style={{ fontWeight:600, color:"#111" }}>{p.name}</div>
                           <div style={{ fontSize:11, color:"#9ca3af" }}>{p.warehouse} • SKU: {p.sku}</div>
                         </td>
                         <td className="vd2-td">
@@ -1870,29 +1859,6 @@ export default function VendorDetail({ initialTab }) {
                         </td>
                         <td className="vd2-td">
                           <div style={{ display:"flex", alignItems:"center", gap:4 }}>
-                            {p.isInventoryItem && (
-                              <button
-                                type="button"
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 4,
-                                  background: "#f97316",
-                                  color: "#fff",
-                                  border: "none",
-                                  borderRadius: 6,
-                                  padding: "4px 8px",
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  cursor: "pointer",
-                                  whiteSpace: "nowrap"
-                                }}
-                                title="Add this purchased product to the Store Catalog"
-                                onClick={() => navigate("/products", { state: { addInventoryId: p.id } })}
-                              >
-                                <Plus size={12} /> Add to Catalog
-                              </button>
-                            )}
                             <IconBtn icon={<Eye size={16}/>} title="View Details"
                               onClick={() => { setSelectedProduct(p); setShowViewProduct(true); }} />
                             <IconBtn icon={<Pencil size={16}/>} title="Edit Product"

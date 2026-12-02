@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { categoriesApi } from "./api";
+import { resolveCategoryImage } from "@/utils/categoryImages";
 
 export interface SubcategoryItem {
   name: string;
@@ -82,7 +83,7 @@ export async function getCategorySubcategories(categoryName: string): Promise<Su
         .filter((sc: any) => sc && sc.isActive !== false && sc.name)
         .map((sc: any) => ({
           name: sc.name.trim(),
-          image: sc.image || "",
+          image: resolveCategoryImage(sc.image, sc.name),
           icon: sc.icon || "📁",
           productCount: sc.productCount || 0,
           link: `/category?category=${encodeURIComponent(foundLiveCat.name || canonical)}&subcategory=${encodeURIComponent(sc.name.trim())}`,

@@ -365,6 +365,8 @@ export const getReferralStats = asyncHandler(async (req, res) => {
     productReferrerRewardType: settings.productReferrerRewardType || "percentage",
     productReferrerRewardValue: Number(settings.productReferrerRewardValue) || 5,
     referralCode: user.referralCode,
+    isReferred: Boolean(user.referredBy),
+    referredBy: user.referredBy || null,
     referralCount,
     walletBalance: availableBalance,
     referralPoints: availableBalance,

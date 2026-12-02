@@ -1,5 +1,10 @@
 import asyncHandler from "express-async-handler";
 import SupportTicket from "../models/SupportTickets.js";
+import {
+  notifySupportTicketCreated,
+  notifySupportMessage,
+  notifySupportTicketUpdated,
+} from "../services/realtimeService.js";
 
 // Helper to ensure backward-compatibility for legacy tickets missing messages array
 const normalizeTicketMessages = (ticket) => {
@@ -77,7 +82,11 @@ export const createSupportTicket = asyncHandler(async (req, res) => {
     lastMessageAt: new Date(),
   });
 
-  res.status(201).json(normalizeTicketMessages(ticket));
+  await ticket.populate("userId", "name email phone avatar");
+  const normalized = normalizeTicketMessages(ticket);
+  notifySupportTicketCreated(normalized);
+
+  res.status(201).json(normalized);
 });
 
 // @desc    Get user's support tickets (with chat history)
@@ -168,7 +177,12 @@ export const addCustomerMessage = asyncHandler(async (req, res) => {
   }
 
   await ticket.save();
-  res.status(201).json(normalizeTicketMessages(ticket));
+  await ticket.populate("userId", "name email phone avatar");
+  const normalized = normalizeTicketMessages(ticket);
+  const latestMsg = normalized.messages?.[normalized.messages.length - 1] || newMessage;
+  notifySupportMessage(normalized, latestMsg, "user");
+
+  res.status(201).json(normalized);
 });
 
 // @desc    Mark user ticket messages as read
@@ -195,6 +209,29 @@ export const markTicketReadByUser = asyncHandler(async (req, res) => {
 
   await ticket.save();
   res.json({ success: true, unreadCount: 0 });
+});
+
+// @desc    Mark admin ticket messages as read
+// @route   PUT /api/support-tickets/:id/read-admin
+// @access  Private/Admin
+export const markTicketReadByAdmin = asyncHandler(async (req, res) => {
+  const ticket = await SupportTicket.findById(req.params.id).populate("userId", "name email phone avatar");
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket not found");
+  }
+
+  ticket.unreadCountAdmin = 0;
+  if (Array.isArray(ticket.messages)) {
+    ticket.messages.forEach((m) => {
+      m.readByAdmin = true;
+    });
+  }
+
+  await ticket.save();
+  const normalized = normalizeTicketMessages(ticket);
+  notifySupportTicketUpdated(normalized);
+  res.json({ success: true, unreadCountAdmin: 0, ticket: normalized });
 });
 
 // @desc    Get total unread support notifications for current user
@@ -309,14 +346,19 @@ export const replySupportTicket = asyncHandler(async (req, res) => {
   }
 
   await ticket.save();
-  res.json(normalizeTicketMessages(ticket));
+  await ticket.populate("userId", "name email phone avatar");
+  const normalized = normalizeTicketMessages(ticket);
+  const latestMsg = normalized.messages?.[normalized.messages.length - 1];
+  notifySupportMessage(normalized, latestMsg, "admin");
+
+  res.json(normalized);
 });
 
 // @desc    Update support ticket status
 // @route   PUT /api/support-tickets/:id/status
 // @access  Private/Admin
 export const updateTicketStatus = asyncHandler(async (req, res) => {
-  const ticket = await SupportTicket.findById(req.params.id);
+  const ticket = await SupportTicket.findById(req.params.id).populate("userId", "name email phone avatar");
 
   if (ticket) {
     const rawStatus = (req.body.status || "").toLowerCase();
@@ -330,7 +372,9 @@ export const updateTicketStatus = asyncHandler(async (req, res) => {
     };
     ticket.status = statusMap[rawStatus] || "pending";
     await ticket.save();
-    res.json(normalizeTicketMessages(ticket));
+    const normalized = normalizeTicketMessages(ticket);
+    notifySupportTicketUpdated(normalized);
+    res.json(normalized);
   } else {
     res.status(404);
     throw new Error("Ticket not found");

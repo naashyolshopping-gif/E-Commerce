@@ -22,7 +22,10 @@ import {
   Gift,
   Percent,
   HeartHandshake,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
+import { resolveCategoryImage, getCategoryFallbackImage } from "@/utils/categoryImages";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
@@ -664,52 +667,90 @@ function LovedOnesSection({ section }: { section: any }) {
 
 // ── 5. PROMOTIONAL CARDS (Basant Panchami Specials) ──
 function PromotionalCardsSection({ section }: { section: any }) {
+  const scrollRef = React.useRef<HTMLDivElement>(null);
   const items = Array.isArray(section.items) && section.items.length > 0 ? section.items : [];
   if (items.length === 0) return null;
+
+  const scrollByAmount = (direction: "left" | "right") => {
+    if (!scrollRef.current) return;
+    const step = Math.max(280, Math.floor(scrollRef.current.clientWidth * 0.75));
+    scrollRef.current.scrollBy({
+      left: direction === "left" ? -step : step,
+      behavior: "smooth",
+    });
+  };
 
   return (
     <section className="py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-3 sm:mb-6">
-          {section.heading || section.title || section.name || "🌸 Basant Panchami Specials"}
-        </h2>
-        <div className="flex gap-3 sm:gap-4 overflow-x-auto scroll-smooth pb-3 sm:pb-4 snap-x snap-mandatory no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
-          {items.map((item: any, index: number) => (
-            <Link
-              key={item._id || index}
-              href={item.link || `/category?category=Fashion`}
-              className="group flex-shrink-0 w-44 xs:w-52 sm:w-60 md:w-64 snap-start"
-            >
-              <div
-                className={`${
-                  item.gradient ? `bg-gradient-to-br ${item.gradient}` : "bg-gradient-to-br from-yellow-200 to-yellow-300"
-                } rounded-2xl sm:rounded-3xl overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-[1.02] sm:hover:scale-105`}
+        <div className="flex items-center justify-between gap-3 mb-3 sm:mb-6">
+          <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
+            {section.heading || section.title || section.name || "🌸 Basant Panchami Specials"}
+          </h2>
+          {items.length > 1 && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => scrollByAmount("left")}
+                aria-label="Scroll left"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-border bg-card hover:bg-muted text-foreground flex items-center justify-center shadow-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
               >
-                <div className="aspect-[3/4] relative overflow-hidden">
-                  <ImageWithFallback
-                    src={item.image || item.imageUrl || item.img || item.bannerImage}
-                    alt={item.name || item.title}
-                    className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute bottom-0 left-0 right-0 p-3 sm:p-4 bg-gradient-to-t from-black/75 via-black/30 to-transparent">
-                    <div className="flex items-center justify-between text-white">
-                      <div className="min-w-0 flex-1 mr-2">
-                        <h3 className="font-bold text-sm sm:text-base md:text-lg truncate">
-                          {item.name || item.title}
-                        </h3>
-                        <p className="text-xs sm:text-sm font-semibold truncate text-white/90">
-                          {item.price || item.discount}
-                        </p>
-                      </div>
-                      <div className="text-2xl sm:text-3xl md:text-4xl shrink-0">
-                        {item.emoji || "🌸"}
+                <ChevronLeft className="size-4 sm:size-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollByAmount("right")}
+                aria-label="Scroll right"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-border bg-card hover:bg-muted text-foreground flex items-center justify-center shadow-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+              >
+                <ChevronRight className="size-4 sm:size-5" />
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="relative group/promo">
+          <div
+            ref={scrollRef}
+            className="flex gap-3 sm:gap-4 overflow-x-auto scroll-smooth -mx-3 px-3 py-3 -my-1.5 scroll-px-3 snap-x snap-mandatory no-scrollbar"
+          >
+            {items.map((item: any, index: number) => (
+              <Link
+                key={item._id || index}
+                href={item.link || `/category?category=Fashion`}
+                className="group flex-shrink-0 snap-start w-[calc((100%-0.75rem)/2)] sm:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-3rem)/4)]"
+              >
+                <div
+                  className={`${
+                    item.gradient ? `bg-gradient-to-br ${item.gradient}` : "bg-gradient-to-br from-yellow-200 to-yellow-300"
+                  } rounded-2xl sm:rounded-3xl overflow-hidden hover:shadow-xl hover:-translate-y-1 transition-all duration-300`}
+                >
+                  <div className="aspect-[3/4] relative w-full overflow-hidden">
+                    <ImageWithFallback
+                      src={resolveCategoryImage(item.image || item.imageUrl || item.img || item.bannerImage, item.name || item.title)}
+                      fallbackSrc={getCategoryFallbackImage(item.name || item.title)}
+                      alt={item.name || item.title}
+                      className="absolute inset-0 object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute bottom-0 left-0 right-0 p-3 sm:p-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent">
+                      <div className="flex items-center justify-between text-white">
+                        <div className="min-w-0 flex-1 mr-2">
+                          <h3 className="font-bold text-sm sm:text-base md:text-lg truncate">
+                            {item.name || item.title}
+                          </h3>
+                          <p className="text-xs sm:text-sm font-semibold truncate text-white/90">
+                            {item.price || item.discount}
+                          </p>
+                        </div>
+                        <div className="text-2xl sm:text-3xl md:text-4xl shrink-0">
+                          {item.emoji || "🌸"}
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            ))}
+          </div>
         </div>
       </div>
     </section>
@@ -1050,24 +1091,25 @@ function ShopByCategorySection({ section }: { section: any }) {
             </Link>
           </Button>
         </div>
-        <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2.5 sm:gap-3 md:gap-4">
+        <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2.5 sm:gap-3 md:gap-4 items-stretch">
           {items.map((cat: any, index: number) => {
             return (
               <Link
                 key={cat._id || index}
                 href={cat.link || `/products?category=${encodeURIComponent(cat.name || cat.title)}`}
-                className="group block"
+                className="group block h-full"
               >
-                <Card className="overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-xl sm:rounded-2xl md:rounded-3xl hover:scale-105">
-                  <div className="relative aspect-square">
+                <Card className="p-0 gap-0 h-full overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-xl sm:rounded-2xl md:rounded-3xl hover:scale-[1.03]">
+                  <div className="relative w-full aspect-square overflow-hidden bg-slate-900">
                     <ImageWithFallback
-                      src={cat.image || cat.imageUrl || cat.img || cat.icon}
+                      src={resolveCategoryImage(cat.image || cat.imageUrl || cat.img, cat.name || cat.title)}
+                      fallbackSrc={getCategoryFallbackImage(cat.name || cat.title)}
                       alt={cat.name || cat.title}
-                      className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
+                      className="absolute inset-0 object-cover w-full h-full group-hover:scale-110 transition-transform duration-500"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent transition-opacity" />
-                    <div className="absolute inset-0 flex flex-col items-center justify-end text-center p-2 sm:p-3 sm:p-4 z-10">
-                      <h3 className="font-extrabold text-xs sm:text-sm md:text-base leading-tight mb-0.5 sm:mb-1 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] line-clamp-2">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent transition-opacity" />
+                    <div className="absolute inset-0 flex flex-col items-center justify-end text-center p-2.5 sm:p-3.5 z-10">
+                      <h3 className="font-extrabold text-xs sm:text-sm md:text-base leading-tight mb-0.5 sm:mb-1 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] line-clamp-2">
                         {cat.name || cat.title}
                       </h3>
                       <p className="text-[10px] sm:text-xs text-white/90 font-medium drop-shadow-sm">Explore Collection</p>
@@ -1146,8 +1188,16 @@ function SpecialOffersSection({ section }: { section: any }) {
               >
                 <div
                   className={`relative overflow-hidden rounded-2xl shadow-xl p-4 flex flex-col justify-between ${
-                    ad.backgroundColor || "bg-gradient-to-r from-[var(--primary-color)] to-orange-600"
+                    ad.backgroundColor && (ad.backgroundColor.includes("bg-") || ad.backgroundColor.includes("bg-gradient"))
+                      ? ad.backgroundColor
+                      : ad.backgroundColor && ad.backgroundColor.includes("from-")
+                      ? `bg-gradient-to-r ${ad.backgroundColor}`
+                      : "bg-gradient-to-r from-slate-900 via-slate-800 to-orange-600"
                   }`}
+                  style={{
+                    backgroundColor: "#0f172a",
+                    backgroundImage: "linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #c2410c 100%)",
+                  }}
                 >
                   <div className="flex items-center justify-between mb-2">
                     {ad.discount ? (
@@ -1276,15 +1326,12 @@ function CategoryProductsSection({ section }: { section: any }) {
                     className="group flex flex-col items-center text-center"
                   >
                     <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-1 sm:mb-1.5 bg-muted/80 border border-border/60 hover:border-[var(--primary-color)] transition-all duration-300 group-hover:scale-105 shadow-sm hover:shadow-md flex items-center justify-center">
-                      {sub.image ? (
-                        <ImageWithFallback
-                          src={sub.image}
-                          alt={sub.name}
-                          className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
-                        />
-                      ) : (
-                        <span className="text-lg sm:text-2xl">{sub.icon || "📦"}</span>
-                      )}
+                      <ImageWithFallback
+                        src={resolveCategoryImage(sub.image, sub.name)}
+                        fallbackSrc={getCategoryFallbackImage(sub.name)}
+                        alt={sub.name}
+                        className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
+                      />
                     </div>
                     <p className="text-[10px] sm:text-xs text-foreground/85 group-hover:text-[var(--primary-color)] font-medium line-clamp-2 leading-tight transition-colors">
                       {sub.name}
@@ -1393,15 +1440,20 @@ function CategoryProductsSection({ section }: { section: any }) {
                       {product.rating ? `${product.rating} (${product.reviews || 0})` : `0 (${product.reviews || 0})`}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 sm:gap-2 mb-1.5">
-                    <span className="text-xs xs:text-sm sm:text-base md:text-lg font-bold text-[var(--primary-color)]">
-                      AED {Number(product.price || 0).toLocaleString()}
-                    </span>
+                  <div className="flex flex-wrap items-baseline gap-1 sm:gap-1.5 mb-1.5">
                     {product.originalPrice && product.originalPrice > product.price && (
-                      <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground line-through">
+                      <span className="text-[10px] sm:text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                        ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
+                      </span>
+                    )}
+                    {product.originalPrice && product.originalPrice > product.price && (
+                      <span className="text-[10px] sm:text-xs text-muted-foreground line-through">
                         AED {Number(product.originalPrice).toLocaleString()}
                       </span>
                     )}
+                    <span className="text-xs xs:text-sm sm:text-base md:text-lg font-extrabold text-foreground">
+                      AED {Number(product.price || 0).toLocaleString()}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1610,15 +1662,20 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                       {product.rating} ({product.reviews})
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 sm:gap-2 mb-1.5">
-                    <span className="text-xs xs:text-sm sm:text-base md:text-lg font-bold text-[var(--primary-color)]">
-                      AED {product.price}
-                    </span>
-                    {product.originalPrice && (
-                      <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground line-through">
-                        AED {product.originalPrice}
+                  <div className="flex flex-wrap items-baseline gap-1 sm:gap-1.5 mb-1.5">
+                    {product.originalPrice && product.originalPrice > product.price && (
+                      <span className="text-[10px] sm:text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                        ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
                       </span>
                     )}
+                    {product.originalPrice && product.originalPrice > product.price && (
+                      <span className="text-[10px] sm:text-xs text-muted-foreground line-through">
+                        AED {Number(product.originalPrice).toLocaleString()}
+                      </span>
+                    )}
+                    <span className="text-xs xs:text-sm sm:text-base md:text-lg font-extrabold text-foreground">
+                      AED {Number(product.price || 0).toLocaleString()}
+                    </span>
                   </div>
                 </div>
               </div>

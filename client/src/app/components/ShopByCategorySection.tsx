@@ -5,6 +5,7 @@ import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
 import { categoriesApi } from "@/services/api";
+import { resolveCategoryImage, getCategoryFallbackImage } from "@/utils/categoryImages";
 
 const categoryGradients = [
   "from-blue-500 to-blue-600",
@@ -25,7 +26,8 @@ export function ShopByCategorySection() {
         const mapped = raw.map((cat, i) => ({
           name: cat.name,
           count: "Explore Collection",
-          image: cat.image || "https://images.unsplash.com/photo-1524282745852-a463fa495a7f?w=800",
+          image: resolveCategoryImage(cat.image, cat.name),
+          fallbackImage: getCategoryFallbackImage(cat.name),
           color: categoryGradients[i % categoryGradients.length],
         }));
         setCategories(mapped);
@@ -57,14 +59,15 @@ export function ShopByCategorySection() {
             <Link
               key={category.name}
               href={`/products?category=${encodeURIComponent(category.name)}`}
-              className="group"
+              className="group block h-full"
             >
-              <Card className="overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-3xl">
-                <div className="relative aspect-square">
+              <Card className="p-0 gap-0 h-full overflow-hidden hover:shadow-lg transition-all duration-300 border border-border hover:border-[var(--primary-color)] bg-card rounded-3xl">
+                <div className="relative w-full aspect-square overflow-hidden bg-slate-900">
                   <ImageWithFallback
                     src={category.image}
+                    fallbackSrc={category.fallbackImage}
                     alt={category.name}
-                    className="object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
+                    className="absolute inset-0 object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
                   />
                   <div
                     className={`absolute inset-0 bg-gradient-to-t ${category.color} opacity-60`}

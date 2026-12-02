@@ -1,3 +1,5 @@
+"use client";
+
 import { useState, useEffect } from "react";
 import { RotateCcw, Package, CheckCircle, CheckCircle2, XCircle, AlertCircle, Clock, Search, Truck, ArrowRight, DollarSign, Upload, X } from "lucide-react";
 import { Card } from "../components/ui/card";
@@ -8,6 +10,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/
 import { toast } from "sonner";
 import Link from "next/link";
 import { returnsApi, cmsApi, uploadApi } from "../../services/api";
+import { useSocket } from "../contexts/SocketContext";
+import { SOCKET_EVENTS } from "../../constants/socketEvents";
+import { CmsRichContent } from "../components/CmsRichContent";
 
 const DEFAULT_DISPUTE_REASONS = [
   "Item was defective / damaged upon unboxing",
@@ -19,6 +24,8 @@ const DEFAULT_DISPUTE_REASONS = [
 ];
 
 export function ReturnsRefundsPage() {
+  const { socket } = useSocket();
+  const [cmsPage, setCmsPage] = useState<{ title?: string; metaDescription?: string; content?: string; status?: string; updatedAt?: string } | null>(null);
   const [trackQuery, setTrackQuery] = useState("");
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackedReturn, setTrackedReturn] = useState<any>(null);
@@ -120,6 +127,15 @@ export function ReturnsRefundsPage() {
   };
 
   useEffect(() => {
+    cmsApi
+      .getPage("returns-refunds")
+      .then((data) => {
+        if (data && data.status !== "Draft" && data.content?.trim()) {
+          setCmsPage(data);
+        }
+      })
+      .catch(() => {});
+
     cmsApi.getFaqs()
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
@@ -133,6 +149,29 @@ export function ReturnsRefundsPage() {
       })
       .catch((err) => console.error("CMS FAQs load error:", err));
   }, []);
+
+  // Real-time sync when admin updates a return / refund / dispute status
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefundUpdated = (payload: any) => {
+      const updatedId = payload?.returnId || payload?._id;
+      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+      if (token) {
+        returnsApi.myReturns().then((data) => {
+          if (Array.isArray(data)) setMyReturns(data);
+        }).catch(() => {});
+      }
+      if (trackedReturn && (!updatedId || String(trackedReturn._id) === String(updatedId))) {
+        returnsApi.track(trackedReturn._id).then((fresh) => {
+          if (fresh && fresh._id) setTrackedReturn(fresh);
+        }).catch(() => {});
+      }
+    };
+    socket.on(SOCKET_EVENTS.ORDER_REFUND_UPDATED, handleRefundUpdated);
+    return () => {
+      socket.off(SOCKET_EVENTS.ORDER_REFUND_UPDATED, handleRefundUpdated);
+    };
+  }, [socket, trackedReturn]);
 
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -254,21 +293,39 @@ export function ReturnsRefundsPage() {
     },
   ];
 
-  const getStatusBadge = (status: string, dispute?: any) => {
-    if (dispute?.isDisputed) {
-      if (dispute.status === "approved") {
-        return <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white font-semibold">Dispute Approved</Badge>;
+  // Resolve effective state consistently across badge, timeline, and banners
+  const getEffectiveReturnState = (status?: string, dispute?: any) => {
+    const normalizedStatus = (status || "pending").toLowerCase();
+    const isDisputed = Boolean(dispute?.isDisputed);
+    const disputeStatus = (dispute?.status || "none").toLowerCase();
+
+    if (normalizedStatus === "refunded") return "refunded";
+    if (isDisputed) {
+      if (normalizedStatus === "pending" && disputeStatus === "pending") return "dispute_pending";
+      if (normalizedStatus === "approved" || disputeStatus === "approved" || disputeStatus === "resolved") {
+        return "dispute_approved";
       }
-      if (dispute.status === "rejected") {
-        return <Badge className="bg-rose-700 hover:bg-rose-700 text-white font-semibold">Dispute Rejected</Badge>;
-      }
-      return <Badge className="bg-amber-600 hover:bg-amber-600 text-white font-semibold">Dispute Under Review</Badge>;
+      if (normalizedStatus === "rejected" || disputeStatus === "rejected") return "dispute_rejected";
+      return "dispute_pending";
     }
-    switch (status?.toLowerCase()) {
-      case "approved":
-        return <Badge className="bg-blue-600 hover:bg-blue-600 text-white font-semibold">Approved</Badge>;
+    if (normalizedStatus === "approved") return "approved";
+    if (normalizedStatus === "rejected") return "rejected";
+    return "pending";
+  };
+
+  const getStatusBadge = (status: string, dispute?: any) => {
+    const state = getEffectiveReturnState(status, dispute);
+    switch (state) {
       case "refunded":
         return <Badge className="bg-green-600 hover:bg-green-600 text-white font-semibold">Refunded</Badge>;
+      case "dispute_approved":
+        return <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white font-semibold">Dispute Approved</Badge>;
+      case "dispute_rejected":
+        return <Badge className="bg-rose-700 hover:bg-rose-700 text-white font-semibold">Dispute Rejected</Badge>;
+      case "dispute_pending":
+        return <Badge className="bg-amber-600 hover:bg-amber-600 text-white font-semibold">Dispute Under Review</Badge>;
+      case "approved":
+        return <Badge className="bg-blue-600 hover:bg-blue-600 text-white font-semibold">Approved</Badge>;
       case "rejected":
         return <Badge className="bg-rose-600 hover:bg-rose-600 text-white font-semibold">Return Rejected</Badge>;
       default:
@@ -276,38 +333,46 @@ export function ReturnsRefundsPage() {
     }
   };
 
+  const trackedState = trackedReturn
+    ? getEffectiveReturnState(trackedReturn.status, trackedReturn.dispute)
+    : "pending";
+  const isTrackedApproved =
+    trackedState === "approved" || trackedState === "dispute_approved" || trackedState === "refunded";
+  const isTrackedRejected = trackedState === "rejected" || trackedState === "dispute_rejected";
+  const isTrackedDisputePending = trackedState === "dispute_pending";
+
   return (
     <div className="min-h-screen bg-muted dark:bg-transparent">
       {/* Header */}
       <div className="bg-background dark:bg-card/40 border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div className="flex items-center gap-3 mb-4">
-            <div className="size-12 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg flex items-center justify-center">
-              <RotateCcw className="size-6 text-inverse" />
+            <div className="size-12 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg flex items-center justify-center shrink-0">
+              <RotateCcw className="size-6 text-white" />
             </div>
-            <h1 className="text-4xl font-bold text-foreground">
-              Returns & Refunds
+            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">
+              {cmsPage?.title || "Returns & Refunds"}
             </h1>
           </div>
           <p className="text-lg text-muted-foreground max-w-3xl">
-            We want you to be completely satisfied with your purchase. If you're not
-            happy, we're here to help with our hassle-free 30-day return policy.
+            {cmsPage?.metaDescription ||
+              "We want you to be completely satisfied with your purchase. If you're not happy, we're here to help with our hassle-free 30-day return policy."}
           </p>
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         {/* Track Return Section (Live DB Query) */}
-        <Card className="p-6 sm:p-8 mb-16 bg-gradient-to-r from-orange-50 via-white to-orange-50/30 border-orange-200 dark:bg-card dark:border-border shadow-sm">
+        <Card className="p-6 sm:p-8 mb-16 bg-gradient-to-r from-orange-50 via-white to-orange-50/40 dark:from-card dark:via-card dark:to-muted/40 border-orange-200 dark:border-border shadow-sm">
           <div className="max-w-3xl mx-auto text-center">
-            <Badge className="bg-orange-100 text-orange-700 hover:bg-orange-100 mb-3 text-xs font-semibold px-3 py-1">
+            <Badge className="bg-orange-100 text-orange-700 hover:bg-orange-100 dark:bg-orange-500/20 dark:text-orange-300 dark:hover:bg-orange-500/20 mb-3 text-xs font-semibold px-3 py-1">
               Live Return & Refund Status
             </Badge>
-            <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white mb-2">
+            <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-2">
               Track Your Return & Refund
             </h2>
-            <p className="text-sm text-gray-600 dark:text-gray-300 mb-6">
-              Enter your Return ID (e.g. <span className="font-mono font-medium">RET-XXXXX</span>), Tracking Number, or Order ID to view real-time status directly from our system.
+            <p className="text-sm text-muted-foreground mb-6">
+              Enter your Return ID (e.g. <span className="font-mono font-medium text-foreground">RET-XXXXX</span>), Tracking Number, or Order ID to view real-time status directly from our system.
             </p>
 
             <form onSubmit={handleTrack} className="flex flex-col sm:flex-row gap-3 max-w-xl mx-auto">
@@ -404,11 +469,11 @@ export function ReturnsRefundsPage() {
                 <div className="bg-gray-50 dark:bg-card/60 rounded-lg p-4 border border-transparent dark:border-border">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs">
                     <div className="flex flex-col items-center">
-                      <div className="size-7 rounded-full bg-green-100 text-green-700 flex items-center justify-center font-bold mb-1">
+                      <div className="size-7 rounded-full bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 flex items-center justify-center font-bold mb-1">
                         ✓
                       </div>
-                      <span className="font-medium text-gray-900 dark:text-white">Requested</span>
-                      <span className="text-[10px] text-gray-400">
+                      <span className="font-medium text-foreground">Requested</span>
+                      <span className="text-[10px] text-muted-foreground">
                         {new Date(trackedReturn.createdAt).toLocaleDateString()}
                       </span>
                     </div>
@@ -416,23 +481,25 @@ export function ReturnsRefundsPage() {
                     <div className="flex flex-col items-center">
                       <div
                         className={`size-7 rounded-full flex items-center justify-center font-bold mb-1 ${
-                          trackedReturn.status === "approved" || trackedReturn.status === "refunded"
-                            ? "bg-green-100 text-green-700"
-                            : trackedReturn.status === "rejected"
-                            ? "bg-red-100 text-red-700"
-                            : "bg-amber-100 text-amber-700"
+                          isTrackedApproved
+                            ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                            : isTrackedRejected
+                            ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                            : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
                         }`}
                       >
-                        {trackedReturn.status === "approved" || trackedReturn.status === "refunded"
-                          ? "✓"
-                          : trackedReturn.status === "rejected"
-                          ? "✕"
-                          : "•"}
+                        {isTrackedApproved ? "✓" : isTrackedRejected ? "✕" : "•"}
                       </div>
-                      <span className="font-medium text-gray-900 dark:text-white">
-                        {trackedReturn.status === "rejected"
+                      <span className="font-medium text-foreground">
+                        {trackedState === "dispute_rejected"
+                          ? "Dispute Rejected"
+                          : isTrackedRejected
                           ? "Rejected"
-                          : trackedReturn.status === "approved" || trackedReturn.status === "refunded"
+                          : isTrackedDisputePending
+                          ? "Dispute Review"
+                          : trackedState === "dispute_approved"
+                          ? "Dispute Approved"
+                          : isTrackedApproved
                           ? "Approved"
                           : "Reviewing"}
                       </span>
@@ -441,70 +508,48 @@ export function ReturnsRefundsPage() {
                     <div className="flex flex-col items-center">
                       <div
                         className={`size-7 rounded-full flex items-center justify-center font-bold mb-1 ${
-                          trackedReturn.deliveryStatus === "Delivered" ||
-                          trackedReturn.deliveryStatus === "Delivered to Warehouse" ||
-                          trackedReturn.status === "refunded"
-                            ? "bg-green-100 text-green-700"
-                            : trackedReturn.deliveryStatus === "In Transit"
-                            ? "bg-blue-100 text-blue-700"
-                            : "bg-gray-200 text-gray-500"
+                          isTrackedRejected
+                            ? "bg-gray-200 text-gray-400 dark:bg-muted dark:text-muted-foreground opacity-60"
+                            : trackedReturn.deliveryStatus === "Delivered" ||
+                              trackedReturn.deliveryStatus === "Delivered to Warehouse" ||
+                              trackedState === "refunded"
+                            ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                            : isTrackedApproved && trackedReturn.deliveryStatus === "In Transit"
+                            ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                            : "bg-gray-200 text-gray-500 dark:bg-muted dark:text-muted-foreground"
                         }`}
                       >
                         <Truck className="size-3.5" />
                       </div>
-                      <span className="font-medium text-gray-900 dark:text-white">
-                        {trackedReturn.deliveryStatus || "In Transit"}
+                      <span className="font-medium text-foreground">
+                        {isTrackedRejected ? "Cancelled" : (trackedReturn.deliveryStatus || "Pickup Pending")}
                       </span>
                     </div>
 
                     <div className="flex flex-col items-center">
                       <div
                         className={`size-7 rounded-full flex items-center justify-center font-bold mb-1 ${
-                          trackedReturn.status === "refunded"
-                            ? "bg-green-100 text-green-700"
-                            : "bg-gray-200 text-gray-500"
+                          trackedState === "refunded"
+                            ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                            : isTrackedRejected
+                            ? "bg-gray-200 text-gray-400 dark:bg-muted dark:text-muted-foreground opacity-60"
+                            : "bg-gray-200 text-gray-500 dark:bg-muted dark:text-muted-foreground"
                         }`}
                       >
                         <DollarSign className="size-3.5" />
                       </div>
-                      <span className="font-medium text-gray-900 dark:text-white">
-                        {trackedReturn.status === "refunded" ? "Refund Paid" : "Refund"}
+                      <span className="font-medium text-foreground">
+                        {trackedState === "refunded"
+                          ? "Refund Paid"
+                          : isTrackedRejected
+                          ? "Not Eligible"
+                          : "Refund"}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Admin Rejection & Dispute Section */}
-                {trackedReturn.status === "rejected" && (
-                  <div className="mt-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50">
-                    <div className="flex items-start gap-2.5">
-                      <AlertCircle className="size-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                      <div className="flex-1">
-                        <h5 className="font-semibold text-red-900 dark:text-red-300 text-sm">Return Request Rejected</h5>
-                        <p className="text-xs text-red-700 dark:text-red-400 mt-1">
-                          <b>Reason from Admin:</b> {trackedReturn.adminNotes || "Return could not be accepted under standard terms."}
-                        </p>
-                        {!trackedReturn.dispute?.isDisputed ? (
-                          <div className="mt-3">
-                            <Button
-                              size="sm"
-                              onClick={() => openDisputeModal(trackedReturn)}
-                              className="bg-red-600 hover:bg-red-700 text-white font-medium text-xs shadow-sm"
-                            >
-                              Apply for Dispute / Appeal
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="mt-3 p-2.5 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-900/40 text-xs text-amber-800 dark:text-amber-300">
-                            <span className="font-semibold">Dispute Under Review:</span> {trackedReturn.dispute.reason}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Force Return Banner */}
+                {/* Status Detail Banner — strictly consistent with trackedState */}
                 {(trackedReturn.isForce || trackedReturn.tag?.includes("Force") || trackedReturn.type?.includes("Force")) ? (
                   <div className="mt-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800">
                     <div className="flex items-start gap-2.5">
@@ -527,14 +572,71 @@ export function ReturnsRefundsPage() {
                       </div>
                     </div>
                   </div>
-                ) : trackedReturn.status === "approved" ? (
+                ) : isTrackedDisputePending ? (
+                  <div className="mt-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="size-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <h5 className="font-semibold text-amber-900 dark:text-amber-200 text-sm">Dispute Under Review</h5>
+                        <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
+                          <b>Your Appeal Reason:</b> {trackedReturn.dispute?.reason || "Dispute submitted for senior review."}
+                        </p>
+                        {trackedReturn.adminNotes && (
+                          <p className="text-xs text-amber-700/90 dark:text-amber-400/90 mt-1">
+                            <b>Previous Admin Note:</b> {trackedReturn.adminNotes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : isTrackedRejected ? (
+                  <div className="mt-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="size-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <h5 className="font-semibold text-red-900 dark:text-red-300 text-sm">
+                          {trackedState === "dispute_rejected" ? "Return Dispute Rejected" : "Return Request Rejected"}
+                        </h5>
+                        <p className="text-xs text-red-700 dark:text-red-400 mt-1">
+                          <b>Reason from Admin:</b> {trackedReturn.adminNotes || "Return could not be accepted under standard terms."}
+                        </p>
+                        {!trackedReturn.dispute?.isDisputed && (
+                          <div className="mt-3">
+                            <Button
+                              size="sm"
+                              onClick={() => openDisputeModal(trackedReturn)}
+                              className="bg-red-600 hover:bg-red-700 text-white font-medium text-xs shadow-sm"
+                            >
+                              Apply for Dispute / Appeal
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : trackedState === "refunded" ? (
                   <div className="mt-4 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
                     <div className="flex items-start gap-2.5">
                       <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                       <div className="flex-1">
-                        <h5 className="font-semibold text-emerald-900 dark:text-emerald-300 text-sm">Return Request Approved</h5>
+                        <h5 className="font-semibold text-emerald-900 dark:text-emerald-300 text-sm">Refund Completed</h5>
                         <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">
-                          <b>Admin Note / Approval Instructions:</b> {trackedReturn.adminNotes || "Return request has been approved. Package will be collected by courier partner."}
+                          AED {Number(trackedReturn.refundAmount || 0).toFixed(2)} refunded via {trackedReturn.refundMethod || "Original Payment Method"}.
+                          {trackedReturn.adminNotes ? ` (${trackedReturn.adminNotes})` : ""}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : isTrackedApproved ? (
+                  <div className="mt-4 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <h5 className="font-semibold text-emerald-900 dark:text-emerald-300 text-sm">
+                          {trackedState === "dispute_approved" ? "Return Dispute Approved" : "Return Request Approved"}
+                        </h5>
+                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">
+                          <b>Approval Instructions:</b> {trackedReturn.adminNotes || "Return request has been approved. Package will be collected by our courier partner."}
                         </p>
                       </div>
                     </div>
@@ -641,6 +743,18 @@ export function ReturnsRefundsPage() {
           </div>
         )}
 
+        {/* Policy Content (CMS Managed with Structured Fallback) */}
+        {cmsPage?.content ? (
+          <div className="mb-16">
+            <CmsRichContent content={cmsPage.content} />
+            <div className="mt-8 text-center">
+              <Button className="bg-[var(--primary-color)] hover:bg-orange-600 text-white" size="lg" asChild>
+                <Link href="/orders">Start a Return</Link>
+              </Button>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Quick Stats */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
           <Card className="p-6 text-center">
@@ -841,6 +955,8 @@ export function ReturnsRefundsPage() {
             </div>
           </Card>
         </div>
+        </>
+        )}
 
         {/* FAQs */}
         <Card className="p-8 bg-muted border-0">

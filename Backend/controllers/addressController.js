@@ -6,9 +6,29 @@ export const getAddresses = asyncHandler(async (req, res) => {
   res.json(addresses);
 });
 
+const resolveNames = ({ firstName, lastName, fullName }) => {
+  const f = (firstName || "").trim();
+  const l = (lastName || "").trim();
+  const full = (fullName || "").trim();
+  if (f || l) {
+    return {
+      firstName: f,
+      lastName: l,
+      fullName: `${f} ${l}`.trim() || full,
+    };
+  }
+  const parts = full.split(/\s+/).filter(Boolean);
+  return {
+    firstName: parts[0] || "",
+    lastName: parts.slice(1).join(" ") || "",
+    fullName: full,
+  };
+};
+
 export const addAddress = asyncHandler(async (req, res) => {
-  const { fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
-  if (!fullName || !phone || !street || !city || !state || !pincode) {
+  const { firstName, lastName, fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
+  const names = resolveNames({ firstName, lastName, fullName });
+  if (!names.fullName || !phone || !street || !city || !state || !pincode) {
     res.status(400);
     throw new Error("All address fields are required");
   }
@@ -17,7 +37,9 @@ export const addAddress = asyncHandler(async (req, res) => {
   }
   const address = await Address.create({
     user: req.user._id,
-    fullName,
+    firstName: names.firstName,
+    lastName: names.lastName,
+    fullName: names.fullName,
     phone,
     street,
     city,
@@ -35,8 +57,17 @@ export const updateAddress = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Address not found");
   }
-  const { fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
-  if (fullName != null) address.fullName = fullName;
+  const { firstName, lastName, fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
+  if (firstName != null || lastName != null || fullName != null) {
+    const names = resolveNames({
+      firstName: firstName != null ? firstName : address.firstName,
+      lastName: lastName != null ? lastName : address.lastName,
+      fullName: fullName != null ? fullName : address.fullName,
+    });
+    address.firstName = names.firstName;
+    address.lastName = names.lastName;
+    address.fullName = names.fullName;
+  }
   if (phone != null) address.phone = phone;
   if (street != null) address.street = street;
   if (city != null) address.city = city;
@@ -46,6 +77,8 @@ export const updateAddress = asyncHandler(async (req, res) => {
   if (isDefault === true) {
     await Address.updateMany({ user: req.user._id }, { isDefault: false });
     address.isDefault = true;
+  } else if (isDefault === false) {
+    address.isDefault = false;
   }
   await address.save();
   res.json(address);

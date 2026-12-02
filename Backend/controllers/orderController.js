@@ -238,6 +238,12 @@ export const createOrder = asyncHandler(async (req, res) => {
       }
     }
 
+    const itemWeight = variant.weight != null ? Number(variant.weight) : (product.weight != null ? Number(product.weight) : null);
+    const itemWeightUnit = product.weightUnit || "kg";
+    const itemDimensions = product.dimensions || { length: null, width: null, height: null, unit: "cm" };
+    const itemFragile = Boolean(product.fragile);
+    const itemPackageSize = product.packageSize || product.size || "";
+
     items.push({
       productReferrer: productReferrerId,
       productReferralCode: productReferrerId && cleanRefCode ? cleanRefCode.toUpperCase() : null,
@@ -251,6 +257,13 @@ export const createOrder = asyncHandler(async (req, res) => {
       deliveryCharge: itemDeliveryCharge,
       vendorId: variant.currentVendor,
       attributes: (line.attributes && line.attributes.length > 0) ? line.attributes : (variant.attributes || []),
+      deliveryMeta: {
+        weight: itemWeight,
+        weightUnit: itemWeightUnit,
+        dimensions: itemDimensions,
+        fragile: itemFragile,
+        packageSize: itemPackageSize,
+      },
     });
     itemsSubtotal += price * qty;
     itemCodChargeSum += itemDeliveryCharge;
@@ -415,11 +428,31 @@ export const createOrder = asyncHandler(async (req, res) => {
     await deductInventoryStock(d.product, d.sku, d.qty, "Product sale (Customer purchase)");
   }
 
+  // Aggregate delivery logistics metadata (weight in kg, fragile flag, package sizes)
+  const toKg = (w, unit = "kg") => {
+    const val = Number(w) || 0;
+    if (val <= 0) return 0;
+    if (unit === "g") return val / 1000;
+    if (unit === "lb") return val * 0.453592;
+    if (unit === "oz") return val * 0.0283495;
+    return val;
+  };
+  const totalWeightKg = Math.round(
+    items.reduce((sum, it) => sum + toKg(it.deliveryMeta?.weight, it.deliveryMeta?.weightUnit) * (it.quantity || 1), 0) * 1000
+  ) / 1000;
+  const hasFragileItems = items.some((it) => Boolean(it.deliveryMeta?.fragile));
+  const packageSizes = Array.from(new Set(items.map((it) => it.deliveryMeta?.packageSize).filter(Boolean)));
+
   const order = await Order.create({
     orderNumber,
     invoiceNumber,
     user: req.user._id,
     items,
+    deliveryDetails: {
+      totalWeightKg,
+      hasFragileItems,
+      packageSizes,
+    },
     totalAmount,
     taxRate,
     taxAmount,
@@ -519,6 +552,9 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
 
   const normalizedStatus = String(rawStatus).toLowerCase();
   order.orderStatus = normalizedStatus;
+  if (normalizedStatus === "delivered" && !order.deliveredAt) {
+    order.deliveredAt = new Date();
+  }
   if (req.body.cancellationReason || req.body.reason || req.body.notes) {
     order.cancellationReason = req.body.cancellationReason || req.body.reason || req.body.notes;
     order.cancelledAt = new Date();
@@ -691,7 +727,9 @@ export const getOrderById = asyncHandler(async (req, res) => {
     isObjectId
       ? { $or: [{ _id: req.params.id }, { orderNumber: req.params.id.toUpperCase() }] }
       : { orderNumber: req.params.id.toUpperCase() }
-  ).populate("user", "name email");
+  )
+    .populate("user", "name email phone")
+    .populate("items.productId", "title images variants");
 
   if (!order || (order.user?._id?.toString() !== req.user._id.toString() && order.user?.toString() !== req.user._id.toString() && req.user.role !== "admin")) {
     res.status(404);
@@ -701,6 +739,32 @@ export const getOrderById = asyncHandler(async (req, res) => {
   const orderObj = order.toObject ? order.toObject() : order;
   orderObj.orderNumber = orderObj.orderNumber || `ORD-${shortCode}`;
   orderObj.invoiceNumber = orderObj.invoiceNumber || `INV-${shortCode}`;
+  orderObj.status = orderObj.orderStatus;
+
+  // Enrich item images and titles from populated productId
+  orderObj.items = (orderObj.items || []).map((item) => {
+    const product = item.productId && typeof item.productId === "object" ? item.productId : null;
+    const variant = product?.variants?.find((v) => v.sku === item.sku);
+    return {
+      ...item,
+      title: item.title || product?.title || "Product",
+      image: item.image || variant?.image || product?.images?.[0] || null,
+    };
+  });
+
+  // Provide consistent shippingAddress mirror alongside address
+  if (orderObj.address && !orderObj.shippingAddress) {
+    orderObj.shippingAddress = {
+      fullName: orderObj.address.fullName || orderObj.user?.name || "",
+      street: orderObj.address.street || "",
+      city: orderObj.address.city || "",
+      state: orderObj.address.state || "",
+      zipCode: orderObj.address.pincode || "",
+      postalCode: orderObj.address.pincode || "",
+      country: orderObj.address.country || "UAE",
+      phone: orderObj.address.phone || orderObj.user?.phone || "",
+    };
+  }
 
   const itemsSubtotal = (orderObj.items || []).reduce((sum, it) => sum + (it.price || 0) * (it.quantity || 1), 0);
   const discountAmount = Number(orderObj.discountAmount || 0);

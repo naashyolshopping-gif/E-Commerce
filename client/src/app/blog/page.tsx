@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Search, Calendar, User, ArrowRight, BookOpen, Tag } from "lucide-react";
 import { cmsApi } from "@/services/api";
+import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 
 export default function BlogListPage() {
   const [blogs, setBlogs] = useState<any[]>([]);
@@ -73,16 +74,16 @@ export default function BlogListPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
         {/* Category Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-4 pt-1 scrollbar-none">
+        <div className="flex items-center gap-2.5 overflow-x-auto pb-3 pt-1">
           {categories.map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-all shadow-sm ${
+              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-all shadow-sm cursor-pointer ${
                 selectedCategory === cat
-                  ? "bg-foreground text-background shadow-md scale-105"
+                  ? "bg-[var(--primary-color)] text-white shadow-md"
                   : "bg-card text-foreground hover:bg-muted border border-border"
               }`}
             >
@@ -137,8 +138,9 @@ export default function BlogListPage() {
                   {/* Cover Image */}
                   <Link href={`/blog/${encodeURIComponent(slug)}`} className="block relative h-52 bg-muted overflow-hidden">
                     {blog.image ? (
-                      <img
+                      <ImageWithFallback
                         src={blog.image}
+                        fallbackSrc="https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=800"
                         alt={blog.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />

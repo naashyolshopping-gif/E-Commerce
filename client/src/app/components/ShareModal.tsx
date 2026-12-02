@@ -20,6 +20,9 @@ interface ShareModalProps {
   url?: string;
   description?: string;
   image?: string;
+  heading?: string;
+  subtitle?: string;
+  copyLabel?: string;
 }
 
 export function ShareModal({
@@ -29,6 +32,9 @@ export function ShareModal({
   url,
   description,
   image,
+  heading = "Share Product",
+  subtitle = "Share this item with friends and earn rewards",
+  copyLabel = "Or copy product link",
 }: ShareModalProps) {
   const [copied, setCopied] = useState(false);
 
@@ -157,89 +163,93 @@ export function ShareModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md w-full p-6 rounded-3xl bg-card border border-border shadow-2xl">
-        <DialogHeader className="text-left space-y-2">
-          <div className="flex items-center gap-3">
-            <div className="size-10 rounded-2xl bg-[var(--primary-color)]/10 text-[var(--primary-color)] flex items-center justify-center">
-              <Share2 className="size-5" />
+      <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-md p-5 sm:p-6 rounded-3xl bg-card border border-border shadow-2xl overflow-hidden block">
+        <div className="w-full min-w-0 space-y-4">
+          <DialogHeader className="text-left space-y-1.5 pr-6">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="size-10 rounded-2xl bg-[var(--primary-color)]/10 text-[var(--primary-color)] flex items-center justify-center shrink-0">
+                <Share2 className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-lg font-bold text-foreground truncate">
+                  {heading}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground line-clamp-1">
+                  {subtitle}
+                </DialogDescription>
+              </div>
             </div>
-            <div>
-              <DialogTitle className="text-lg font-bold text-foreground">
-                Share Product
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                Share this item with friends and earn rewards
-              </DialogDescription>
+          </DialogHeader>
+
+          {/* Item Snippet */}
+          <div className="p-3 rounded-2xl bg-muted/40 dark:bg-muted/25 border border-border flex items-center gap-3 shadow-xs w-full min-w-0 overflow-hidden">
+            {image && (
+              <img
+                src={image}
+                alt={title}
+                className="size-12 sm:size-14 rounded-xl object-cover shrink-0 border border-border/50 bg-muted"
+              />
+            )}
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <p className="text-sm font-semibold text-foreground truncate">
+                {title}
+              </p>
+              <p className="text-xs text-muted-foreground truncate">
+                {shareUrl}
+              </p>
             </div>
           </div>
-        </DialogHeader>
 
-        {/* Product Snippet */}
-        <div className="my-3 p-3 rounded-2xl bg-card border border-border flex items-center gap-3 shadow-xs">
-          {image && (
-            <img
-              src={image}
-              alt={title}
-              className="size-14 rounded-xl object-cover shrink-0 border border-border/50 bg-muted"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-foreground truncate">
-              {title}
-            </p>
-            <p className="text-xs text-muted-foreground truncate">{shareUrl}</p>
+          {/* Social App Sharing Grid (Responsive mobile & desktop) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full">
+            {shareChannels.map((channel) => (
+              <button
+                key={channel.name}
+                type="button"
+                onClick={channel.action}
+                className={`flex flex-col items-center justify-center py-3 px-2 rounded-2xl transition-all shadow-sm cursor-pointer min-w-0 ${channel.color}`}
+              >
+                <div className="mb-1.5">{channel.icon}</div>
+                <span className="text-xs font-semibold truncate max-w-full">{channel.name}</span>
+              </button>
+            ))}
           </div>
-        </div>
 
-        {/* Social App Sharing Grid (Issue 34) */}
-        <div className="grid grid-cols-3 gap-2.5 my-2">
-          {shareChannels.map((channel) => (
-            <button
-              key={channel.name}
-              type="button"
-              onClick={channel.action}
-              className={`flex flex-col items-center justify-center p-3 rounded-2xl transition-all shadow-sm cursor-pointer ${channel.color}`}
-            >
-              <div className="mb-1.5">{channel.icon}</div>
-              <span className="text-xs font-semibold">{channel.name}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Copy Link Input Section */}
-        <div className="mt-4 pt-4 border-t border-border">
-          <label className="text-xs font-semibold text-muted-foreground mb-2 block">
-            Or copy product link
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              readOnly
-              value={shareUrl}
-              className="flex-1 bg-muted/50 border border-border rounded-xl px-3 py-2 text-xs text-foreground select-all focus:outline-none"
-            />
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleCopyLink}
-              className={`rounded-xl px-4 text-xs font-bold transition-all ${
-                copied
-                  ? "bg-emerald-600 hover:bg-emerald-600 text-white"
-                  : "bg-[var(--primary-color)] hover:bg-orange-600 text-white"
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check className="size-3.5 mr-1.5" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="size-3.5 mr-1.5" />
-                  Copy
-                </>
-              )}
-            </Button>
+          {/* Copy Link Input Section */}
+          <div className="pt-3 border-t border-border w-full min-w-0">
+            <label className="text-xs font-semibold text-muted-foreground mb-2 block">
+              {copyLabel}
+            </label>
+            <div className="flex items-center gap-2 w-full min-w-0">
+              <input
+                type="text"
+                readOnly
+                value={shareUrl}
+                className="flex-1 min-w-0 w-full bg-muted/50 border border-border rounded-xl px-3 py-2 text-xs text-foreground select-all focus:outline-none truncate"
+              />
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleCopyLink}
+                className={`rounded-xl px-3.5 h-9 text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                  copied
+                    ? "bg-emerald-600 hover:bg-emerald-600 text-white"
+                    : "bg-[var(--primary-color)] hover:bg-orange-600 text-white"
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="size-3.5 mr-1.5" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3.5 mr-1.5" />
+                    Copy
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         </div>
       </DialogContent>

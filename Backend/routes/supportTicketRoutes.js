@@ -4,6 +4,7 @@ import {
   getMySupportTickets,
   addCustomerMessage,
   markTicketReadByUser,
+  markTicketReadByAdmin,
   getUserUnreadSupportCount,
   getAllSupportTickets,
   replySupportTicket,
@@ -24,5 +25,6 @@ router.put("/:id/read", protect, markTicketReadByUser);
 router.get("/", protect, authorize("admin"), getAllSupportTickets);
 router.put("/:id/reply", protect, authorize("admin"), replySupportTicket);
 router.put("/:id/status", protect, authorize("admin"), updateTicketStatus);
+router.put("/:id/read-admin", protect, authorize("admin"), markTicketReadByAdmin);
 
 export default router;

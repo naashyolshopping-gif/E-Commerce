@@ -5,7 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Calendar, User, Tag, Share2, HelpCircle } from "lucide-react";
 import { cmsApi } from "@/services/api";
-import { toast } from "sonner";
+import { ShareModal } from "@/app/components/ShareModal";
+import { ImageWithFallback } from "@/app/components/figma/ImageWithFallback";
 
 export default function BlogDetailPage() {
   const params = useParams();
@@ -15,6 +16,7 @@ export default function BlogDetailPage() {
   const [blog, setBlog] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -35,10 +37,7 @@ export default function BlogDetailPage() {
   }, [slug]);
 
   const handleShare = () => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
-      toast.success("Article link copied to clipboard!");
-    }
+    setShareModalOpen(true);
   };
 
   if (loading) {
@@ -111,8 +110,9 @@ export default function BlogDetailPage() {
           {/* Cover Image */}
           {blog.image && (
             <div className="w-full h-64 sm:h-96 relative overflow-hidden bg-muted">
-              <img
+              <ImageWithFallback
                 src={blog.image}
+                fallbackSrc="https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=800"
                 alt={blog.title}
                 className="w-full h-full object-cover"
               />
@@ -180,6 +180,18 @@ export default function BlogDetailPage() {
           </div>
         </div>
       </article>
+
+      <ShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        title={blog.title}
+        url={typeof window !== "undefined" ? window.location.href : ""}
+        image={blog.image}
+        description={blog.excerpt || `Read "${blog.title}" on NAASHYOL!`}
+        heading="Share Article"
+        subtitle="Share this article with friends and colleagues"
+        copyLabel="Or copy article link"
+      />
     </div>
   );
 }

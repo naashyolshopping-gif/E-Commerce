@@ -584,7 +584,7 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
         .sort({ displayOrder: 1 })
         .populate("settings.category", "name slug image")
         .populate("items.category", "name slug image")
-        .populate("items.product", "title name price offerPrice images variants category")
+        .populate("items.product", "title name price originalPrice offerPrice images variants category")
         .lean();
     }
   }
@@ -670,14 +670,17 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
                 const firstVariant = p.variants?.[0] || {};
                 const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
                 const { rating, count } = calculateModeRating(revs);
+                const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
+                const rawOrig = Number(firstVariant.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
+                const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
                 return {
                   id: p._id,
                   name: p.title || p.name,
                   category: p.category?.name || it.categoryName || "",
-                  price: p.offerPrice || firstVariant.sellingPrice || p.price || 0,
-                  originalPrice: (p.offerPrice && p.price > p.offerPrice) ? p.price : undefined,
+                  price: sellingPrice,
+                  originalPrice,
                   image: firstVariant.image || p.images?.[0] || it.image || "",
-                  badge: it.badge || (p.offerPrice ? "Sale" : (p.featured ? "Featured" : undefined)),
+                  badge: it.badge || (originalPrice ? "Sale" : (p.featured ? "Featured" : undefined)),
                   rating,
                   reviews: count,
                   inStock: (firstVariant.currentStock ?? 1) > 0,
@@ -712,7 +715,10 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
         } else if (sourceType === "featured") {
           query.featured = true;
         } else if (sourceType === "offers") {
-          query.offerPrice = { $gt: 0 };
+          query.$or = [
+            { offerPrice: { $gt: 0 } },
+            { "variants.compareAtPrice": { $gt: 0 } },
+          ];
         } else if (sourceType === "manual" && sec.settings?.products?.length) {
           query._id = { $in: sec.settings.products };
         }
@@ -855,14 +861,17 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
                 const firstVariant = p.variants?.[0] || {};
                 const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
                 const { rating, count } = calculateModeRating(revs);
+                const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
+                const rawOrig = Number(firstVariant.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
+                const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
                 return {
                   id: p._id,
                   name: p.title || p.name,
                   category: p.category?.name || sec.title || "",
-                  price: p.offerPrice || firstVariant.sellingPrice || p.price || 0,
-                  originalPrice: p.offerPrice ? p.price : undefined,
+                  price: sellingPrice,
+                  originalPrice,
                   image: firstVariant.image || p.images?.[0] || "",
-                  badge: p.offerPrice ? "Sale" : p.featured ? "Featured" : undefined,
+                  badge: originalPrice ? "Sale" : p.featured ? "Featured" : undefined,
                   rating,
                   reviews: count,
                   inStock: (firstVariant.currentStock ?? 1) > 0,

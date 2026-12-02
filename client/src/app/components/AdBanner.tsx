@@ -78,40 +78,69 @@ interface AdBannerCardProps {
   className?: string;
 }
 
+function resolveBannerBgClass(bg?: string, fallback = "bg-gradient-to-r from-slate-900 via-slate-800 to-orange-600") {
+  const raw = (bg || "").trim();
+  if (!raw) return fallback;
+  if (raw.includes("bg-gradient") || raw.includes("bg-")) return raw;
+  if (raw.includes("from-") || raw.includes("to-")) return `bg-gradient-to-r ${raw}`;
+  return fallback;
+}
+
 function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
+  const heroBg = resolveBannerBgClass(
+    ad.backgroundColor,
+    "bg-gradient-to-r from-slate-900 via-slate-800 to-orange-700"
+  );
+  const bannerBg = resolveBannerBgClass(
+    ad.backgroundColor,
+    "bg-gradient-to-r from-purple-700 via-indigo-700 to-pink-600"
+  );
+  const squareBg = resolveBannerBgClass(
+    ad.backgroundColor,
+    "bg-gradient-to-br from-blue-700 to-cyan-700"
+  );
+  const wideBg = resolveBannerBgClass(
+    ad.backgroundColor,
+    "bg-gradient-to-r from-emerald-700 to-teal-700"
+  );
+
   const content = (
     <>
       {ad.type === "hero" && (
         <div
-          className={`relative overflow-hidden rounded-2xl shadow-2xl ${
-            ad.backgroundColor || "bg-gradient-to-r from-[var(--primary-color)] to-orange-600"
-          } ${className}`}
+          className={`relative overflow-hidden rounded-2xl shadow-2xl ${heroBg} ${className}`}
+          style={{
+            backgroundColor: "#0f172a",
+            backgroundImage: "linear-gradient(135deg, #0f172a 0%, #1e293b 52%, #c2410c 100%)",
+          }}
         >
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 lg:gap-8 items-center p-4 sm:p-8 lg:p-14">
             <div className="flex flex-col justify-center space-y-2.5 sm:space-y-4 md:space-y-6 text-center lg:text-left items-center lg:items-start">
               {ad.discount && (
-                <Badge className="w-fit bg-background text-[var(--primary-color)] hover:bg-background border-0 text-[10px] sm:text-sm md:text-base px-2.5 sm:px-4 py-0.5 sm:py-1.5 font-bold shadow-sm">
+                <Badge className="w-fit bg-white text-[var(--primary-color)] hover:bg-white border-0 text-[10px] sm:text-sm md:text-base px-2.5 sm:px-4 py-0.5 sm:py-1.5 font-bold shadow-sm">
                   {ad.discount}
                 </Badge>
               )}
               <h2
-                className={`text-lg xs:text-xl sm:text-3xl lg:text-5xl font-bold leading-tight ${
-                  ad.textColor || "text-inverse"
+                className={`text-lg xs:text-xl sm:text-3xl lg:text-5xl font-bold leading-tight drop-shadow-sm ${
+                  ad.textColor || "text-white"
                 }`}
               >
                 {ad.title}
               </h2>
-              <p
-                className={`text-xs sm:text-sm md:text-base lg:text-xl leading-relaxed max-w-lg line-clamp-2 sm:line-clamp-none ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
-                }`}
-              >
-                {ad.description}
-              </p>
+              {ad.description && (
+                <p
+                  className={`text-xs sm:text-sm md:text-base lg:text-xl leading-relaxed max-w-lg line-clamp-2 sm:line-clamp-none ${
+                    ad.textColor || "text-white/90"
+                  }`}
+                >
+                  {ad.description}
+                </p>
+              )}
               <div className="pt-1">
                 <Button
                   size="default"
-                  className="bg-background text-[var(--primary-color)] hover:bg-muted text-xs sm:text-sm md:text-base h-9 sm:h-12 lg:h-14 px-4 sm:px-7 shadow-lg font-semibold rounded-xl"
+                  className="bg-white text-[var(--primary-color)] hover:bg-orange-50 text-xs sm:text-sm md:text-base h-9 sm:h-12 lg:h-14 px-4 sm:px-7 shadow-lg font-semibold rounded-xl"
                   asChild={!ad.externalLink}
                 >
                   {ad.externalLink ? (
@@ -148,27 +177,29 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
 
       {ad.type === "banner" && (
         <Card
-          className={`relative overflow-hidden shadow-xl hover:shadow-2xl transition-shadow ${
-            ad.backgroundColor || "bg-gradient-to-r from-purple-600 to-pink-600"
-          } border-0 ${className}`}
+          className={`relative overflow-hidden shadow-xl hover:shadow-2xl transition-shadow ${bannerBg} border-0 ${className}`}
+          style={{
+            backgroundColor: "#312e81",
+            backgroundImage: "linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%)",
+          }}
         >
           <div className="grid grid-cols-1 md:grid-cols-[1fr,auto] gap-5 sm:gap-6 items-center p-5 sm:p-8 md:p-10">
             <div className="flex flex-col justify-center space-y-3 sm:space-y-4 text-center md:text-left items-center md:items-start">
               {ad.discount && (
-                <Badge className="w-fit bg-background text-purple-600 hover:bg-background border-0 font-bold text-xs sm:text-sm px-2.5 sm:px-3 py-1">
+                <Badge className="w-fit bg-white text-purple-600 hover:bg-white border-0 font-bold text-xs sm:text-sm px-2.5 sm:px-3 py-1">
                   {ad.discount}
                 </Badge>
               )}
               <h3
                 className={`text-lg xs:text-xl sm:text-2xl md:text-4xl font-bold leading-tight ${
-                  ad.textColor || "text-inverse"
+                  ad.textColor || "text-white"
                 }`}
               >
                 {ad.title}
               </h3>
               <p
                 className={`text-xs sm:text-sm md:text-base lg:text-lg max-w-lg ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
+                  ad.textColor || "text-white/90"
                 }`}
               >
                 {ad.description}
@@ -210,27 +241,29 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
 
       {ad.type === "square" && (
         <Card
-          className={`relative overflow-hidden group hover:shadow-2xl transition-all hover:scale-[1.02] ${
-            ad.backgroundColor || "bg-gradient-to-br from-blue-600 to-cyan-600"
-          } border-0 shadow-xl ${className}`}
+          className={`relative overflow-hidden group hover:shadow-2xl transition-all hover:scale-[1.02] ${squareBg} border-0 shadow-xl ${className}`}
+          style={{
+            backgroundColor: "#1d4ed8",
+            backgroundImage: "linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%)",
+          }}
         >
           <div className="p-5 sm:p-8 flex flex-col h-full min-h-[240px] sm:min-h-[300px]">
             <div className="flex-1 space-y-3 sm:space-y-4">
               {ad.discount && (
-                <Badge className="w-fit bg-background text-blue-600 hover:bg-background border-0 font-bold text-xs px-2.5 py-0.5 sm:py-1">
+                <Badge className="w-fit bg-white text-blue-600 hover:bg-white border-0 font-bold text-xs px-2.5 py-0.5 sm:py-1">
                   {ad.discount}
                 </Badge>
               )}
               <h3
                 className={`text-lg sm:text-2xl lg:text-3xl font-bold leading-tight ${
-                  ad.textColor || "text-inverse"
+                  ad.textColor || "text-white"
                 }`}
               >
                 {ad.title}
               </h3>
               <p
                 className={`text-xs sm:text-sm md:text-base leading-relaxed ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
+                  ad.textColor || "text-white/90"
                 }`}
               >
                 {ad.description}
@@ -266,9 +299,11 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
 
       {ad.type === "wide" && (
         <Card
-          className={`relative overflow-hidden group hover:shadow-xl transition-all ${
-            ad.backgroundColor || "bg-gradient-to-r from-green-600 to-emerald-600"
-          } border-0 shadow-lg ${className}`}
+          className={`relative overflow-hidden group hover:shadow-xl transition-all ${wideBg} border-0 shadow-lg ${className}`}
+          style={{
+            backgroundColor: "#047857",
+            backgroundImage: "linear-gradient(135deg, #047857 0%, #0d9488 100%)",
+          }}
         >
           <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 p-4 sm:p-6 md:p-8">
             <ImageWithFallback
@@ -278,20 +313,20 @@ function AdBannerCard({ ad, className = "" }: AdBannerCardProps) {
             />
             <div className="flex-1 space-y-2 sm:space-y-3 text-center sm:text-left">
               {ad.discount && (
-                <Badge className="bg-background text-green-600 hover:bg-background border-0 font-bold text-xs px-2.5 py-0.5 sm:py-1">
+                <Badge className="bg-white text-green-600 hover:bg-white border-0 font-bold text-xs px-2.5 py-0.5 sm:py-1">
                   {ad.discount}
                 </Badge>
               )}
               <h3
                 className={`text-lg sm:text-2xl font-bold ${
-                  ad.textColor || "text-inverse"
+                  ad.textColor || "text-white"
                 }`}
               >
                 {ad.title}
               </h3>
               <p
                 className={`text-xs sm:text-base ${
-                  ad.textColor ? `${ad.textColor}` : "text-inverse/95"
+                  ad.textColor || "text-white/90"
                 }`}
               >
                 {ad.description}

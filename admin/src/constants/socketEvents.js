@@ -31,6 +31,11 @@ export const SOCKET_EVENTS = {
   NOTIFICATION_NEW: "notification:new",
   NOTIFICATION_READ: "notification:read",
 
+  // Support Chat / Tickets
+  SUPPORT_TICKET_CREATED: "support:ticket-created",
+  SUPPORT_MESSAGE_RECEIVED: "support:message",
+  SUPPORT_TICKET_UPDATED: "support:ticket-updated",
+
   // Legacy event aliases
   LEGACY_NEW_ORDER: "new_order",
   LEGACY_ORDER_UPDATED: "order_updated",

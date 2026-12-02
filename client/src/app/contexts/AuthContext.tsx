@@ -13,6 +13,7 @@ type User = {
   isVerified?: boolean;
   isPhoneVerified?: boolean;
   referralCode?: string;
+  referredBy?: string | null;
   referralPoints?: number;
   referralCount?: number;
   walletBalance?: number;
@@ -104,6 +105,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: userObj.role,
       isPhoneVerified: userObj.isPhoneVerified,
       referralCode: userObj.referralCode,
+      referredBy: userObj.referredBy || null,
+      referralPoints: userObj.referralPoints,
+      referralCount: userObj.referralCount,
       walletBalance: userObj.walletBalance,
     });
   }, []);
@@ -137,6 +141,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role: userObj.role,
         isPhoneVerified: userObj.isPhoneVerified,
         referralCode: userObj.referralCode,
+        referredBy: userObj.referredBy || null,
+        referralPoints: userObj.referralPoints,
+        referralCount: userObj.referralCount,
         walletBalance: userObj.walletBalance,
       });
     },

@@ -45,6 +45,11 @@ const referralSchema = new mongoose.Schema(
       default: false,
     },
 
+    orderRewardGranted: {
+      type: Boolean,
+      default: false,
+    },
+
     rewardAmount: {
       type: Number,
       default: 0,

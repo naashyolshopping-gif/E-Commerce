@@ -5,7 +5,7 @@ import { cmsAPI, uploadAPI, blogCategoriesAPI, settingsAPI } from "../services/a
 import HomePageSectionManager from "../components/HomePageSectionManager";
 import TopOffers from "./TopOffers";
 
-const TABS = ["Home Page", "Top Offers", "Blog", "FAQ", "Footer"];
+const TABS = ["Home Page", "Pages", "Top Offers", "Blog", "FAQ", "Footer"];
 
 export const HELP_CENTER_FAQ_CATEGORIES = {
   "Orders & Shipping": [
@@ -1115,6 +1115,9 @@ export default function ContentManagement() {
         </div>
       )}
 
+      {/* Static & Legal Policy Pages CMS Tab */}
+      {activeTab === "Pages" && <PagesManager />}
+
       {/* Footer Management Tab */}
       {activeTab === "Footer" && <FooterManager />}
 
@@ -1560,6 +1563,8 @@ function FooterManager() {
     footerShowAddress: true,
     footerPhone: "+1 (555) 123-45690",
     footerShowPhone: true,
+    footerWhatsappNumber: "+971500000000",
+    footerShowWhatsapp: true,
     footerEmail: "support@naashyol.com",
     footerShowEmail: true,
 
@@ -1621,6 +1626,8 @@ function FooterManager() {
             footerShowAddress: res.footerShowAddress !== undefined ? res.footerShowAddress : prev.footerShowAddress,
             footerPhone: res.footerPhone || res.storePhone || prev.footerPhone,
             footerShowPhone: res.footerShowPhone !== undefined ? res.footerShowPhone : prev.footerShowPhone,
+            footerWhatsappNumber: res.footerWhatsappNumber || res.whatsappNumber || prev.footerWhatsappNumber,
+            footerShowWhatsapp: res.footerShowWhatsapp !== undefined ? res.footerShowWhatsapp : prev.footerShowWhatsapp,
             footerEmail: res.supportEmail || res.footerEmail || res.storeEmail || prev.footerEmail,
             footerShowEmail: res.footerShowEmail !== undefined ? res.footerShowEmail : prev.footerShowEmail,
 
@@ -2247,6 +2254,37 @@ function FooterManager() {
               />
             </div>
           </div>
+
+          {/* Floating WhatsApp Button Number */}
+          <div className="mt-4 bg-white p-3.5 rounded-lg border border-emerald-200/90">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#25D366] text-white text-[10px] font-bold">
+                  W
+                </span>
+                Floating WhatsApp Redirect Number
+              </label>
+              <ToggleSwitch
+                checked={form.footerShowWhatsapp}
+                onChange={(val) => setForm({ ...form, footerShowWhatsapp: val })}
+                label={form.footerShowWhatsapp ? "Button Visible" : "Button Hidden"}
+                size="sm"
+              />
+            </div>
+            <input
+              type="text"
+              value={form.footerWhatsappNumber}
+              onChange={(e) => setForm({ ...form, footerWhatsappNumber: e.target.value })}
+              className="w-full text-xs sm:text-sm p-2 bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              placeholder="+971 50 123 4567 (include country code)"
+            />
+            <p className="text-[11px] text-gray-500 mt-1.5">
+              Clicking the floating WhatsApp icon on the storefront redirects to:{" "}
+              <span className="font-mono font-semibold text-emerald-700">
+                https://wa.me/{String(form.footerWhatsappNumber || "").replace(/\D/g, "") || "—"}
+              </span>
+            </p>
+          </div>
         </div>
 
         {/* Section 7: Developer Credit & Copyright & Legal Links */}
@@ -2376,6 +2414,343 @@ function FooterManager() {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+const CORE_POLICY_SLUGS = ["shipping-info", "returns-refunds", "privacy-policy", "terms-conditions"];
+
+function PagesManager() {
+  const [pages, setPages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedPage, setSelectedPage] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newPage, setNewPage] = useState({
+    title: "",
+    slug: "",
+    metaDescription: "",
+    content: "",
+    status: "Published",
+  });
+
+  const loadPages = async () => {
+    setLoading(true);
+    try {
+      const res = await cmsAPI.getPages();
+      const list = Array.isArray(res) ? res : [];
+      setPages(list);
+      if (list.length > 0 && !selectedPage) {
+        setSelectedPage(list[0]);
+      } else if (selectedPage) {
+        const refreshed = list.find((p) => p._id === selectedPage._id || p.slug === selectedPage.slug);
+        if (refreshed) setSelectedPage(refreshed);
+      }
+    } catch (err) {
+      toast.error("Failed to load CMS pages: " + (err.message || "Error"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPages();
+  }, []);
+
+  const handleSavePage = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedPage?._id) return;
+    if (!selectedPage.title?.trim()) {
+      toast.error("Page title is required");
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await cmsAPI.updatePage(selectedPage._id, {
+        title: selectedPage.title.trim(),
+        metaTitle: selectedPage.metaTitle || selectedPage.title.trim(),
+        metaDescription: selectedPage.metaDescription || "",
+        content: selectedPage.content || "",
+        status: selectedPage.status || "Published",
+      });
+      setPages((prev) => prev.map((p) => (p._id === updated._id ? updated : p)));
+      setSelectedPage(updated);
+      toast.success(`"${updated.title}" saved and published to storefront!`);
+    } catch (err) {
+      toast.error("Failed to save page: " + (err.message || "Error"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreatePage = async (e) => {
+    e.preventDefault();
+    if (!newPage.title.trim() || !newPage.content.trim()) {
+      toast.error("Title and content are required");
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await cmsAPI.createPage({
+        title: newPage.title.trim(),
+        slug: newPage.slug.trim() || undefined,
+        metaTitle: newPage.title.trim(),
+        metaDescription: newPage.metaDescription.trim(),
+        content: newPage.content,
+        status: newPage.status,
+      });
+      setPages((prev) => [...prev, created]);
+      setSelectedPage(created);
+      setCreating(false);
+      setNewPage({ title: "", slug: "", metaDescription: "", content: "", status: "Published" });
+      toast.success("CMS page created!");
+    } catch (err) {
+      toast.error("Failed to create page: " + (err.message || "Error"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeletePage = async (page) => {
+    if (CORE_POLICY_SLUGS.includes(page.slug)) {
+      toast.error("Core policy pages cannot be deleted — edit or set to Draft instead.");
+      return;
+    }
+    if (!window.confirm(`Delete page "${page.title}"?`)) return;
+    try {
+      await cmsAPI.deletePage(page._id);
+      const remaining = pages.filter((p) => p._id !== page._id);
+      setPages(remaining);
+      if (selectedPage?._id === page._id) {
+        setSelectedPage(remaining[0] || null);
+      }
+      toast.success("Page deleted");
+    } catch (err) {
+      toast.error("Failed to delete page: " + (err.message || "Error"));
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-500">
+        Loading CMS legal & policy pages...
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
+      <div className="border-b border-gray-100 pb-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-gray-900">Legal & Policy Pages (CMS)</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            Manage Shipping Information, Returns & Refunds, Privacy Policy, and Terms & Conditions directly from here. Changes sync immediately to the live storefront.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreating((v) => !v)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold rounded-lg shadow-sm cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          {creating ? "Back to Editor" : "Add Custom Page"}
+        </button>
+      </div>
+
+      {creating ? (
+        <form onSubmit={handleCreatePage} className="space-y-4 max-w-3xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Page Title *</label>
+              <input
+                type="text"
+                required
+                value={newPage.title}
+                onChange={(e) => setNewPage({ ...newPage, title: e.target.value })}
+                placeholder="e.g. Cookie Policy"
+                className="w-full text-sm p-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">URL Slug (optional)</label>
+              <input
+                type="text"
+                value={newPage.slug}
+                onChange={(e) => setNewPage({ ...newPage, slug: e.target.value })}
+                placeholder="e.g. cookie-policy"
+                className="w-full text-sm p-2.5 border border-gray-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-orange-400"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Subtitle / Meta Description</label>
+            <input
+              type="text"
+              value={newPage.metaDescription}
+              onChange={(e) => setNewPage({ ...newPage, metaDescription: e.target.value })}
+              placeholder="Short summary shown under the page header..."
+              className="w-full text-sm p-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Page Content * <span className="text-gray-400 font-normal">(Supports ## Headings, ### Subheadings, - Bullet lists, **bold**, or HTML)</span>
+            </label>
+            <textarea
+              rows={12}
+              required
+              value={newPage.content}
+              onChange={(e) => setNewPage({ ...newPage, content: e.target.value })}
+              placeholder={"## Section Heading\nWrite your policy details here...\n\n- Bullet item 1\n- Bullet item 2"}
+              className="w-full text-sm p-3 border border-gray-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-orange-400"
+            />
+          </div>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setCreating(false)}
+              className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-6 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg"
+            >
+              {saving ? "Creating..." : "Create Page"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Sidebar list of pages */}
+          <div className="lg:col-span-4 space-y-2">
+            {pages.map((page) => {
+              const isSelected = selectedPage?._id === page._id;
+              const isCore = CORE_POLICY_SLUGS.includes(page.slug);
+              return (
+                <div
+                  key={page._id}
+                  onClick={() => setSelectedPage(page)}
+                  className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                    isSelected
+                      ? "border-orange-400 bg-orange-50/70 shadow-xs"
+                      : "border-gray-200 bg-white hover:border-gray-300"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-gray-900 truncate">{page.title}</div>
+                      <div className="text-xs font-mono text-gray-500 mt-0.5">/{page.slug}</div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                        page.status === "Published"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-amber-100 text-amber-700"
+                      }`}
+                    >
+                      {page.status || "Published"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between mt-2 text-[11px] text-gray-400">
+                    <span>{isCore ? "Core Storefront Page" : "Custom Page"}</span>
+                    <span>Updated {new Date(page.updatedAt || Date.now()).toLocaleDateString()}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Active page editor */}
+          <div className="lg:col-span-8">
+            {selectedPage ? (
+              <form onSubmit={handleSavePage} className="bg-gray-50/70 border border-gray-200 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
+                  <div>
+                    <h3 className="text-base font-bold text-gray-900">Editing: {selectedPage.title}</h3>
+                    <span className="text-xs font-mono text-gray-500">Route: /{selectedPage.slug}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!CORE_POLICY_SLUGS.includes(selectedPage.slug) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePage(selectedPage)}
+                        className="px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 bg-white hover:bg-red-50 rounded-lg"
+                      >
+                        Delete
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-5 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-lg shadow-xs cursor-pointer"
+                    >
+                      {saving ? "Saving..." : "Save Changes"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Page Title</label>
+                    <input
+                      type="text"
+                      value={selectedPage.title || ""}
+                      onChange={(e) => setSelectedPage({ ...selectedPage, title: e.target.value })}
+                      className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Status</label>
+                    <select
+                      value={selectedPage.status || "Published"}
+                      onChange={(e) => setSelectedPage({ ...selectedPage, status: e.target.value })}
+                      className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                    >
+                      <option value="Published">Published</option>
+                      <option value="Draft">Draft</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Header Subtitle / Meta Description
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedPage.metaDescription || ""}
+                    onChange={(e) => setSelectedPage({ ...selectedPage, metaDescription: e.target.value })}
+                    placeholder="Brief description shown in the page header..."
+                    className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Page Body Content{" "}
+                    <span className="font-normal text-gray-400">
+                      (Use ## for section headings, ### for subheadings, - for bullet points, **bold**, or HTML)
+                    </span>
+                  </label>
+                  <textarea
+                    rows={16}
+                    value={selectedPage.content || ""}
+                    onChange={(e) => setSelectedPage({ ...selectedPage, content: e.target.value })}
+                    className="w-full text-sm p-3 bg-white border border-gray-300 rounded-lg font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400"
+                  />
+                </div>
+              </form>
+            ) : (
+              <div className="p-8 text-center text-gray-400 border border-dashed border-gray-300 rounded-xl">
+                Select a page from the left to edit its content.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

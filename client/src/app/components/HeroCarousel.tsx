@@ -85,8 +85,8 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
               />
             )}
             
-            {/* Overlay for better text visibility */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/25 to-transparent sm:bg-black/25" />
+            {/* Overlay for better text visibility in both light and dark modes */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/30" />
 
             {/* Text Content Overlay */}
             {(slide.title || slide.description || slide.buttonText) && (
@@ -105,21 +105,25 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
                   }`}
                 >
                   {slide.title && (
-                    <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-5xl lg:text-6xl font-extrabold text-inverse mb-1.5 sm:mb-2 md:mb-4 drop-shadow-md leading-tight line-clamp-2 sm:line-clamp-3">
+                    <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-5xl lg:text-6xl font-extrabold text-white mb-1.5 sm:mb-2 md:mb-4 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] leading-tight line-clamp-2 sm:line-clamp-3">
                       {slide.title}
                     </h2>
                   )}
                   {slide.description && (
-                    <p className="text-xs xs:text-sm sm:text-base md:text-lg lg:text-xl text-inverse/90 mb-3 sm:mb-4 md:mb-6 drop-shadow-sm line-clamp-2 sm:line-clamp-3 max-w-lg">
+                    <p
+                      className={`text-xs xs:text-sm sm:text-base md:text-lg lg:text-xl text-white/95 font-medium mb-3 sm:mb-4 md:mb-6 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] line-clamp-2 sm:line-clamp-3 max-w-lg ${
+                        slide.textPosition === "center" || !slide.textPosition ? "mx-auto" : ""
+                      }`}
+                    >
                       {slide.description}
                     </p>
                   )}
                   {slide.buttonText && slide.buttonLink && (
                     <Button
                       size="sm"
-                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse text-xs sm:text-sm md:text-base font-bold h-8 sm:h-10 md:h-12 lg:h-14 px-3.5 sm:px-5 md:px-7 rounded-xl shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
+                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-xs sm:text-sm md:text-base font-bold h-8 sm:h-10 md:h-12 lg:h-14 px-3.5 sm:px-5 md:px-7 rounded-xl shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
                       style={{
-                        WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                        WebkitTapHighlightColor: 'transparent',
                         touchAction: 'manipulation',
                       }}
                       asChild
@@ -152,7 +156,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
             size="icon"
             className="absolute left-1.5 sm:left-3 md:left-4 top-1/2 -translate-y-1/2 opacity-75 md:opacity-0 group-hover:opacity-100 hover:opacity-100 transition-all bg-black/40 hover:bg-black/70 text-white backdrop-blur-md border border-white/20 rounded-full size-7 sm:size-9 md:size-10 active:scale-95 touch-manipulation shadow-md z-20 cursor-pointer"
             style={{
-              WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+              WebkitTapHighlightColor: 'transparent',
               touchAction: 'manipulation',
             }}
             onClick={goToPrevious}
@@ -165,7 +169,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
             size="icon"
             className="absolute right-1.5 sm:right-3 md:right-4 top-1/2 -translate-y-1/2 opacity-75 md:opacity-0 group-hover:opacity-100 hover:opacity-100 transition-all bg-black/40 hover:bg-black/70 text-white backdrop-blur-md border border-white/20 rounded-full size-7 sm:size-9 md:size-10 active:scale-95 touch-manipulation shadow-md z-20 cursor-pointer"
             style={{
-              WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+              WebkitTapHighlightColor: 'transparent',
               touchAction: 'manipulation',
             }}
             onClick={goToNext}
@@ -186,7 +190,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
                     : "w-1.5 sm:w-2 h-1 sm:h-1.5 bg-white/60 hover:bg-white/95"
                 }`}
                 style={{
-                  WebkitTapHighlightColor: 'rgba(247, 147, 26, 0.2)',
+                  WebkitTapHighlightColor: 'transparent',
                   touchAction: 'manipulation',
                 }}
                 aria-label={`Go to slide ${index + 1}`}

@@ -23,6 +23,9 @@ import { shareProduct } from "@/services/share";
 
 function mapBackendProduct(p: any) {
   const v = p.variants?.[0] || {};
+  const sellingPrice = Number(v.sellingPrice || p.offerPrice || p.price || 0);
+  const rawOrig = Number(v.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
+  const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
   return {
     id: p._id,
     _id: p._id,
@@ -30,12 +33,12 @@ function mapBackendProduct(p: any) {
     name: p.title || p.name || "",
     category: p.category?.name || p.category || "",
     subcategory: p.subCategory || "",
-    price: p.offerPrice || v.sellingPrice || p.price || 0,
-    originalPrice: p.offerPrice ? (v.sellingPrice || p.price) : undefined,
+    price: sellingPrice,
+    originalPrice,
     image: v.image || p.images?.[0] || "https://placehold.co/400x400?text=No+Image",
     rating: Number(p.rating) || 0,
     reviewsCount: Number(p.numReviews || p.reviewsCount || (Array.isArray(p.reviews) ? p.reviews.length : 0)),
-    badge: p.featured ? "Best Seller" : p.offerPrice ? "Sale" : undefined,
+    badge: p.featured ? "Best Seller" : originalPrice ? "Sale" : undefined,
     featured: Boolean(p.featured),
     inStock: v.isActive !== false && (v.currentStock ?? 1) > 0,
     salesCount: Number(p.salesCount || p.purchasesCount || 0),
@@ -221,11 +224,16 @@ export function ProductsPage() {
               {product.rating ? `${product.rating} (${product.reviewsCount || 0})` : `0 (${product.reviewsCount || 0})`}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 mb-2">
-            <span className="text-sm font-bold text-[var(--primary-color)]">AED {product.price}</span>
-            {product.originalPrice && (
-              <span className="text-[10px] text-muted-foreground line-through">AED {product.originalPrice}</span>
+          <div className="flex flex-wrap items-baseline gap-1.5 mb-2">
+            {product.originalPrice && product.originalPrice > product.price && (
+              <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
+              </span>
             )}
+            {product.originalPrice && product.originalPrice > product.price && (
+              <span className="text-[11px] text-muted-foreground line-through">AED {product.originalPrice}</span>
+            )}
+            <span className="text-sm font-extrabold text-foreground">AED {product.price}</span>
           </div>
         </div>
       </div>
