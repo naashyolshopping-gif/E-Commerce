@@ -162,7 +162,8 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
 
   const handleCopyProductRef = (prod: any) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const link = `${origin}/products/${prod.slug || prod._id || prod.id}?pref=${referralCode}`;
+    const prodId = prod._id || prod.id || prod.slug;
+    const link = `${origin}/products/${prodId}?pref=${referralCode}`;
     navigator.clipboard.writeText(link);
     setCopiedProductId(prod._id || prod.id);
     toast.success(`Referral link for "${prod.title}" copied!`);
@@ -171,7 +172,8 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
 
   const handleShareProductRef = async (prod: any) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const link = `${origin}/products/${prod.slug || prod._id || prod.id}?pref=${referralCode}`;
+    const prodId = prod._id || prod.id || prod.slug;
+    const link = `${origin}/products/${prodId}?pref=${referralCode}`;
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({

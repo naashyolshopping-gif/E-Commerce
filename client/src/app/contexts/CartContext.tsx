@@ -13,6 +13,7 @@ export interface CartItem {
   image: string;
   deliveryCharge?: number;
   variant?: any;
+  productReferralCode?: string | null;
 }
 
 interface CartContextType {
@@ -43,8 +44,9 @@ function mapApiItemToCartItem(apiItem: any): CartItem {
     v.attributes = apiItem.attributes;
   }
   const images = p.images || [];
+  const prodId = apiItem.productId || p._id;
   return {
-    id: apiItem.productId || p._id,
+    id: prodId,
     sku: apiItem.sku,
     name: p.title || p.name || "",
     price: apiItem.price || v.sellingPrice || p.offerPrice || p.price || 0,
@@ -52,6 +54,7 @@ function mapApiItemToCartItem(apiItem: any): CartItem {
     image: v.image || images[0] || "",
     deliveryCharge: Number(p.deliveryCharge) || 0,
     variant: v,
+    productReferralCode: apiItem.productReferralCode || null,
   };
 }
 
@@ -62,6 +65,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const pendingQtyTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const itemsRef = useRef<CartItem[]>([]);
+
+  // Purge any legacy nashyol_pref_* keys from localStorage so direct visits never inherit old referrals
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("nashyol_pref_")) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }, []);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -117,7 +135,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       openDrawer: boolean = true
     ) => {
       const attributes = fallbackItem?.variant?.attributes;
-      const prefCode = typeof window !== "undefined" ? localStorage.getItem("nashyol_pref_" + productId) : null;
+      const effectivePref =
+        fallbackItem?.productReferralCode && String(fallbackItem.productReferralCode).trim()
+          ? String(fallbackItem.productReferralCode).toUpperCase().trim()
+          : null;
       const previousItems = itemsRef.current;
 
       // Instant optimistic UI update + immediate drawer open (no network delay!)
@@ -127,11 +148,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
           if (existing) {
             return prev.map((i) =>
               i.id === productId && i.sku === sku
-                ? { ...i, quantity: i.quantity + quantity }
+                ? { ...i, quantity: i.quantity + quantity, productReferralCode: effectivePref }
                 : i
             );
           }
-          return [...prev, { ...fallbackItem, quantity }];
+          return [...prev, { ...fallbackItem, quantity, productReferralCode: effectivePref }];
         });
       }
 
@@ -142,7 +163,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (token) {
         try {
           const varId = fallbackItem?.variant?._id || fallbackItem?.variant?.id;
-          await cartApi.add(productId, sku, quantity, attributes, prefCode || undefined, varId);
+          await cartApi.add(productId, sku, quantity, attributes, effectivePref, varId);
           // Background reconcile without blocking UI
           refreshCart().catch(() => {});
         } catch (e: any) {

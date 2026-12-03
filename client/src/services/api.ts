@@ -127,10 +127,10 @@ export const productsApi = {
 export const cartApi = {
   get: () =>
     request<{ items: Array<{ product: any; sku: string; quantity: number; productId: string; variant: any; price: number }>; subtotal: number; count: number }>("/api/cart"),
-  add: (productId: string, sku: string, quantity?: number, attributes?: any, productReferralCode?: string, variantId?: string) =>
+  add: (productId: string, sku: string, quantity?: number, attributes?: any, productReferralCode?: string | null, variantId?: string) =>
     request<{ message: string }>("/api/cart", {
       method: "POST",
-      body: JSON.stringify({ productId, sku, variantId, quantity: quantity ?? 1, attributes, productReferralCode }),
+      body: JSON.stringify({ productId, sku, variantId, quantity: quantity ?? 1, attributes, productReferralCode: productReferralCode ?? null }),
     }),
   update: (productId: string, sku: string, quantity: number) =>
     request<{ message: string }>("/api/cart", {
@@ -173,6 +173,9 @@ export const referralsApi = {
       generalEnabled: boolean;
       productEnabled: boolean;
       referrerRewardValue: number;
+      productCustomerDiscountType?: string;
+      productCustomerDiscountValue?: number;
+      productReferrerRewardType?: string;
       productReferrerRewardValue: number;
       referralCode: string;
       referralCount: number;
@@ -231,8 +234,19 @@ export const transactionsApi = {
 
 // Payments
 export const paymentsApi = {
-  createIntentFromCart: (couponCode?: string, useReferralPoints?: boolean, referralPointsToUse?: number) =>
-    request<{ clientSecret: string; paymentIntentId: string; totalAmount: number }>("/api/payments/create-intent-cart", { method: "POST", body: JSON.stringify({ couponCode, useReferralPoints, referralPointsToUse }) }),
+  createIntentFromCart: (
+    couponCode?: string,
+    useReferralPoints?: boolean,
+    referralPointsToUse?: number,
+    productReferrals?: Record<string, string>
+  ) =>
+    request<{ clientSecret: string; paymentIntentId: string; totalAmount: number }>(
+      "/api/payments/create-intent-cart",
+      {
+        method: "POST",
+        body: JSON.stringify({ couponCode, useReferralPoints, referralPointsToUse, productReferrals }),
+      }
+    ),
   createIntent: (orderId: string) =>
     request<{ clientSecret: string; paymentIntentId: string; totalAmount: number; orderId: string }>("/api/payments/create-intent", { method: "POST", body: JSON.stringify({ orderId }) }),
   verify: (orderId: string, paymentIntentId: string) =>
@@ -275,7 +289,7 @@ export const couponsApi = {
 
 // Orders
 export const ordersApi = {
-  create: (body: { addressId?: string; address?: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string }; couponCode?: string; useReferralPoints?: boolean; referralPointsToUse?: number; paymentMethod?: string; paymentStatus?: string; paymentId?: string }) =>
+  create: (body: { addressId?: string; address?: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string }; couponCode?: string; productReferrals?: Record<string, string>; productReferralCode?: string; useReferralPoints?: boolean; referralPointsToUse?: number; paymentMethod?: string; paymentStatus?: string; paymentId?: string }) =>
     request<Record<string, unknown>>("/api/orders", { method: "POST", body: JSON.stringify(body) }),
   myOrders: () => request<Array<{ _id: string; items: Array<{ title?: string; quantity: number; price: number }>; totalAmount: number; orderStatus: string; createdAt: string }>>("/api/orders"),
   byId: (id: string) => request<Record<string, unknown>>(`/api/orders/${id}`),

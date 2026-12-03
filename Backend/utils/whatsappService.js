@@ -95,6 +95,17 @@ export const parsePhoneForChatico = (phone, defaultCountryCode = "971") => {
   return { countryCode: defaultCountryCode, recipient: cleaned };
 };
 
+export const formatPaymentStatus = (order) => {
+  const rawStatus = String(order?.paymentStatus || "pending").trim().toLowerCase();
+  const method = String(order?.paymentMethod || "").trim().toLowerCase();
+  if (rawStatus === "paid") return "Paid";
+  if (rawStatus === "pending" && method === "cod") return "Pending (Cash on Delivery)";
+  if (rawStatus === "pending") return "Pending";
+  if (rawStatus === "failed") return "Failed";
+  if (rawStatus === "refunded") return "Refunded";
+  return rawStatus ? rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1) : "Pending";
+};
+
 /**
  * Core Chatico WhatsApp Campaign API caller
  */
@@ -103,15 +114,22 @@ export const sendChaticoCampaign = async ({
   campaignName,
   templateName,
   variables = [],
+  header = null,
   buttons = null,
+  accessToken: customAccessToken,
+  expire: customExpire,
+  authSignature: customAuthSignature,
 }) => {
   const apiUrl =
     process.env.CHATICO_API_URL ||
     "https://chatico.in/api/whatsapp/4012597358/v1.0/send-campaign";
-  const accessToken = process.env.CHATICO_ACCESS_TOKEN || "V2LQZI6CVPD32T5";
-  const expire = Number(process.env.CHATICO_EXPIRE) || 2109223553;
+  const accessToken =
+    customAccessToken || process.env.CHATICO_ACCESS_TOKEN || "V2LQZI6CVPD32T5";
+  const expire = Number(customExpire || process.env.CHATICO_EXPIRE) || 2109223553;
   const authSignature =
-    process.env.CHATICO_AUTH_SIGNATURE || "5bf0552243517dadc37eb9d87dbe1f7a";
+    customAuthSignature ||
+    process.env.CHATICO_AUTH_SIGNATURE ||
+    "5bf0552243517dadc37eb9d87dbe1f7a";
 
   const { countryCode, recipient } = parsePhoneForChatico(phone);
 
@@ -119,17 +137,27 @@ export const sendChaticoCampaign = async ({
     throw new Error("Invalid recipient phone number for Chatico WhatsApp");
   }
 
+  const resolvedCampaignName =
+    campaignName !== undefined
+      ? campaignName
+      : process.env.CHATICO_CAMPAIGN_NAME || "otp";
+  const resolvedTemplateName =
+    templateName !== undefined
+      ? templateName
+      : process.env.CHATICO_TEMPLATE_NAME || "otp";
+
   const payload = {
     accessToken,
     expire,
     authSignature,
-    campaignName: campaignName || process.env.CHATICO_CAMPAIGN_NAME || "otp",
-    templateName: templateName || process.env.CHATICO_TEMPLATE_NAME || "otp",
+    campaignName: resolvedCampaignName,
+    templateName: resolvedTemplateName,
     recipient,
     scheduleTime: "0",
     webHookId: "null",
     countryCode: countryCode || "971",
     components: {
+      ...(header ? { header } : {}),
       body: {
         variables: variables.map((v) => sanitizeTemplateValue(v)),
       },
@@ -137,7 +165,7 @@ export const sendChaticoCampaign = async ({
     },
   };
 
-  console.log(`📤 [Chatico] Sending WhatsApp campaign "${payload.campaignName}" to +${payload.countryCode} ${payload.recipient}...`);
+  console.log(`📤 [Chatico] Sending WhatsApp template "${payload.templateName}" to +${payload.countryCode} ${payload.recipient}...`);
 
   try {
     const response = await axios.post(apiUrl, payload, {
@@ -203,6 +231,12 @@ export const sendWhatsAppTemplate = async ({ phone, templateId, templateParams =
 
 /**
  * Send WhatsApp Order Confirmation via Chatico API
+ * Template: orderconfirmationmessage
+ * Body variables:
+ *   {{1}} Order ID
+ *   {{2}} Order Date
+ *   {{3}} Total Amount
+ *   {{4}} Payment Status
  */
 export const sendOrderConfirmation = async (order) => {
   try {
@@ -213,7 +247,6 @@ export const sendOrderConfirmation = async (order) => {
 
     const user = order.user || {};
     const shippingAddress = order.shippingAddress || order.address || {};
-    const customerName = user.name || shippingAddress.fullName || shippingAddress.name || "Customer";
     const phone = normalizePhoneNumber(
       user.phone || shippingAddress.phone || order.phone
     );
@@ -223,22 +256,37 @@ export const sendOrderConfirmation = async (order) => {
       return false;
     }
 
-    const orderNum = order.orderNumber || String(order._id).slice(-8).toUpperCase();
-    const orderTotal = formatCurrency(order.totalAmount || 0);
+    const orderId = order.orderNumber || String(order._id).slice(-8).toUpperCase();
+    const orderDate = formatDisplayDate(order.createdAt || new Date());
+    const totalAmount = formatCurrency(order.totalAmount || 0);
+    const paymentStatus = formatPaymentStatus(order);
 
-    const orderCampaign = process.env.CHATICO_ORDER_CAMPAIGN_NAME;
-    const orderTemplate = process.env.CHATICO_ORDER_TEMPLATE_NAME;
-
-    if (!orderCampaign || !orderTemplate) {
-      console.log(`ℹ️ [Chatico] Order #${orderNum} confirmed for ${customerName} (${phone}) - Total: ${orderTotal}. (Configure CHATICO_ORDER_CAMPAIGN_NAME in .env to dispatch live template)`);
-      return true;
-    }
+    const orderAccessToken =
+      process.env.CHATICO_ORDER_ACCESS_TOKEN ||
+      process.env.CHATICO_ACCESS_TOKEN ||
+      "V2LQZI6CVPD32T5";
+    const orderExpire = Number(process.env.CHATICO_ORDER_EXPIRE) || 2111896839;
+    const orderAuthSignature =
+      process.env.CHATICO_ORDER_AUTH_SIGNATURE ||
+      "073bbcfb2e3e9a5a41b71bb1ea32858a";
+    const orderCampaign =
+      process.env.CHATICO_ORDER_CAMPAIGN_NAME !== undefined
+        ? process.env.CHATICO_ORDER_CAMPAIGN_NAME
+        : "orderconfirmationmessage";
+    const orderTemplate =
+      process.env.CHATICO_ORDER_TEMPLATE_NAME || "orderconfirmationmessage";
 
     const response = await sendChaticoCampaign({
       phone,
       campaignName: orderCampaign,
       templateName: orderTemplate,
-      variables: [customerName, orderNum, orderTotal],
+      accessToken: orderAccessToken,
+      expire: orderExpire,
+      authSignature: orderAuthSignature,
+      header: {
+        format: "TEXT",
+      },
+      variables: [orderId, orderDate, totalAmount, paymentStatus],
     });
 
     return response;

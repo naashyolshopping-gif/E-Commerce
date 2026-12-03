@@ -197,25 +197,40 @@ export const rewardReferrer = async (order) => {
     }
   }
 
-  // 2. Product Referral Reward (either percentage or fixed amount)
+  // 2. Product Referral Reward (either percentage or fixed amount, idempotent per order + product + referrer)
   if (settings.productEnabled !== false && Array.isArray(order.items)) {
     const isFixed = String(settings.productReferrerRewardType || "").toLowerCase().includes("fix");
-    const rewardVal = Number(settings.productReferrerRewardValue) || (isFixed ? 25 : 5);
+    const rawRewardVal = settings.productReferrerRewardValue;
+    const rewardVal =
+      rawRewardVal !== undefined && rawRewardVal !== null && rawRewardVal !== ""
+        ? Number(rawRewardVal)
+        : (isFixed ? 25 : 5);
 
     for (const item of order.items) {
       let referrerUser = null;
       if (item.productReferrer) {
         referrerUser = await User.findById(item.productReferrer);
       } else if (item.productReferralCode) {
-        referrerUser = await User.findOne({
-          $or: [
-            { referralCode: item.productReferralCode.toUpperCase() },
-            { referralCode: item.productReferralCode.toLowerCase() },
-          ],
-        });
+        const cleanCode = String(item.productReferralCode).trim();
+        if (cleanCode) {
+          const escaped = cleanCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          referrerUser = await User.findOne({
+            referralCode: { $regex: new RegExp(`^${escaped}$`, "i") },
+          });
+        }
       }
 
       if (referrerUser && (!buyer || referrerUser._id.toString() !== buyer._id.toString())) {
+        // Idempotency guard: prevent double-rewarding the same order+product+referrer
+        const existingReward = await Referral.findOne({
+          orderId: order._id,
+          productId: item.productId || null,
+          referrer: referrerUser._id,
+          type: "product",
+          rewardGranted: true,
+        });
+        if (existingReward) continue;
+
         const qty = Number(item.quantity || 1);
         const itemTotal = Number(item.price || 0) * qty;
 
@@ -225,10 +240,10 @@ export const rewardReferrer = async (order) => {
           : Math.round(((itemTotal * rewardVal) / 100) * 100) / 100;
 
         if (productRewardPoints > 0) {
-          referrerUser.walletBalance = (referrerUser.walletBalance || 0) + productRewardPoints;
-          referrerUser.referralPoints = (referrerUser.referralPoints || 0) + productRewardPoints;
-          referrerUser.productReferralPoints = (referrerUser.productReferralPoints || 0) + productRewardPoints;
-          referrerUser.totalReferralRewards = (referrerUser.totalReferralRewards || 0) + productRewardPoints;
+          referrerUser.walletBalance = Math.round(((referrerUser.walletBalance || 0) + productRewardPoints) * 100) / 100;
+          referrerUser.referralPoints = Math.round(((referrerUser.referralPoints || 0) + productRewardPoints) * 100) / 100;
+          referrerUser.productReferralPoints = Math.round(((referrerUser.productReferralPoints || 0) + productRewardPoints) * 100) / 100;
+          referrerUser.totalReferralRewards = Math.round(((referrerUser.totalReferralRewards || 0) + productRewardPoints) * 100) / 100;
           await referrerUser.save();
 
           await Referral.create({
@@ -259,13 +274,52 @@ export const rewardReferrer = async (order) => {
           await sendNotification(
             referrerUser._id,
             "Product Referral Earned!",
-            `You earned ${productRewardPoints} points from a customer purchasing ${item.title || "a product"} through your referral link!`,
+            `You earned AED ${productRewardPoints.toFixed(2)} (${productRewardPoints} pts) from a customer purchasing ${item.title || "a product"} through your referral link!`,
             "referral",
-            `/account`
+            `/account?tab=rewards`
           );
         }
       }
     }
+  }
+};
+
+// @desc    Revoke product referral rewards when an order is cancelled
+export const revokeOrderReferralRewards = async (order) => {
+  try {
+    if (!order || !order._id) return;
+    const grantedRefs = await Referral.find({
+      orderId: order._id,
+      type: "product",
+      rewardGranted: true,
+    });
+    for (const ref of grantedRefs) {
+      const amount = Math.max(0, Number(ref.rewardAmount) || 0);
+      if (amount > 0 && ref.referrer) {
+        const referrerUser = await User.findById(ref.referrer);
+        if (referrerUser) {
+          referrerUser.walletBalance = Math.max(0, Math.round(((referrerUser.walletBalance || 0) - amount) * 100) / 100);
+          referrerUser.referralPoints = Math.max(0, Math.round(((referrerUser.referralPoints || 0) - amount) * 100) / 100);
+          referrerUser.productReferralPoints = Math.max(0, Math.round(((referrerUser.productReferralPoints || 0) - amount) * 100) / 100);
+          referrerUser.totalReferralRewards = Math.max(0, Math.round(((referrerUser.totalReferralRewards || 0) - amount) * 100) / 100);
+          await referrerUser.save();
+
+          await logTransaction(
+            referrerUser._id,
+            amount,
+            "withdrawal",
+            "wallet",
+            "completed",
+            `Product referral reward reversed due to cancellation of order #${order.orderNumber || order._id}`,
+            order._id
+          );
+        }
+      }
+      ref.rewardGranted = false;
+      await ref.save();
+    }
+  } catch (err) {
+    console.error("Error revoking product referral rewards:", err);
   }
 };
 
@@ -324,23 +378,30 @@ export const getReferralStats = asyncHandler(async (req, res) => {
 
   const referralCount = Math.max(generalRefs.length, user.referralCount || 0);
 
-  // Calculate separate points
-  const calculatedGeneralPoints = generalRefs.reduce((sum, r) => sum + (r.rewardAmount || 0), 0);
-  const calculatedProductPoints = productRefs.reduce((sum, r) => sum + (r.rewardAmount || 0), 0);
+  // Calculate separate points strictly from each referral method's granted records
+  const generalReferralPoints =
+    Math.round(
+      generalRefs
+        .filter((r) => r.rewardGranted !== false)
+        .reduce((sum, r) => sum + (Number(r.rewardAmount) || 0), 0) * 100
+    ) / 100;
+  const productReferralPoints =
+    Math.round(
+      productRefs
+        .filter((r) => r.rewardGranted !== false)
+        .reduce((sum, r) => sum + (Number(r.rewardAmount) || 0), 0) * 100
+    ) / 100;
+  const totalEarnedRewards = Math.round((generalReferralPoints + productReferralPoints) * 100) / 100;
 
-  const generalReferralPoints = Math.max(user.generalReferralPoints || 0, calculatedGeneralPoints);
-  const productReferralPoints = Math.max(user.productReferralPoints || 0, calculatedProductPoints);
-  const totalEarnedRewards = Math.max(generalReferralPoints + productReferralPoints, user.totalReferralRewards || 0);
-
-  // Sync user if needed
+  // Sync user breakdown fields accurately
   let updateObj = {};
-  if ((user.generalReferralPoints || 0) < generalReferralPoints) {
+  if ((user.generalReferralPoints || 0) !== generalReferralPoints) {
     updateObj.generalReferralPoints = generalReferralPoints;
   }
-  if ((user.productReferralPoints || 0) < productReferralPoints) {
+  if ((user.productReferralPoints || 0) !== productReferralPoints) {
     updateObj.productReferralPoints = productReferralPoints;
   }
-  if ((user.totalReferralRewards || 0) < totalEarnedRewards) {
+  if ((user.totalReferralRewards || 0) !== totalEarnedRewards) {
     updateObj.totalReferralRewards = totalEarnedRewards;
   }
   if ((user.referralCount || 0) < referralCount) {
@@ -362,8 +423,13 @@ export const getReferralStats = asyncHandler(async (req, res) => {
     generalEnabled: settings.generalEnabled !== false,
     productEnabled: settings.productEnabled !== false,
     referrerRewardValue: Number(settings.referrerRewardValue) || 100,
+    productCustomerDiscountType: settings.productCustomerDiscountType || "Percentage (%)",
+    productCustomerDiscountValue: Number(settings.productCustomerDiscountValue) || 0,
     productReferrerRewardType: settings.productReferrerRewardType || "percentage",
-    productReferrerRewardValue: Number(settings.productReferrerRewardValue) || 5,
+    productReferrerRewardValue:
+      settings.productReferrerRewardValue !== undefined
+        ? Number(settings.productReferrerRewardValue)
+        : 5,
     referralCode: user.referralCode,
     isReferred: Boolean(user.referredBy),
     referredBy: user.referredBy || null,
@@ -399,11 +465,20 @@ export const getAdminReferrers = asyncHandler(async (req, res) => {
     email: { $not: /admin/i },
     name: { $not: /^admin/i },
   }).select(
-    "name email phone role referralCode referralCount referralPoints generalReferralPoints productReferralPoints walletBalance isBlocked createdAt updatedAt"
+    "name email phone role referredBy referralCode referralCount referralPoints generalReferralPoints productReferralPoints walletBalance isBlocked createdAt updatedAt"
   );
 
   const allReferrals = await Referral.find();
   const allCoupons = await Coupon.find();
+
+  // Count direct referredBy links per user so general/website referrals are always accurate
+  const directGeneralCounts = new Map();
+  for (const u of users) {
+    if (u.referredBy) {
+      const refId = u.referredBy.toString();
+      directGeneralCounts.set(refId, (directGeneralCounts.get(refId) || 0) + 1);
+    }
+  }
 
   const referrers = users.map((user) => {
     let code = user.referralCode;
@@ -412,17 +487,46 @@ export const getAdminReferrers = asyncHandler(async (req, res) => {
       User.findByIdAndUpdate(user._id, { referralCode: code }).catch(() => {});
     }
 
+    const userIdStr = user._id.toString();
     const userReferrals = allReferrals.filter(
-      (r) => r.referrer && r.referrer.toString() === user._id.toString()
+      (r) => r.referrer && r.referrer.toString() === userIdStr
     );
+    const generalRefs = userReferrals.filter((r) => r.type !== "product");
+    const productRefs = userReferrals.filter((r) => r.type === "product");
+
+    const generalCount = Math.max(generalRefs.length, directGeneralCounts.get(userIdStr) || 0);
+    const generalConversions = Math.max(
+      generalRefs.filter((r) => r.rewardGranted).length,
+      directGeneralCounts.get(userIdStr) || 0
+    );
+    const productCount = productRefs.length;
+    const productConversions = productRefs.filter((r) => r.rewardGranted).length;
+
+    const generalEarned =
+      Math.round(
+        generalRefs
+          .filter((r) => r.rewardGranted !== false)
+          .reduce((sum, r) => sum + (Number(r.rewardAmount) || 0), 0) * 100
+      ) / 100;
+    const productEarned =
+      Math.round(
+        productRefs
+          .filter((r) => r.rewardGranted !== false)
+          .reduce((sum, r) => sum + (Number(r.rewardAmount) || 0), 0) * 100
+      ) / 100;
+
     const conversions = userReferrals.filter((r) => r.rewardGranted).length;
-    const earnedReward = userReferrals.reduce((sum, r) => sum + (r.rewardAmount || 0), 0);
+    const earnedReward = Math.round((generalEarned + productEarned) * 100) / 100;
     const userCoupons = allCoupons.filter(
-      (c) => c.earnedBy === user._id.toString() || c.earnedBy === user.email
+      (c) => c.earnedBy === userIdStr || c.earnedBy === user.email
     );
+    const generalCoupons = userCoupons.filter((c) => c.type !== "Product Referral Reward").length;
+    const productCoupons = userCoupons.filter((c) => c.type === "Product Referral Reward").length;
 
     const totalPoints =
-      user.referralPoints || user.walletBalance || (userReferrals.length * 100) || earnedReward || 0;
+      earnedReward > 0
+        ? earnedReward
+        : (user.referralPoints || user.walletBalance || 0);
 
     return {
       id: user._id,
@@ -431,17 +535,24 @@ export const getAdminReferrers = asyncHandler(async (req, res) => {
       email: user.email || "—",
       phone: user.phone || "+91 98765 43210",
       code,
-      referrals: userReferrals.length || user.referralCount || 0,
+      referrals: Math.max(userReferrals.length, generalCount + productCount),
       conversions: conversions || userReferrals.length,
+      generalReferrals: generalCount,
+      generalConversions,
+      generalCoupons,
+      productReferrals: productCount,
+      productConversions,
+      productCoupons,
       earnedCoupons: userCoupons.length,
       reward: `AED ${totalPoints.toFixed(2)}`,
       rewardNum: totalPoints,
       points: totalPoints,
-      generalReferralPoints: user.generalReferralPoints || 0,
-      productReferralPoints: user.productReferralPoints || 0,
+      generalReferralPoints: generalEarned,
+      productReferralPoints: productEarned,
       status: user.isBlocked ? "inactive" : "active",
       joinedDate: user.createdAt ? new Date(user.createdAt).toLocaleDateString() : "Recently",
       lastActive: user.updatedAt ? new Date(user.updatedAt).toLocaleDateString() : "Recently",
+      lastActiveTimestamp: user.updatedAt ? new Date(user.updatedAt).getTime() : 0,
     };
   });
 

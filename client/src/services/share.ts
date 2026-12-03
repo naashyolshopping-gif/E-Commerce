@@ -13,10 +13,21 @@ export async function shareProduct(
   if (!productId) return;
 
   const title = product.name || product.title || "Product";
-  const productUrl =
+  let productUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/products/${productId}`
       : `/products/${productId}`;
+
+  if (typeof window !== "undefined") {
+    try {
+      const storedUser = localStorage.getItem("user");
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+      const myRefCode = parsedUser?.referralCode;
+      if (myRefCode && !productUrl.includes("pref=")) {
+        productUrl += `${productUrl.includes("?") ? "&" : "?"}pref=${encodeURIComponent(myRefCode)}`;
+      }
+    } catch {}
+  }
 
   if (typeof navigator !== "undefined" && navigator.share) {
     try {

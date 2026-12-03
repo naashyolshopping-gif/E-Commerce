@@ -26,6 +26,7 @@ export const getCart = asyncHandler(async (req, res) => {
         variant,
         attributes: (i.attributes && i.attributes.length > 0) ? i.attributes : (variant?.attributes || []),
         price,
+        productReferralCode: i.productReferralCode || null,
       };
     });
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
@@ -67,6 +68,10 @@ export const addToCart = asyncHandler(async (req, res) => {
 
   const cartSku = variant.sku;
   const variantAttrs = attributes || variant.attributes || [];
+  const cleanPref =
+    typeof productReferralCode === "string" && productReferralCode.trim()
+      ? productReferralCode.toUpperCase().trim()
+      : null;
   const existing = cart.items.find((i) => i.product.toString() === productId && i.sku === cartSku);
   if (existing) {
     const newQty = existing.quantity + quantity;
@@ -77,7 +82,8 @@ export const addToCart = asyncHandler(async (req, res) => {
     existing.quantity = newQty;
     existing.variantId = variant._id;
     if (variantAttrs && variantAttrs.length > 0) existing.attributes = variantAttrs;
-    if (productReferralCode) existing.productReferralCode = productReferralCode.toUpperCase().trim();
+    // Set referral code strictly from how the item was added (null when added directly without a referral link)
+    existing.productReferralCode = cleanPref;
   } else {
     cart.items.push({
       product: productId,
@@ -85,7 +91,7 @@ export const addToCart = asyncHandler(async (req, res) => {
       sku: cartSku,
       quantity,
       attributes: variantAttrs,
-      productReferralCode: productReferralCode ? productReferralCode.toUpperCase().trim() : null,
+      productReferralCode: cleanPref,
     });
   }
   await cart.save();

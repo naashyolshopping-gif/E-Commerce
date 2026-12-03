@@ -590,13 +590,15 @@ export default function Orders() {
             const netProduct = Math.max(0, itemsSubtotal - effectiveCoupon);
             const codFee = isCod ? Number(o.codFee ?? o.deliveryCharge ?? 0) : 0;
             const shippingCharge = Number(o.shippingCharge || 0);
+            const taxAmount = Number(o.taxAmount || 0);
+            const taxRate = Number(o.taxRate || 0);
 
             const rawTotal = Number(o.totalAmount ?? o.amount ?? 0);
-            const beforeReferral = netProduct + shippingCharge + codFee;
+            const beforeReferral = netProduct + shippingCharge + codFee + taxAmount;
             let referralDiscount = Number(o.referralDiscount ?? 0);
             let pointsUsed = Number(o.pointsUsed ?? 0);
 
-            if (referralDiscount === 0 && rawTotal > 0 && beforeReferral > rawTotal) {
+            if (referralDiscount === 0 && rawTotal > 0 && beforeReferral > rawTotal + 0.01) {
               referralDiscount = Math.round((beforeReferral - rawTotal) * 100) / 100;
               pointsUsed = referralDiscount;
             }
@@ -605,13 +607,16 @@ export default function Orders() {
             }
 
             const calcTotal = rawTotal > 0 ? rawTotal : Math.max(0, beforeReferral - referralDiscount);
+            const hasProductReferral =
+              Number(o.productReferralDiscount || 0) > 0 ||
+              (o.items || []).some((it) => Boolean(it.productReferralCode || it.productReferrer));
 
             return {
               id: orderNum,
               orderNumber: orderNum,
               invoiceNumber: invNum,
               _id: o._id,
-              referral: !!o.couponCode || referralDiscount > 0 || pointsUsed > 0,
+              referral: !!o.couponCode || referralDiscount > 0 || pointsUsed > 0 || hasProductReferral,
               customer: o.user?.name || o.address?.fullName || "Customer",
               vendor: o.items?.[0]?.vendorId?.storeName || "",
               amount: calcTotal,
@@ -619,6 +624,8 @@ export default function Orders() {
               codFee,
               deliveryCharge: o.deliveryCharge || 0,
               discountAmount,
+              couponDiscount: o.couponDiscount,
+              productReferralDiscount: o.productReferralDiscount,
               referralDiscount,
               pointsUsed,
               couponCode: o.couponCode || "",
@@ -634,7 +641,9 @@ export default function Orders() {
               rawDate: o.createdAt ? new Date(o.createdAt) : new Date(),
               date: new Date(o.createdAt || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
               email: o.user?.email || "",
-              tax: o.taxAmount || 0,
+              taxRate,
+              tax: taxAmount,
+              taxAmount,
               tracking: { status: o.orderStatus, trackingNo: o.trackingNumber || "", carrier: o.carrier || "", estimatedDelivery: o.estimatedDelivery || "" },
               products: (o.items || []).map((it) => ({
                 name: it.title || it.productId?.title || "Product Item",

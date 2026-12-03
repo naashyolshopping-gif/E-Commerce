@@ -119,11 +119,27 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
       </div>`
           : "";
 
+      const taxRow =
+        Number(orderForInvoice.taxAmount) > 0
+          ? `<div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;">
+        <span>VAT / Tax${orderForInvoice.taxRate ? ` (${orderForInvoice.taxRate}%)` : ""}:</span>
+        <span>AED ${Number(orderForInvoice.taxAmount).toFixed(2)}</span>
+      </div>`
+          : "";
+
       const discountRow =
-        Number(orderForInvoice.discountAmount) > 0
+        Number(orderForInvoice.couponDiscount) > 0
           ? `<div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;color:#15803d;">
-        <span>Discount:</span>
-        <span>-AED ${Number(orderForInvoice.discountAmount).toFixed(2)}</span>
+        <span>Coupon Discount${orderForInvoice.couponCode ? ` (${escapeHtml(orderForInvoice.couponCode)})` : ""}:</span>
+        <span>-AED ${Number(orderForInvoice.couponDiscount).toFixed(2)}</span>
+      </div>`
+          : "";
+
+      const prodRefRow =
+        Number(orderForInvoice.productReferralDiscount) > 0
+          ? `<div style="display:flex;justify-content:space-between;padding:2px 0;font-size:11px;color:#15803d;">
+        <span>Product Referral Discount:</span>
+        <span>-AED ${Number(orderForInvoice.productReferralDiscount).toFixed(2)}</span>
       </div>`
           : "";
 
@@ -224,10 +240,12 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                 <span>Subtotal:</span>
                 <span>AED ${Number(orderForInvoice.productAmount ?? orderForInvoice.total ?? 0).toFixed(2)}</span>
               </div>
+              ${discountRow}
+              ${prodRefRow}
+              ${pointsRow}
               ${shippingRow}
               ${codRow}
-              ${discountRow}
-              ${pointsRow}
+              ${taxRow}
               <div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;padding-top:6px;border-top:1px solid #e5e7eb;margin-top:4px;">
                 <span>GRAND TOTAL:</span>
                 <span>AED ${Number(orderForInvoice.total || 0).toFixed(2)}</span>
@@ -369,11 +387,21 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
           returnTracking: order.returnTracking,
           paymentStatus: order.paymentStatus,
           couponCode: order.couponCode || "",
+          couponDiscount:
+            order.couponDiscount !== undefined
+              ? Number(order.couponDiscount) || 0
+              : (order.couponCode ? Number(order.discountAmount) || 0 : 0),
+          productReferralDiscount:
+            order.productReferralDiscount !== undefined
+              ? Number(order.productReferralDiscount) || 0
+              : (!order.couponCode ? Number(order.discountAmount) || 0 : 0),
           discountAmount: Number(order.discountAmount) || 0,
           referralDiscount: Number(order.referralDiscount) || 0,
           pointsUsed: Number(order.pointsUsed) || 0,
           pointsRefunded: Boolean(order.pointsRefunded),
           shippingCharge: Number(order.shippingCharge) || 0,
+          taxRate: Number(order.taxRate) || 0,
+          taxAmount: Number(order.taxAmount) || 0,
           deliveryDate: order.deliveredAt ? new Date(order.deliveredAt).toLocaleDateString() : "Pending",
           total: order.totalAmount || 0,
           productAmount: (order.items || []).reduce((sum: number, item: any) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0),
@@ -725,10 +753,18 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
         y += 4.2;
       }
 
-      if (Number(order.discountAmount) > 0) {
+      if (Number(order.couponDiscount) > 0) {
         pdf.setTextColor(21, 128, 61);
-        pdf.text("Discount:", margin, y);
-        pdf.text(`-AED ${Number(order.discountAmount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+        pdf.text(`Coupon Discount${order.couponCode ? ` (${order.couponCode})` : ""}:`, margin, y);
+        pdf.text(`-AED ${Number(order.couponDiscount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
+        pdf.setTextColor(0, 0, 0);
+        y += 4.2;
+      }
+
+      if (Number(order.productReferralDiscount) > 0) {
+        pdf.setTextColor(21, 128, 61);
+        pdf.text("Product Referral Discount:", margin, y);
+        pdf.text(`-AED ${Number(order.productReferralDiscount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
         pdf.setTextColor(0, 0, 0);
         y += 4.2;
       }
@@ -738,6 +774,12 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
         pdf.text("Points:", margin, y);
         pdf.text(`-AED ${Number(order.referralDiscount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
         pdf.setTextColor(0, 0, 0);
+        y += 4.2;
+      }
+
+      if (Number(order.taxAmount) > 0) {
+        pdf.text(`VAT / Tax${order.taxRate ? ` (${order.taxRate}%)` : ""}:`, margin, y);
+        pdf.text(`AED ${Number(order.taxAmount).toFixed(2)}`, pageWidth - margin, y, { align: "right" });
         y += 4.2;
       }
 
@@ -1375,7 +1417,7 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     <span>AED {Number(selectedOrder.productAmount || 0).toFixed(2)}</span>
                   </div>
 
-                  {selectedOrder.discountAmount > 0 && (
+                  {selectedOrder.couponDiscount > 0 && (
                     <div className="flex items-center justify-between text-sm py-1 px-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200/80 dark:border-emerald-800/80">
                       <span className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-xs sm:text-sm">
                         <Tag className="size-4 text-emerald-600 dark:text-emerald-400" />
@@ -1387,7 +1429,19 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                         )}
                       </span>
                       <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                        -AED {Number(selectedOrder.discountAmount).toFixed(2)}
+                        -AED {Number(selectedOrder.couponDiscount).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
+                  {selectedOrder.productReferralDiscount > 0 && (
+                    <div className="flex items-center justify-between text-sm py-1 px-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200/80 dark:border-emerald-800/80">
+                      <span className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-xs sm:text-sm">
+                        <Gift className="size-4 text-emerald-600 dark:text-emerald-400" />
+                        Product Referral Discount
+                      </span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                        -AED {Number(selectedOrder.productReferralDiscount).toFixed(2)}
                       </span>
                     </div>
                   )}
@@ -1415,6 +1469,13 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     <div className="flex items-center justify-between text-sm text-muted-foreground">
                       <span>Cash on Delivery Fee</span>
                       <span>AED {Number(selectedOrder.codCharge).toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  {selectedOrder.taxAmount > 0 && (
+                    <div className="flex items-center justify-between text-sm text-muted-foreground">
+                      <span>VAT / Tax{selectedOrder.taxRate ? ` (${selectedOrder.taxRate}%)` : ""}</span>
+                      <span>AED {Number(selectedOrder.taxAmount).toFixed(2)}</span>
                     </div>
                   )}
 
@@ -1790,16 +1851,28 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     <span>AED {Number(orderForInvoice.codCharge).toFixed(2)}</span>
                   </div>
                 )}
-                {orderForInvoice.discountAmount > 0 && (
+                {orderForInvoice.couponDiscount > 0 && (
                   <div className="flex justify-between text-green-700">
-                    <span>Discount:</span>
-                    <span>-AED {Number(orderForInvoice.discountAmount).toFixed(2)}</span>
+                    <span>Coupon Discount{orderForInvoice.couponCode ? ` (${orderForInvoice.couponCode})` : ""}:</span>
+                    <span>-AED {Number(orderForInvoice.couponDiscount).toFixed(2)}</span>
+                  </div>
+                )}
+                {orderForInvoice.productReferralDiscount > 0 && (
+                  <div className="flex justify-between text-green-700">
+                    <span>Product Referral Discount:</span>
+                    <span>-AED {Number(orderForInvoice.productReferralDiscount).toFixed(2)}</span>
                   </div>
                 )}
                 {orderForInvoice.referralDiscount > 0 && (
                   <div className="flex justify-between text-green-700">
                     <span>Points:</span>
                     <span>-AED {Number(orderForInvoice.referralDiscount).toFixed(2)}</span>
+                  </div>
+                )}
+                {orderForInvoice.taxAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span>VAT / Tax{orderForInvoice.taxRate ? ` (${orderForInvoice.taxRate}%)` : ""}:</span>
+                    <span>AED {Number(orderForInvoice.taxAmount).toFixed(2)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-bold text-xs pt-1 border-t border-gray-300">

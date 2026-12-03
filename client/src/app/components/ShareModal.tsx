@@ -38,8 +38,23 @@ export function ShareModal({
 }: ShareModalProps) {
   const [copied, setCopied] = useState(false);
 
-  const shareUrl =
+  const rawShareUrl =
     url || (typeof window !== "undefined" ? window.location.href : "");
+  const shareUrl = (() => {
+    if (!rawShareUrl || typeof window === "undefined") return rawShareUrl;
+    if (!rawShareUrl.includes("/products/") || rawShareUrl.includes("pref=")) return rawShareUrl;
+    try {
+      const storedUser = localStorage.getItem("user");
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+      const myRefCode = parsedUser?.referralCode;
+      if (myRefCode) {
+        const u = new URL(rawShareUrl, window.location.origin);
+        u.searchParams.set("pref", myRefCode);
+        return u.toString();
+      }
+    } catch {}
+    return rawShareUrl;
+  })();
   const shareText =
     description || `Check out ${title} on Global Premium - Nashyol!`;
 

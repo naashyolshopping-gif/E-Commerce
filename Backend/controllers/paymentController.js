@@ -9,6 +9,20 @@ import Coupon from "../models/Coupon.js";
 import User from "../models/User.js";
 import { logTransaction } from "./transactionController.js";
 import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
+import { sendOrderConfirmation } from "../utils/whatsappService.js";
+
+const triggerOrderConfirmationWhatsApp = (orderId) => {
+  Order.findById(orderId)
+    .populate("user", "name phone email")
+    .then((populatedOrder) => {
+      if (populatedOrder) {
+        return sendOrderConfirmation(populatedOrder);
+      }
+    })
+    .catch((err) =>
+      console.error("WhatsApp order confirmation background error:", err)
+    );
+};
 
 // @desc    Get all payments & stats for admin from real database orders
 // @route   GET /api/payments/admin
@@ -189,7 +203,7 @@ export const createPaymentIntent = asyncHandler(async (req, res) => {
 // @route   POST /api/payments/create-intent-cart
 // @access  Private
 export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
-  const { couponCode, useReferralPoints, referralPointsToUse } = req.body;
+  const { couponCode, useReferralPoints, referralPointsToUse, productReferrals } = req.body;
 
   const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
   if (!cart || !cart.items.length) {
@@ -263,12 +277,30 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
       const isProdPercent = String(refSettings.productCustomerDiscountType || "").toLowerCase().includes("percent");
       const val = Number(refSettings.productCustomerDiscountValue);
       for (const line of cart.items) {
-        if (line.productReferralCode) {
-          const v = line.product?.variants?.find((va) => va.sku === line.sku);
-          const pr = v?.sellingPrice || line.product?.offerPrice || line.product?.price || 0;
-          const itemTotal = pr * (line.quantity || 1);
-          customerDiscount += isProdPercent ? (itemTotal * val) / 100 : Math.min(val * (line.quantity || 1), itemTotal);
-        }
+        if (!line.product) continue;
+        const prodIdStr = line.product._id.toString();
+        const rawRefCode =
+          line.productReferralCode ||
+          (productReferrals && productReferrals[prodIdStr]) ||
+          req.body.productReferralCode ||
+          null;
+        const cleanRefCode = rawRefCode && typeof rawRefCode === "string" && rawRefCode.trim() ? rawRefCode.trim() : null;
+        if (!cleanRefCode) continue;
+
+        const escapedCode = cleanRefCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const refUser = await User.findOne({
+          referralCode: { $regex: new RegExp(`^${escapedCode}$`, "i") },
+        }).select("_id");
+        if (!refUser || refUser._id.toString() === req.user._id.toString()) continue;
+
+        const v =
+          (line.variantId && line.product?.variants?.id?.(line.variantId)) ||
+          line.product?.variants?.find((va) => va.sku === line.sku) ||
+          line.product?.variants?.[0];
+        const pr = v?.sellingPrice || line.product?.offerPrice || line.product?.price || 0;
+        const qty = line.quantity || 1;
+        const itemTotal = pr * qty;
+        customerDiscount += isProdPercent ? (itemTotal * val) / 100 : Math.min(val * qty, itemTotal);
       }
     }
   } catch (err) {
@@ -277,8 +309,12 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
 
   discountAmount = Math.min(itemsSubtotal, Math.round((discountAmount + customerDiscount) * 100) / 100);
 
+  const taxRateSetting = await Setting.findOne({ key: "taxRate" }).lean();
+  const taxRate = taxRateSetting ? Math.max(0, Number(taxRateSetting.value) || 0) : 0;
+
   const productSubtotalAfterCoupon = Math.max(0, itemsSubtotal - discountAmount);
-  let totalAmount = productSubtotalAfterCoupon + shipping;
+  const taxAmount = taxRate > 0 ? Math.round(((productSubtotalAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
+  let totalAmount = productSubtotalAfterCoupon + shipping + taxAmount;
 
   const hasCustomPoints = referralPointsToUse !== undefined && referralPointsToUse !== null;
   const reqPoints = hasCustomPoints
@@ -351,6 +387,8 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       order._id
     );
 
+    triggerOrderConfirmationWhatsApp(order._id);
+
     res.json({ success: true, message: "Payment verified successfully", order });
   } else {
     res.status(400);
@@ -395,6 +433,8 @@ export const stripeWebhook = asyncHandler(async (req, res) => {
           `Payment successful via Stripe Webhook for order #${order.orderNumber}`,
           order._id
         );
+
+        triggerOrderConfirmationWhatsApp(order._id);
       }
     }
   }
@@ -420,10 +460,15 @@ export const payNowOrder = asyncHandler(async (req, res) => {
     throw new Error("Not authorized to pay for this order");
   }
 
+  const wasPaid = order.paymentStatus === "paid";
   order.paymentStatus = "paid";
   order.paymentMethod = paymentMethod.toUpperCase();
   order.paymentId = `PAY-${Date.now()}`;
   await order.save();
+
+  if (!wasPaid) {
+    triggerOrderConfirmationWhatsApp(order._id);
+  }
 
   await logTransaction(
     req.user._id,

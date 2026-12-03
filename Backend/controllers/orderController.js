@@ -10,7 +10,7 @@ import Inventory from "../models/Inventory.js";
 import Return from "../models/Return.js";
 import Warehouse from "../models/Warehouse.js";
 import { calculateStatus } from "./inventoryController.js";
-import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
+import { rewardReferrer, revokeOrderReferralRewards, getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import { logTransaction } from "./transactionController.js";
 import Setting from "../models/Setting.js";
@@ -227,11 +227,9 @@ export const createOrder = asyncHandler(async (req, res) => {
     const cleanRefCode = refCode && typeof refCode === "string" && refCode.trim() ? refCode.trim() : null;
     let productReferrerId = null;
     if (cleanRefCode) {
+      const escapedCode = cleanRefCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const refUser = await User.findOne({
-        $or: [
-          { referralCode: cleanRefCode.toUpperCase() },
-          { referralCode: cleanRefCode.toLowerCase() },
-        ],
+        referralCode: { $regex: new RegExp(`^${escapedCode}$`, "i") },
       }).select("_id");
       if (refUser && refUser._id.toString() !== req.user._id.toString()) {
         productReferrerId = refUser._id;
@@ -372,7 +370,12 @@ export const createOrder = asyncHandler(async (req, res) => {
     console.error("Error computing referral customer discount:", err);
   }
 
-  discountAmount = Math.min(itemsSubtotal, Math.round((discountAmount + customerDiscount) * 100) / 100);
+  const finalCouponDiscount = Math.min(itemsSubtotal, Math.round(discountAmount * 100) / 100);
+  const finalProductReferralDiscount = Math.min(
+    Math.max(0, itemsSubtotal - finalCouponDiscount),
+    Math.round(customerDiscount * 100) / 100
+  );
+  discountAmount = Math.round((finalCouponDiscount + finalProductReferralDiscount) * 100) / 100;
 
   const productSubtotalAfterCoupon = Math.max(0, itemsSubtotal - discountAmount);
   const taxAmount = taxRate > 0 ? Math.round(((productSubtotalAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
@@ -465,6 +468,8 @@ export const createOrder = asyncHandler(async (req, res) => {
     paymentId: initialPaymentId,
     orderStatus: "pending",
     couponCode: cleanCouponCode || undefined,
+    couponDiscount: finalCouponDiscount,
+    productReferralDiscount: finalProductReferralDiscount,
     discountAmount,
     referralDiscount,
     pointsUsed,
@@ -512,6 +517,13 @@ export const createOrder = asyncHandler(async (req, res) => {
     notifyOrderCreated(order);
   } catch (notifErr) {
     console.error("Admin notification error on order placement:", notifErr);
+  }
+
+  // Grant product referral rewards immediately (idempotent; reversed if order is cancelled)
+  try {
+    await rewardReferrer(order);
+  } catch (refRewardErr) {
+    console.error("Product referral reward error on order placement:", refRewardErr);
   }
 
   // Trigger WhatsApp order confirmation notification in background
@@ -605,9 +617,10 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     await rewardReferrer(order);
   }
 
-  // If order is cancelled, return any referral points the user spent on it
+  // If order is cancelled, return any referral points the user spent on it and reverse product referral rewards
   if (normalizedStatus === "cancelled") {
     await refundReferralPoints(order);
+    await revokeOrderReferralRewards(order);
   }
 
   res.json(order);
@@ -831,8 +844,9 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   order.cancelledBy = (req.user?.role === "admin" || req.user?.role === "superadmin") ? "admin" : "user";
   await order.save();
 
-  // Return referral points used on this order back to the user
+  // Return referral points used on this order back to the user and reverse product referral rewards
   const refundedPoints = await refundReferralPoints(order);
+  await revokeOrderReferralRewards(order);
 
   // Restore stock
   if (Array.isArray(order.items)) {

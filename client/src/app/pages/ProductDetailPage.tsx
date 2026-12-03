@@ -81,19 +81,41 @@ export function ProductDetailPage() {
       .catch(() => { });
   }, []);
 
+  const [activeProductRefCode, setActiveProductRefCode] = useState<string | null>(null);
+
   useEffect(() => {
-    if (product && searchParams) {
-      const pref = searchParams.get("pref") || searchParams.get("ref");
-      if (pref && typeof window !== "undefined") {
-        localStorage.setItem("nashyol_pref_" + product._id, pref.toUpperCase().trim());
+    if (product && typeof window !== "undefined") {
+      // Remove any legacy persistent product referral key so direct visits never inherit old referrals
+      try {
+        localStorage.removeItem("nashyol_pref_" + product._id);
+      } catch {}
+
+      // Only activate product referral when explicitly opened via a referral link (?pref=... or ?ref=...)
+      const prefFromUrl = searchParams?.get("pref") || searchParams?.get("ref");
+      const myOwnCode = user?.referralCode?.toUpperCase().trim() || "";
+      if (prefFromUrl) {
+        const cleanPref = prefFromUrl.toUpperCase().trim();
+        if (cleanPref && cleanPref !== myOwnCode) {
+          setActiveProductRefCode(cleanPref);
+        } else {
+          setActiveProductRefCode(null);
+        }
+      } else {
+        setActiveProductRefCode(null);
       }
     }
-  }, [product, searchParams]);
+  }, [product, searchParams, user?.referralCode]);
 
   const isFixedProductReward = String(productRefSettings?.productReferrerRewardType || "").toLowerCase().includes("fix");
   const productRewardLabel = isFixedProductReward
-    ? `AED ${productRefSettings?.productReferrerRewardValue || 25}`
-    : `${productRefSettings?.productReferrerRewardValue || 5}%`;
+    ? `AED ${productRefSettings?.productReferrerRewardValue ?? 25}`
+    : `${productRefSettings?.productReferrerRewardValue ?? 5}%`;
+
+  const isPercentBuyerDiscount = String(productRefSettings?.productCustomerDiscountType || "Percentage (%)").toLowerCase().includes("percent");
+  const buyerDiscountVal = Number(productRefSettings?.productCustomerDiscountValue || 0);
+  const buyerDiscountLabel = buyerDiscountVal > 0
+    ? (isPercentBuyerDiscount ? `${buyerDiscountVal}% OFF` : `AED ${buyerDiscountVal.toFixed(2)} OFF`)
+    : "";
 
   const handleCopyProductReferral = () => {
     if (!user) {
@@ -106,11 +128,15 @@ export function ProductDetailPage() {
       toast.error("Referral code not available. Please visit Rewards page.");
       return;
     }
-    const slugOrId = product.slug || product._id;
-    const url = `${window.location.origin}/products/${slugOrId}?pref=${code}`;
+    const prodId = product._id || product.id;
+    const url = `${window.location.origin}/products/${prodId}?pref=${code}`;
     navigator.clipboard.writeText(url);
     setCopiedProductLink(true);
-    toast.success(`Product referral link copied! Earn ${productRewardLabel} in points when friends buy!`);
+    toast.success(
+      buyerDiscountLabel
+        ? `Referral link copied! Friends get ${buyerDiscountLabel} & you earn ${productRewardLabel}!`
+        : `Product referral link copied! Earn ${productRewardLabel} in points when friends buy!`
+    );
     setTimeout(() => setCopiedProductLink(false), 2500);
   };
 
@@ -758,6 +784,7 @@ export function ProductDetailPage() {
         name: product.title,
         price: selectedVariant.sellingPrice,
         image: selectedVariant.image || product.images[0],
+        productReferralCode: activeProductRefCode || null,
         variant: {
           ...selectedVariant,
           _id: selectedVariant._id,
@@ -796,6 +823,7 @@ export function ProductDetailPage() {
           name: product.title,
           price: selectedVariant.sellingPrice,
           image: selectedVariant.image || product.images[0],
+          productReferralCode: activeProductRefCode || null,
           variant: {
             ...selectedVariant,
             _id: selectedVariant._id,
@@ -1201,6 +1229,21 @@ export function ProductDetailPage() {
                 )}
               </div>
 
+              {/* Active Buyer Product Referral Discount Banner */}
+              {activeProductRefCode && productRefSettings?.productEnabled !== false && buyerDiscountVal > 0 && (
+                <div className="mt-2.5 sm:mt-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-emerald-500/5 border border-emerald-500/40 flex items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      <Check className="size-3.5 sm:size-4" />
+                      <span>Referral Discount Unlocked ({activeProductRefCode})</span>
+                    </div>
+                    <p className="text-[11px] sm:text-sm text-foreground font-medium leading-relaxed">
+                      You get <strong className="text-emerald-600 dark:text-emerald-400 font-extrabold">{buyerDiscountLabel}</strong> on this product through a friend&apos;s referral link — applied automatically at checkout!
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Product Referral Program Banner */}
               {productRefSettings?.productEnabled !== false && (
                 <div className="mt-2.5 sm:mt-5 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-gradient-to-r from-orange-500/15 via-amber-500/10 to-orange-500/5 border border-orange-400/40 dark:border-orange-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
@@ -1211,9 +1254,9 @@ export function ProductDetailPage() {
                     </div>
                     <p className="text-[11px] sm:text-sm text-foreground font-medium leading-relaxed">
                       {isFixedProductReward ? (
-                        <>Refer this product to friends and earn flat <strong className="text-orange-600 dark:text-orange-400 font-bold">AED {productRefSettings?.productReferrerRewardValue || 25}</strong> in referral points on every purchase!</>
+                        <>Refer this product to friends and earn flat <strong className="text-orange-600 dark:text-orange-400 font-bold">AED {productRefSettings?.productReferrerRewardValue ?? 25}</strong> in referral points on every purchase{buyerDiscountLabel ? <> — and your friend gets <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{buyerDiscountLabel}</strong></> : null}!</>
                       ) : (
-                        <>Refer this product to friends and earn <strong className="text-orange-600 dark:text-orange-400 font-bold">{productRefSettings?.productReferrerRewardValue || 5}%</strong> of the product price in referral points when they buy!</>
+                        <>Refer this product to friends and earn <strong className="text-orange-600 dark:text-orange-400 font-bold">{productRefSettings?.productReferrerRewardValue ?? 5}%</strong> of the product price in referral points when they buy{buyerDiscountLabel ? <> — and your friend gets <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{buyerDiscountLabel}</strong></> : null}!</>
                       )}
                     </p>
                   </div>

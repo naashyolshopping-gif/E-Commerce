@@ -406,12 +406,15 @@ function UpdateDeliveryModal({ order, onClose, onSave }) {
 function ThermalReceiptCard({
   order,
   subtotal,
+  couponDiscount,
+  productReferralDiscount,
   effectiveCouponDiscount,
   productSubtotalAfterCoupon,
   shippingCharge,
   codFee,
   referralDiscount,
   pointsUsed,
+  taxRate,
   tax,
   total,
 }) {
@@ -571,33 +574,39 @@ function ThermalReceiptCard({
             <span>Subtotal:</span>
             <span>AED {subtotal.toFixed(2)}</span>
           </div>
-          {effectiveCouponDiscount > 0 && (
+          {couponDiscount > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0", color: "#15803d" }}>
-              <span>Coupon Discount:</span>
-              <span>-AED {effectiveCouponDiscount.toFixed(2)}</span>
+              <span>Coupon Discount{order.couponCode ? ` (${order.couponCode})` : ""}:</span>
+              <span>-AED {couponDiscount.toFixed(2)}</span>
+            </div>
+          )}
+          {productReferralDiscount > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0", color: "#15803d" }}>
+              <span>Product Referral Discount:</span>
+              <span>-AED {productReferralDiscount.toFixed(2)}</span>
             </div>
           )}
           {(referralDiscount > 0 || pointsUsed > 0) && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0", color: "#15803d" }}>
-              <span>Referral Discount:</span>
+              <span>Referral Points Used:</span>
               <span>-AED {(referralDiscount || pointsUsed).toFixed(2)}</span>
             </div>
           )}
           {shippingCharge > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0" }}>
               <span>Shipping Fee:</span>
-              <span>+AED {shippingCharge.toFixed(2)}</span>
+              <span>AED {shippingCharge.toFixed(2)}</span>
             </div>
           )}
           {codFee > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0" }}>
               <span>COD Fee:</span>
-              <span>+AED {codFee.toFixed(2)}</span>
+              <span>AED {codFee.toFixed(2)}</span>
             </div>
           )}
           {tax > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0" }}>
-              <span>Tax (VAT 5%):</span>
+              <span>Tax{taxRate ? ` (VAT ${taxRate}%)` : ""}:</span>
               <span>AED {tax.toFixed(2)}</span>
             </div>
           )}
@@ -663,12 +672,15 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
           shippingCharge: res.shippingCharge !== undefined ? res.shippingCharge : (res.paymentMethod === "cod" ? 0 : res.deliveryCharge || 0),
           codFee: res.codFee !== undefined ? res.codFee : (res.paymentMethod === "cod" ? res.deliveryCharge || 0 : 0),
           discountAmount: res.discountAmount || 0,
+          couponDiscount: res.couponDiscount,
+          productReferralDiscount: res.productReferralDiscount,
           referralDiscount: res.referralDiscount || 0,
           pointsUsed: res.pointsUsed || 0,
           couponCode: res.couponCode || "",
           paymentMethod: res.paymentMethod || "card",
           payment: res.paymentStatus || "pending",
           paymentId: res.paymentId || "",
+          taxRate: res.taxRate || 0,
           tax: res.taxAmount || 0,
           products: (res.items || []).map((item) => ({
             name: item.title || item.productId?.title || "N/A",
@@ -729,19 +741,28 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
 
   const subtotal = (order.products || []).reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.qty) || 1), 0);
   const discountAmount = Number(order.discountAmount ?? 0);
+  const hasExplicitDiscountSplit = order.couponDiscount !== undefined || order.productReferralDiscount !== undefined;
+  const couponDiscount = hasExplicitDiscountSplit
+    ? Number(order.couponDiscount || 0)
+    : (order.couponCode ? discountAmount : 0);
+  const productReferralDiscount = hasExplicitDiscountSplit
+    ? Number(order.productReferralDiscount || 0)
+    : (!order.couponCode ? discountAmount : 0);
   const effectiveCouponDiscount = Math.min(discountAmount, subtotal);
   const productSubtotalAfterCoupon = Math.max(0, subtotal - effectiveCouponDiscount);
   const codFee = isCod
     ? Number(order.codFee ?? order.deliveryCharge ?? 0)
     : 0;
   const shippingCharge = Number(order.shippingCharge || 0);
+  const taxRate = Number(order.taxRate || 0);
+  const tax = Number(order.tax ?? order.taxAmount ?? 0);
 
   const rawTotal = Number(order.amount ?? order.totalAmount ?? 0);
-  const beforeReferral = productSubtotalAfterCoupon + shippingCharge + codFee;
+  const beforeReferral = productSubtotalAfterCoupon + shippingCharge + codFee + tax;
   let referralDiscount = Number(order.referralDiscount ?? 0);
   let pointsUsed = Number(order.pointsUsed ?? 0);
 
-  if (referralDiscount === 0 && rawTotal > 0 && beforeReferral > rawTotal) {
+  if (referralDiscount === 0 && rawTotal > 0 && beforeReferral > rawTotal + 0.01) {
     referralDiscount = Math.round((beforeReferral - rawTotal) * 100) / 100;
     pointsUsed = referralDiscount;
   }
@@ -749,7 +770,6 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
     pointsUsed = referralDiscount;
   }
 
-  const tax = order.tax || 0;
   const total = rawTotal > 0 ? rawTotal : Math.max(0, beforeReferral - referralDiscount);
 
   return (
@@ -834,12 +854,15 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
           <ThermalReceiptCard
             order={order}
             subtotal={subtotal}
+            couponDiscount={couponDiscount}
+            productReferralDiscount={productReferralDiscount}
             effectiveCouponDiscount={effectiveCouponDiscount}
             productSubtotalAfterCoupon={productSubtotalAfterCoupon}
             shippingCharge={shippingCharge}
             codFee={codFee}
             referralDiscount={referralDiscount}
             pointsUsed={pointsUsed}
+            taxRate={taxRate}
             tax={tax}
             total={total}
           />
@@ -938,12 +961,20 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
                   <span style={{ fontSize: 14, color: "#6b7280" }}>Product Price (Subtotal):</span>
                   <span style={{ fontSize: 14, fontWeight: 600, color: "#111" }}>AED {subtotal.toFixed(2)}</span>
                 </div>
-                {effectiveCouponDiscount > 0 && (
+                {couponDiscount > 0 && (
                   <div className="od-pay-row" style={{ background: "#f0fdf4", padding: "6px 10px", borderRadius: 8, margin: "4px 0" }}>
                     <span style={{ fontSize: 13, color: "#15803d", fontWeight: 600 }}>
-                      Coupon Discount ({order.couponCode || "COUPON"}) [Applied to Product Price Only]:
+                      Coupon Discount{order.couponCode ? ` (${order.couponCode})` : ""} [Applied to Product Price Only]:
                     </span>
-                    <span style={{ fontSize: 14, fontWeight: 700, color: "#15803d" }}>-AED {effectiveCouponDiscount.toFixed(2)}</span>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: "#15803d" }}>-AED {couponDiscount.toFixed(2)}</span>
+                  </div>
+                )}
+                {productReferralDiscount > 0 && (
+                  <div className="od-pay-row" style={{ background: "#f0fdf4", padding: "6px 10px", borderRadius: 8, margin: "4px 0" }}>
+                    <span style={{ fontSize: 13, color: "#15803d", fontWeight: 600 }}>
+                      🎁 Product Referral Discount [Applied to Product Price Only]:
+                    </span>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: "#15803d" }}>-AED {productReferralDiscount.toFixed(2)}</span>
                   </div>
                 )}
                 {effectiveCouponDiscount > 0 && (
@@ -967,14 +998,14 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
                 {(referralDiscount > 0 || pointsUsed > 0) && (
                   <div className="od-pay-row">
                     <span style={{ fontSize: 14, color: "#ea580c", fontWeight: 600 }}>
-                      🎁 Referral Discount ({pointsUsed || referralDiscount} Points Used):
+                      🎁 Referral Points Used ({pointsUsed || referralDiscount} Pts):
                     </span>
                     <span style={{ fontSize: 14, fontWeight: 700, color: "#ea580c" }}>-AED {(referralDiscount || pointsUsed).toFixed(2)}</span>
                   </div>
                 )}
                 {tax > 0 && (
                   <div className="od-pay-row">
-                    <span style={{ fontSize: 14, color: "#6b7280" }}>Tax:</span>
+                    <span style={{ fontSize: 14, color: "#6b7280" }}>Tax{taxRate ? ` (VAT ${taxRate}%)` : ""}:</span>
                     <span style={{ fontSize: 14, fontWeight: 600, color: "#111" }}>AED {tax.toFixed(2)}</span>
                   </div>
                 )}

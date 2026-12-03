@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { dashboardAPI, referralsAPI } from "../services/api";
@@ -144,7 +144,7 @@ export default function ReferralSystem() {
   const [referralStats, setReferralStats] = useState({ referrals: 0, conversions: 0, revenue: 0, activeCoupons: 0 });
   const [activeReferrers, setActiveReferrers] = useState(0);
   const [couponsDistributed, setCouponsDistributed] = useState(0);
-  const [topReferrers, setTopReferrers] = useState([]);
+  const [allReferrers, setAllReferrers] = useState([]);
 
   useEffect(() => {
     // Load Settings
@@ -205,17 +205,50 @@ export default function ReferralSystem() {
           activeCoupons: totalCoupons || prev.activeCoupons,
         }));
 
-        const sorted = [...res].sort((a, b) => (b.referrals || 0) - (a.referrals || 0));
-        setTopReferrers(sorted.slice(0, 5).map(r => ({
-          name: r.name || "Referrer",
-          code: r.code || "",
-          referrals: r.referrals || 0,
-          coupons: r.earnedCoupons || 0,
-          conversion: r.referrals ? Math.round(((r.conversions || 0) / r.referrals) * 100) : 100,
-        })));
+        setAllReferrers(res);
       }
     }).catch(console.error);
   }, []);
+
+  const topReferrers = useMemo(() => {
+    if (!Array.isArray(allReferrers) || allReferrers.length === 0) return [];
+    const isProduct = activeTab === "product";
+    const mapped = allReferrers.map((r) => {
+      const count = isProduct
+        ? Number(r.productReferrals || 0)
+        : Number(r.generalReferrals !== undefined ? r.generalReferrals : r.referrals || 0);
+      const conversions = isProduct
+        ? Number(r.productConversions || 0)
+        : Number(r.generalConversions !== undefined ? r.generalConversions : r.conversions || 0);
+      const coupons = isProduct
+        ? Number(r.productCoupons || 0)
+        : Number(r.generalCoupons !== undefined ? r.generalCoupons : r.earnedCoupons || 0);
+      const earned = isProduct
+        ? Number(r.productReferralPoints || 0)
+        : Number(r.generalReferralPoints || 0);
+      const conversionRate = count > 0 ? Math.min(100, Math.round((conversions / count) * 100)) : 0;
+
+      return {
+        id: r.id || r._id,
+        name: r.name || "Referrer",
+        code: r.code || "",
+        referrals: count,
+        coupons,
+        earned,
+        conversion: conversionRate,
+      };
+    });
+
+    const withActivity = mapped.filter((m) => m.referrals > 0);
+
+    return [...withActivity]
+      .sort((a, b) => {
+        if (b.referrals !== a.referrals) return b.referrals - a.referrals;
+        if (b.earned !== a.earned) return b.earned - a.earned;
+        return a.name.localeCompare(b.name);
+      })
+      .slice(0, 5);
+  }, [allReferrers, activeTab]);
 
   const handleToggleGeneral = async () => {
     const nextVal = !generalEnabled;
@@ -744,37 +777,66 @@ export default function ReferralSystem() {
 
         {/* TOP REFERRERS */}
         <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e5e7eb", padding: "30px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-            <h3 style={{ fontWeight: 700, fontSize: 18, color: "#1f2937", margin: 0 }}>Top Referrers</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 24 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <h3 style={{ fontWeight: 700, fontSize: 18, color: "#1f2937", margin: 0 }}>
+                {activeTab === "product" ? "Top Product Referrers" : "Top General / Website Referrers"}
+              </h3>
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background: activeTab === "product" ? "#f3e8ff" : "#fff7ed",
+                  color: activeTab === "product" ? "#7e22ce" : "#c2410c",
+                  border: activeTab === "product" ? "1px solid #d8b4fe" : "1px solid #fed7aa",
+                }}
+              >
+                {activeTab === "product" ? "Product Referrals" : "General Referrals"}
+              </span>
+            </div>
             <span onClick={() => navigate("/referrers")} style={{ fontSize: 14.5, color: "#3b82f6", cursor: "pointer" }}>View All Referrers</span>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column" }}>
-            {topReferrers.map((user, index) => (
-              <div key={index} className="rs-referrer-row" style={{ borderBottom: index < topReferrers.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                <div style={{ width: 42, height: 42, borderRadius: "50%", background: "#f97316", color: "#fff", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  #{index + 1}
-                </div>
-                <div style={{ flex: 1, minWidth: 100 }}>
-                  <p style={{ fontWeight: 600, fontSize: 16, color: "#1f2937", margin: 0 }}>{user.name}</p>
-                  <p style={{ fontSize: 12.5, color: "#9ca3af", margin: "3px 0 0 0", letterSpacing: 0.5 }}>{user.code}</p>
-                </div>
-                <div className="rs-referrer-stats">
-                  <div style={{ textAlign: "center" }}>
-                    <p style={{ fontWeight: 700, fontSize: 23, color: "#1f2937", margin: 0 }}>{user.referrals}</p>
-                    <p style={{ fontSize: 12, color: "#9ca3af", margin: "3px 0 0 0" }}>Referrals</p>
-                  </div>
-                  <div style={{ textAlign: "center" }}>
-                    <p style={{ fontWeight: 700, fontSize: 23, color: "#10b981", margin: 0 }}>{user.coupons}</p>
-                    <p style={{ fontSize: 12, color: "#9ca3af", margin: "3px 0 0 0" }}>Coupons</p>
-                  </div>
-                  <div style={{ textAlign: "center" }}>
-                    <p style={{ fontWeight: 700, fontSize: 23, color: "#3b82f6", margin: 0 }}>100%</p>
-                    <p style={{ fontSize: 12, color: "#9ca3af", margin: "3px 0 0 0" }}>Conversion</p>
-                  </div>
-                </div>
+            {topReferrers.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "32px 16px", color: "#9ca3af", fontSize: 14 }}>
+                {activeTab === "product"
+                  ? "No product referrals recorded yet."
+                  : "No general/website referrals recorded yet."}
               </div>
-            ))}
+            ) : (
+              topReferrers.map((user, index) => (
+                <div key={user.id || index} className="rs-referrer-row" style={{ borderBottom: index < topReferrers.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                  <div style={{ width: 42, height: 42, borderRadius: "50%", background: activeTab === "product" ? "#9333ea" : "#f97316", color: "#fff", fontWeight: 700, fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    #{index + 1}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 100 }}>
+                    <p style={{ fontWeight: 600, fontSize: 16, color: "#1f2937", margin: 0 }}>{user.name}</p>
+                    <p style={{ fontSize: 12.5, color: "#9ca3af", margin: "3px 0 0 0", letterSpacing: 0.5 }}>{user.code}</p>
+                  </div>
+                  <div className="rs-referrer-stats">
+                    <div style={{ textAlign: "center" }}>
+                      <p style={{ fontWeight: 700, fontSize: 23, color: "#1f2937", margin: 0 }}>{user.referrals}</p>
+                      <p style={{ fontSize: 12, color: "#9ca3af", margin: "3px 0 0 0" }}>
+                        {activeTab === "product" ? "Product Referrals" : "Website Referrals"}
+                      </p>
+                    </div>
+                    <div style={{ textAlign: "center" }}>
+                      <p style={{ fontWeight: 700, fontSize: 23, color: "#10b981", margin: 0 }}>
+                        AED {Number(user.earned || 0).toFixed(2)}
+                      </p>
+                      <p style={{ fontSize: 12, color: "#9ca3af", margin: "3px 0 0 0" }}>Rewards Earned</p>
+                    </div>
+                    <div style={{ textAlign: "center" }}>
+                      <p style={{ fontWeight: 700, fontSize: 23, color: "#3b82f6", margin: 0 }}>{user.conversion}%</p>
+                      <p style={{ fontSize: 12, color: "#9ca3af", margin: "3px 0 0 0" }}>Conversion</p>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 

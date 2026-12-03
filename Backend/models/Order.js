@@ -188,6 +188,8 @@ const orderSchema = new mongoose.Schema(
     paymentId: String,
 
     couponCode: String,
+    couponDiscount: { type: Number, default: 0 },
+    productReferralDiscount: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     referralDiscount: { type: Number, default: 0 },
     pointsUsed: { type: Number, default: 0 },

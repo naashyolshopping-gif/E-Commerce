@@ -556,11 +556,15 @@ export const getProducts = asyncHandler(async (req, res) => {
 
 // ── Get Single Product ──
 export const getProductById = asyncHandler(async (req, res) => {
-  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+  const rawId = String(req.params.id || "").trim();
+  if (!rawId) {
     return res.status(404).json({ message: "Product not found" });
   }
 
-  const product = await Product.findById(req.params.id)
+  const isObjectId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(rawId);
+  const query = isObjectId ? { _id: rawId } : { slug: rawId };
+
+  const product = await Product.findOne(query)
     .populate("category", "name parentCategory")
     .populate("variants.currentVendor", "storeName");
 

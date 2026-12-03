@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Tag, X, Loader2, ExternalLink } from "lucide-react";
@@ -12,11 +12,18 @@ import { Badge } from "../components/ui/badge";
 import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { useCart } from "../contexts/CartContext";
-import { settingsApi, couponsApi } from "@/services/api";
+import { useAuth } from "../contexts/AuthContext";
+import { settingsApi, couponsApi, referralsApi } from "@/services/api";
 
 export function CartPage() {
   const router = useRouter();
   const { items, updateQuantity, removeItem, subtotal } = useCart();
+  const { user } = useAuth();
+  const [referralSettings, setReferralSettings] = useState<{
+    productEnabled?: boolean;
+    productCustomerDiscountType?: string;
+    productCustomerDiscountValue?: number;
+  } | null>(null);
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{
     code: string;
@@ -42,6 +49,12 @@ export function CartPage() {
             setFreeShippingThreshold(Math.max(0, Number(settings.freeShippingThreshold) || 0));
           }
         }
+      })
+      .catch(() => {});
+
+    referralsApi.getSettings()
+      .then((refSet) => {
+        if (refSet) setReferralSettings(refSet);
       })
       .catch(() => {});
   }, []);
@@ -139,11 +152,31 @@ export function CartPage() {
     toast.info("Coupon removed");
   };
 
+  const productReferralDiscount = useMemo(() => {
+    if (!referralSettings || referralSettings.productEnabled === false) return 0;
+    const val = Number(referralSettings.productCustomerDiscountValue) || 0;
+    if (val <= 0) return 0;
+    const isPercent = String(referralSettings.productCustomerDiscountType || "Percentage (%)")
+      .toLowerCase()
+      .includes("percent");
+    const myCode = user?.referralCode?.toUpperCase().trim() || "";
+    let sum = 0;
+    for (const item of items) {
+      const clean = (item.productReferralCode || "").toUpperCase().trim();
+      if (clean && clean !== myCode) {
+        const itemTotal = (Number(item.price) || 0) * (Number(item.quantity) || 1);
+        sum += isPercent ? (itemTotal * val) / 100 : Math.min(val * (Number(item.quantity) || 1), itemTotal);
+      }
+    }
+    return Math.round(sum * 100) / 100;
+  }, [items, referralSettings, user?.referralCode]);
+
   const shipping = shippingOn
     ? (freeShippingThreshold > 0 && subtotal >= freeShippingThreshold ? 0 : shippingCharge)
     : 0;
   const discount = appliedCoupon ? Math.min(appliedCoupon.discountAmount, subtotal) : 0;
-  const total = Math.max(0, subtotal - discount + shipping);
+  const totalDiscount = Math.min(subtotal, Math.round((discount + productReferralDiscount) * 100) / 100);
+  const total = Math.max(0, subtotal - totalDiscount + shipping);
 
   if (items.length === 0) {
     return (
@@ -262,11 +295,19 @@ export function CartPage() {
                     <span>-AED {discount.toFixed(2)}</span>
                   </div>
                 )}
+                {productReferralDiscount > 0 && (
+                  <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <span className="flex items-center gap-1.5 text-sm">
+                      🎁 Product Referral Discount
+                    </span>
+                    <span>-AED {productReferralDiscount.toFixed(2)}</span>
+                  </div>
+                )}
                 <Separator className="bg-muted" />
                 <div className="flex justify-between items-center pt-2">
                   <span className="text-lg font-bold text-foreground">Order Total</span>
                   <div className="text-right">
-                    {discount > 0 && (
+                    {totalDiscount > 0 && (
                       <span className="text-xs text-muted-foreground line-through block">
                         AED {(subtotal + shipping).toFixed(2)}
                       </span>

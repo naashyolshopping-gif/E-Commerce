@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card } from "../components/ui/card";
@@ -68,10 +68,45 @@ export function CheckoutPage() {
   } | null>(null);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
-  // Referral Points state
+  // Referral Points & Product Referral Discount state
   const [availablePoints, setAvailablePoints] = useState(0);
   const [useReferralPoints, setUseReferralPoints] = useState(false);
   const [customPointsInput, setCustomPointsInput] = useState<string>("");
+  const [referralSettings, setReferralSettings] = useState<{
+    productEnabled?: boolean;
+    productCustomerDiscountType?: string;
+    productCustomerDiscountValue?: number;
+  } | null>(null);
+
+  // Collect valid non-self product referral codes strictly from cart items added via a referral link
+  const activeProductReferrals = useMemo(() => {
+    const map: Record<string, string> = {};
+    const myCode = user?.referralCode?.toUpperCase().trim() || "";
+    for (const item of items) {
+      const clean = (item.productReferralCode || "").toUpperCase().trim();
+      if (clean && clean !== myCode) {
+        map[item.id] = clean;
+      }
+    }
+    return map;
+  }, [items, user?.referralCode]);
+
+  const productReferralCustomerDiscount = useMemo(() => {
+    if (!referralSettings || referralSettings.productEnabled === false) return 0;
+    const val = Number(referralSettings.productCustomerDiscountValue) || 0;
+    if (val <= 0) return 0;
+    const isPercent = String(referralSettings.productCustomerDiscountType || "Percentage (%)")
+      .toLowerCase()
+      .includes("percent");
+    let sum = 0;
+    for (const item of items) {
+      if (activeProductReferrals[item.id]) {
+        const itemTotal = (Number(item.price) || 0) * (Number(item.quantity) || 1);
+        sum += isPercent ? (itemTotal * val) / 100 : Math.min(val * (Number(item.quantity) || 1), itemTotal);
+      }
+    }
+    return Math.round(sum * 100) / 100;
+  }, [items, activeProductReferrals, referralSettings]);
 
   const shipping = shippingOn ? (subtotal >= freeShippingThreshold ? 0 : shippingCharge) : 0;
   const codDeliveryCharge = paymentMethod === "cod"
@@ -79,7 +114,8 @@ export function CheckoutPage() {
     : 0;
   const couponDiscount = appliedCoupon ? appliedCoupon.discountAmount : 0;
   const effectiveCouponDiscount = Math.min(couponDiscount, subtotal);
-  const productAfterCoupon = Math.max(0, subtotal - effectiveCouponDiscount);
+  const totalProductDiscount = Math.min(subtotal, Math.round((effectiveCouponDiscount + productReferralCustomerDiscount) * 100) / 100);
+  const productAfterCoupon = Math.max(0, subtotal - totalProductDiscount);
   const tax = taxRate > 0 ? Math.round(((productAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
   const rawBeforeReferral = productAfterCoupon + shipping + codDeliveryCharge + tax;
 
@@ -184,6 +220,12 @@ export function CheckoutPage() {
         if (settings.taxRate !== undefined) {
           setTaxRate(Math.max(0, Number(settings.taxRate) || 0));
         }
+      })
+      .catch(() => undefined);
+
+    referralsApi.getSettings()
+      .then((refSet) => {
+        if (refSet) setReferralSettings(refSet);
       })
       .catch(() => undefined);
   }, []);
@@ -333,7 +375,8 @@ export function CheckoutPage() {
           const intentData = await paymentsApi.createIntentFromCart(
             appliedCoupon?.code,
             useReferralPoints && referralPointsDiscount > 0,
-            referralPointsDiscount
+            referralPointsDiscount,
+            activeProductReferrals
           );
           setStripeClientSecret(intentData.clientSecret);
           setStripeOrderId(null);
@@ -345,16 +388,8 @@ export function CheckoutPage() {
         return;
       }
 
-      // COD Flow
-      const productReferrals: Record<string, string> = {};
-      if (typeof window !== "undefined") {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith("nashyol_pref_")) {
-            productReferrals[key.replace("nashyol_pref_", "")] = localStorage.getItem(key) || "";
-          }
-        }
-      }
+      // COD Flow — strictly use referral codes attached to cart items added via a product referral link
+      const productReferrals: Record<string, string> = { ...activeProductReferrals };
 
       const orderData = {
         couponCode: appliedCoupon?.code || undefined,
@@ -391,12 +426,16 @@ export function CheckoutPage() {
         productAmount: subtotal,
         codCharge: codDeliveryCharge,
         shippingCharge: shipping,
+        taxRate: Number(result?.taxRate ?? taxRate) || 0,
+        taxAmount: Number(result?.taxAmount ?? tax) || 0,
         couponCode: appliedCoupon?.code || result?.couponCode || "",
-        discountAmount: effectiveCouponDiscount || result?.discountAmount || 0,
+        couponDiscount: Number(result?.couponDiscount ?? effectiveCouponDiscount) || 0,
+        productReferralDiscount: Number(result?.productReferralDiscount ?? productReferralCustomerDiscount) || 0,
+        discountAmount: Number(result?.discountAmount ?? totalProductDiscount) || 0,
         referralDiscount: referralPointsDiscount || result?.referralDiscount || 0,
         pointsUsed: pointsToUse || result?.pointsUsed || referralPointsDiscount || 0,
-        amount: total,
-        totalAmount: total,
+        amount: Number(result?.totalAmount ?? total),
+        totalAmount: Number(result?.totalAmount ?? total),
         paymentMethod: "cod",
         paymentStatus: "pending",
       };
@@ -404,6 +443,7 @@ export function CheckoutPage() {
       localStorage.setItem("lastOrder", JSON.stringify(placedOrder));
       try {
         sessionStorage.removeItem("nashyol_applied_coupon");
+        items.forEach((it) => localStorage.removeItem("nashyol_pref_" + it.id));
       } catch {}
       clearCart();
       router.push("/order-success");
@@ -765,9 +805,15 @@ export function CheckoutPage() {
                     <span>-AED {couponDiscount.toFixed(2)}</span>
                   </div>
                 )}
+                {productReferralCustomerDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <span className="flex items-center gap-1">🎁 Product Referral Discount</span>
+                    <span>-AED {productReferralCustomerDiscount.toFixed(2)}</span>
+                  </div>
+                )}
                 {referralPointsDiscount > 0 && (
                   <div className="flex justify-between text-orange-600 dark:text-orange-400 font-semibold">
-                    <span className="flex items-center gap-1">🎁 Referral Discount</span>
+                    <span className="flex items-center gap-1">🎁 Referral Points Used</span>
                     <span>-AED {referralPointsDiscount.toFixed(2)}</span>
                   </div>
                 )}
@@ -811,15 +857,7 @@ export function CheckoutPage() {
         onSuccess={async (paymentIntentId) => {
           setStripeModalOpen(false);
           try {
-            const productReferrals: Record<string, string> = {};
-            if (typeof window !== "undefined") {
-              for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && key.startsWith("nashyol_pref_")) {
-                  productReferrals[key.replace("nashyol_pref_", "")] = localStorage.getItem(key) || "";
-                }
-              }
-            }
+            const productReferrals: Record<string, string> = { ...activeProductReferrals };
 
             const orderData = {
               couponCode: appliedCoupon?.code || undefined,
@@ -855,17 +893,25 @@ export function CheckoutPage() {
               productAmount: subtotal,
               codCharge: 0,
               shippingCharge: shipping,
+              taxRate: Number(result?.taxRate ?? taxRate) || 0,
+              taxAmount: Number(result?.taxAmount ?? tax) || 0,
               couponCode: appliedCoupon?.code || result?.couponCode || "",
-              discountAmount: couponDiscount || result?.discountAmount || 0,
+              couponDiscount: Number(result?.couponDiscount ?? effectiveCouponDiscount) || 0,
+              productReferralDiscount: Number(result?.productReferralDiscount ?? productReferralCustomerDiscount) || 0,
+              discountAmount: Number(result?.discountAmount ?? totalProductDiscount) || 0,
               referralDiscount: referralPointsDiscount || result?.referralDiscount || 0,
               pointsUsed: pointsToUse || result?.pointsUsed || referralPointsDiscount || 0,
-              amount: total,
-              totalAmount: total,
+              amount: Number(result?.totalAmount ?? total),
+              totalAmount: Number(result?.totalAmount ?? total),
               paymentMethod: "card",
               paymentStatus: "paid",
             };
 
             localStorage.setItem("lastOrder", JSON.stringify(placedOrder));
+            try {
+              sessionStorage.removeItem("nashyol_applied_coupon");
+              items.forEach((it) => localStorage.removeItem("nashyol_pref_" + it.id));
+            } catch {}
             clearCart();
             router.push("/order-success");
           } catch (err: any) {

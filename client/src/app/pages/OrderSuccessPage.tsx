@@ -41,19 +41,28 @@ function formatOrder(raw: any, currentUser?: any) {
   const productAmount = Number(raw.productAmount) || items.reduce((sum: number, item: any) => sum + item.price * item.quantity, 0);
   const couponCode = raw.couponCode || raw.coupon || "";
   const discountAmount = Number(raw.discountAmount ?? raw.discount ?? 0);
-  const effectiveCoupon = Math.min(discountAmount, productAmount);
-  const netProduct = Math.max(0, productAmount - effectiveCoupon);
+  const hasExplicitSplit = raw.couponDiscount !== undefined || raw.productReferralDiscount !== undefined;
+  const couponDiscount = hasExplicitSplit
+    ? Number(raw.couponDiscount || 0)
+    : (couponCode ? discountAmount : 0);
+  const productReferralDiscount = hasExplicitSplit
+    ? Number(raw.productReferralDiscount || 0)
+    : (couponCode ? 0 : discountAmount);
+  const effectiveDiscount = Math.min(discountAmount, productAmount);
+  const netProduct = Math.max(0, productAmount - effectiveDiscount);
   const codCharge = isCod
-    ? Number(raw.codCharge ?? raw.deliveryCharge ?? 0)
+    ? Number(raw.codCharge ?? raw.codFee ?? raw.deliveryCharge ?? 0)
     : 0;
   const shippingCharge = Number(raw.shippingCharge || 0);
+  const taxRate = Number(raw.taxRate || 0);
+  const taxAmount = Number(raw.taxAmount ?? raw.tax ?? 0);
 
   const rawTotal = Number(raw.totalAmount ?? raw.amount ?? 0);
-  const beforeReferral = netProduct + shippingCharge + codCharge;
+  const beforeReferral = netProduct + shippingCharge + codCharge + taxAmount;
   let referralDiscount = Number(raw.referralDiscount ?? 0);
   let pointsUsed = Number(raw.pointsUsed ?? 0);
 
-  if (referralDiscount === 0 && rawTotal > 0 && beforeReferral > rawTotal) {
+  if (referralDiscount === 0 && rawTotal > 0 && beforeReferral > rawTotal + 0.01) {
     referralDiscount = Math.round((beforeReferral - rawTotal) * 100) / 100;
     pointsUsed = referralDiscount;
   }
@@ -78,11 +87,15 @@ function formatOrder(raw: any, currentUser?: any) {
     totalAmount: amount,
     productAmount,
     couponCode,
+    couponDiscount,
+    productReferralDiscount,
     discountAmount,
     referralDiscount,
     pointsUsed,
     codCharge,
     shippingCharge,
+    taxRate,
+    taxAmount,
     paymentMethod,
     paymentStatus,
     estimatedDelivery,

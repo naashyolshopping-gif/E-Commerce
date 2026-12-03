@@ -29,11 +29,15 @@ interface OrderSuccessCardProps {
     totalAmount?: number;
     productAmount?: number;
     couponCode?: string;
+    couponDiscount?: number;
+    productReferralDiscount?: number;
     discountAmount?: number;
     referralDiscount?: number;
     pointsUsed?: number;
     codCharge?: number;
     shippingCharge?: number;
+    taxRate?: number;
+    taxAmount?: number;
     paymentMethod: string;
     paymentStatus?: string;
     estimatedDelivery: string;
@@ -205,7 +209,16 @@ export function OrderSuccessCard({
             };
 
             const paymentLabel = getPaymentMethodDisplay(orderData?.paymentMethod);
-            const hasCoupon = Boolean(orderData?.couponCode || (orderData?.discountAmount && orderData.discountAmount > 0));
+            const couponDiscountVal =
+              orderData?.couponDiscount !== undefined
+                ? Number(orderData.couponDiscount) || 0
+                : (orderData?.couponCode ? Number(orderData.discountAmount || 0) : 0);
+            const prodRefDiscountVal =
+              orderData?.productReferralDiscount !== undefined
+                ? Number(orderData.productReferralDiscount) || 0
+                : (!orderData?.couponCode ? Number(orderData?.discountAmount || 0) : 0);
+            const hasCoupon = couponDiscountVal > 0;
+            const hasProdRefDiscount = prodRefDiscountVal > 0;
 
             return (
               <motion.div
@@ -251,7 +264,7 @@ export function OrderSuccessCard({
                     <span>AED {(orderData?.productAmount ?? orderData?.amount ?? 0).toFixed(2)}</span>
                   </div>
 
-                  {/* Coupon & Discount Row */}
+                  {/* Coupon Discount Row */}
                   {hasCoupon && (
                     <div className="flex items-center justify-between text-sm py-1 px-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200/80 dark:border-emerald-800/80">
                       <span className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-xs sm:text-sm">
@@ -264,7 +277,19 @@ export function OrderSuccessCard({
                         )}
                       </span>
                       <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                        -AED {(orderData.discountAmount || 0).toFixed(2)}
+                        -AED {couponDiscountVal.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Product Referral Link Discount Row */}
+                  {hasProdRefDiscount && (
+                    <div className="flex items-center justify-between text-sm py-1 px-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200/80 dark:border-emerald-800/80">
+                      <span className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-xs sm:text-sm">
+                        🎁 Product Referral Discount
+                      </span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                        -AED {prodRefDiscountVal.toFixed(2)}
                       </span>
                     </div>
                   )}
@@ -290,6 +315,13 @@ export function OrderSuccessCard({
                     <div className="flex items-center justify-between text-sm text-muted-foreground">
                       <span>Cash on Delivery fee</span>
                       <span>AED {orderData.codCharge.toFixed(2)}</span>
+                    </div>
+                  ) : null}
+
+                  {orderData?.taxAmount && orderData.taxAmount > 0 ? (
+                    <div className="flex items-center justify-between text-sm text-muted-foreground">
+                      <span>VAT / Tax{orderData.taxRate ? ` (${orderData.taxRate}%)` : ""}</span>
+                      <span>AED {Number(orderData.taxAmount).toFixed(2)}</span>
                     </div>
                   ) : null}
 

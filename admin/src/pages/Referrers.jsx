@@ -391,9 +391,30 @@ function DropdownItem({ opt, selected, onClick }) {
 }
 
 /* ── Main Page ── */
+const SORT_OPTIONS = [
+  "Referrals: High to Low",
+  "Referrals: Low to High",
+  "Rewards: High to Low",
+  "Rewards: Low to High",
+  "Name: A to Z",
+  "Name: Z to A",
+  "Last Active: Newest",
+  "Last Active: Oldest",
+];
+
+const TYPE_FILTER_OPTIONS = [
+  "All Referrals",
+  "General / Website",
+  "Product Referrals",
+];
+
 export default function ReferrersPage() {
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [showDropdown, setShowDropdown] = useState(false);
+  const [sortBy, setSortBy] = useState("Referrals: High to Low");
+  const [showSortDropdown, setShowSortDropdown] = useState(false);
+  const [typeFilter, setTypeFilter] = useState("All Referrals");
+  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedReferrer, setSelectedReferrer] = useState(null);
   const [copiedCode, setCopiedCode] = useState(null);
@@ -429,11 +450,80 @@ export default function ReferrersPage() {
     return isCustomer;
   });
 
-  const filtered = customerReferrers.filter(r => {
-    const ms = statusFilter === "All Status" || r.status === statusFilter.toLowerCase();
-    const mq = (r.name || "").toLowerCase().includes(search.toLowerCase()) || (r.email || "").toLowerCase().includes(search.toLowerCase()) || (r.code || "").toLowerCase().includes(search.toLowerCase());
-    return ms && mq;
-  });
+  const getDisplayedReferrals = (r) => {
+    if (typeFilter === "General / Website") return Number(r.generalReferrals || 0);
+    if (typeFilter === "Product Referrals") return Number(r.productReferrals || 0);
+    return Number(r.referrals || 0);
+  };
+
+  const getDisplayedReward = (r) => {
+    if (typeFilter === "General / Website") return Number(r.generalReferralPoints || 0);
+    if (typeFilter === "Product Referrals") return Number(r.productReferralPoints || 0);
+    return Number(r.rewardNum || (typeof r.reward === "number" ? r.reward : 0) || 0);
+  };
+
+  const getActiveTime = (r) => {
+    if (r.lastActiveTimestamp) return Number(r.lastActiveTimestamp);
+    const parsed = Date.parse(r.lastActive || r.joinedDate || "");
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
+  const filtered = customerReferrers
+    .filter(r => {
+      const ms = statusFilter === "All Status" || r.status === statusFilter.toLowerCase();
+      const mq = (r.name || "").toLowerCase().includes(search.toLowerCase()) || (r.email || "").toLowerCase().includes(search.toLowerCase()) || (r.code || "").toLowerCase().includes(search.toLowerCase());
+      return ms && mq;
+    })
+    .sort((a, b) => {
+      const refA = getDisplayedReferrals(a);
+      const refB = getDisplayedReferrals(b);
+      const rewA = getDisplayedReward(a);
+      const rewB = getDisplayedReward(b);
+      const nameA = (a.name || "").toLowerCase();
+      const nameB = (b.name || "").toLowerCase();
+      const timeA = getActiveTime(a);
+      const timeB = getActiveTime(b);
+
+      switch (sortBy) {
+        case "Referrals: Low to High":
+          return refA !== refB ? refA - refB : rewA - rewB;
+        case "Rewards: High to Low":
+          return rewB !== rewA ? rewB - rewA : refB - refA;
+        case "Rewards: Low to High":
+          return rewA !== rewB ? rewA - rewB : refA - refB;
+        case "Name: A to Z":
+          return nameA.localeCompare(nameB);
+        case "Name: Z to A":
+          return nameB.localeCompare(nameA);
+        case "Last Active: Newest":
+          return timeB - timeA;
+        case "Last Active: Oldest":
+          return timeA - timeB;
+        case "Referrals: High to Low":
+        default:
+          return refB !== refA ? refB - refA : rewB - rewA;
+      }
+    });
+
+  const toggleColumnSort = (column) => {
+    if (column === "Referrer") {
+      setSortBy(sortBy === "Name: A to Z" ? "Name: Z to A" : "Name: A to Z");
+    } else if (column === "Total Referrals") {
+      setSortBy(sortBy === "Referrals: High to Low" ? "Referrals: Low to High" : "Referrals: High to Low");
+    } else if (column === "Rewards Earned") {
+      setSortBy(sortBy === "Rewards: High to Low" ? "Rewards: Low to High" : "Rewards: High to Low");
+    } else if (column === "Last Active") {
+      setSortBy(sortBy === "Last Active: Newest" ? "Last Active: Oldest" : "Last Active: Newest");
+    }
+  };
+
+  const getSortIndicator = (column) => {
+    if (column === "Referrer") return sortBy === "Name: A to Z" ? " ↑" : sortBy === "Name: Z to A" ? " ↓" : "";
+    if (column === "Total Referrals") return sortBy === "Referrals: Low to High" ? " ↑" : sortBy === "Referrals: High to Low" ? " ↓" : "";
+    if (column === "Rewards Earned") return sortBy === "Rewards: Low to High" ? " ↑" : sortBy === "Rewards: High to Low" ? " ↓" : "";
+    if (column === "Last Active") return sortBy === "Last Active: Oldest" ? " ↑" : sortBy === "Last Active: Newest" ? " ↓" : "";
+    return "";
+  };
 
   const handleCopy = code => {
     navigator.clipboard.writeText(code).then(() => {
@@ -502,17 +592,60 @@ export default function ReferrersPage() {
         {/* Table */}
         <div style={{ background: "#fff", borderRadius: "13px", border: "1px solid #eef0f3", padding: isMobile ? "16px" : "22px 26px" }}>
           {/* Table Header */}
-          <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: "space-between", alignItems: isMobile ? "stretch" : "center", gap: "12px", marginBottom: "16px" }}>
-            <h3 style={{ fontSize: "16px", fontWeight: "700", color: "#111", margin: 0 }}>All Referrers</h3>
-            <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: "10px" }}>
+          <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: "space-between", alignItems: isMobile ? "stretch" : "center", gap: "12px", marginBottom: "16px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <h3 style={{ fontSize: "16px", fontWeight: "700", color: "#111", margin: 0 }}>All Referrers</h3>
+              <span style={{ fontSize: "12px", fontWeight: "600", color: "#6b7280", background: "#f3f4f6", padding: "2px 10px", borderRadius: "999px" }}>
+                {filtered.length}
+              </span>
+            </div>
+            <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: "10px", flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "7px", border: "1px solid #e5e7eb", borderRadius: "8px", padding: "8px 13px", background: "#fff" }}>
                 <IcSearch />
                 <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, email, or code..."
                   style={{ border: "none", outline: "none", fontSize: "13px", color: "#374151", width: isMobile ? "100%" : "200px", background: "transparent", minWidth: 0 }} />
               </div>
+
+              {/* Referral Type Filter */}
               <div style={{ position: "relative" }}>
-                <button onClick={() => setShowDropdown(!showDropdown)}
-                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "7px", border: "1px solid #e5e7eb", borderRadius: "8px", padding: "8px 13px", background: "#fff", cursor: "pointer", fontSize: "13px", color: "#374151", fontWeight: "500", width: isMobile ? "100%" : "auto" }}>
+                <button onClick={() => { setShowTypeDropdown(!showTypeDropdown); setShowSortDropdown(false); setShowDropdown(false); }}
+                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "7px", border: typeFilter !== "All Referrals" ? "1px solid #f59e0b" : "1px solid #e5e7eb", borderRadius: "8px", padding: "8px 13px", background: typeFilter !== "All Referrals" ? "#fffbeb" : "#fff", cursor: "pointer", fontSize: "13px", color: typeFilter !== "All Referrals" ? "#d97706" : "#374151", fontWeight: "500", width: isMobile ? "100%" : "auto", whiteSpace: "nowrap" }}>
+                  {typeFilter} <IcChevronDown />
+                </button>
+                {showTypeDropdown && (
+                  <>
+                    <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setShowTypeDropdown(false)} />
+                    <div style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.1)", zIndex: 100, minWidth: "180px", overflow: "hidden" }}>
+                      {TYPE_FILTER_OPTIONS.map(opt => (
+                        <DropdownItem key={opt} opt={opt} selected={typeFilter === opt} onClick={() => { setTypeFilter(opt); setShowTypeDropdown(false); }} />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Sort Filter */}
+              <div style={{ position: "relative" }}>
+                <button onClick={() => { setShowSortDropdown(!showSortDropdown); setShowDropdown(false); setShowTypeDropdown(false); }}
+                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "7px", border: "1px solid #e5e7eb", borderRadius: "8px", padding: "8px 13px", background: "#fff", cursor: "pointer", fontSize: "13px", color: "#374151", fontWeight: "500", width: isMobile ? "100%" : "auto", whiteSpace: "nowrap" }}>
+                  <span>Sort: {sortBy}</span> <IcChevronDown />
+                </button>
+                {showSortDropdown && (
+                  <>
+                    <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setShowSortDropdown(false)} />
+                    <div style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.1)", zIndex: 100, minWidth: "210px", overflow: "hidden" }}>
+                      {SORT_OPTIONS.map(opt => (
+                        <DropdownItem key={opt} opt={opt} selected={sortBy === opt} onClick={() => { setSortBy(opt); setShowSortDropdown(false); }} />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Status Filter */}
+              <div style={{ position: "relative" }}>
+                <button onClick={() => { setShowDropdown(!showDropdown); setShowSortDropdown(false); setShowTypeDropdown(false); }}
+                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "7px", border: "1px solid #e5e7eb", borderRadius: "8px", padding: "8px 13px", background: "#fff", cursor: "pointer", fontSize: "13px", color: "#374151", fontWeight: "500", width: isMobile ? "100%" : "auto", whiteSpace: "nowrap" }}>
                   {statusFilter} <IcChevronDown />
                 </button>
                 {showDropdown && (
@@ -549,15 +682,17 @@ export default function ReferrersPage() {
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", fontSize: "13px" }}>
                     <div>
-                      <div style={{ color: "#9ca3af", fontSize: "11px", marginBottom: "2px" }}>Total Referrals</div>
+                      <div style={{ color: "#9ca3af", fontSize: "11px", marginBottom: "2px" }}>
+                        {typeFilter === "General / Website" ? "Website Referrals" : typeFilter === "Product Referrals" ? "Product Referrals" : "Total Referrals"}
+                      </div>
                       <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                        <span style={{ fontSize: "18px", fontWeight: "700", color: "#111" }}>{r.referrals ?? 0}</span>
-                        {(r.referrals || 0) > 0 && <IcTrendUp s={13} c="#10b981" />}
+                        <span style={{ fontSize: "18px", fontWeight: "700", color: "#111" }}>{getDisplayedReferrals(r)}</span>
+                        {getDisplayedReferrals(r) > 0 && <IcTrendUp s={13} c="#10b981" />}
                       </div>
                     </div>
                     <div>
                       <div style={{ color: "#9ca3af", fontSize: "11px", marginBottom: "2px" }}>Rewards Earned</div>
-                      <div style={{ fontSize: "14px", fontWeight: "600", color: "#10b981" }}>{r.reward || `AED ${(r.rewardNum || 0).toFixed(2)}`}</div>
+                      <div style={{ fontSize: "14px", fontWeight: "600", color: "#10b981" }}>AED {getDisplayedReward(r).toFixed(2)}</div>
                     </div>
                     <div>
                       <div style={{ color: "#9ca3af", fontSize: "11px", marginBottom: "2px" }}>Coupons</div>
@@ -579,8 +714,33 @@ export default function ReferrersPage() {
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "750px" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid #f3f4f6" }}>
-                    {["Referrer", "Referral Code", "Total Referrals", "Rewards Earned", "Available Coupons", "Last Active", "Status", "Actions"].map(h => (
-                      <th key={h} style={{ textAlign: "left", fontSize: "13px", color: "#374151", fontWeight: "500", padding: "14px 12px", whiteSpace: "nowrap" }}>{h}</th>
+                    {[
+                      { key: "Referrer", label: "Referrer", sortable: true },
+                      { key: "Referral Code", label: "Referral Code", sortable: false },
+                      { key: "Total Referrals", label: typeFilter === "General / Website" ? "Website Referrals" : typeFilter === "Product Referrals" ? "Product Referrals" : "Total Referrals", sortable: true },
+                      { key: "Rewards Earned", label: "Rewards Earned", sortable: true },
+                      { key: "Available Coupons", label: "Available Coupons", sortable: false },
+                      { key: "Last Active", label: "Last Active", sortable: true },
+                      { key: "Status", label: "Status", sortable: false },
+                      { key: "Actions", label: "Actions", sortable: false },
+                    ].map(col => (
+                      <th
+                        key={col.key}
+                        onClick={col.sortable ? () => toggleColumnSort(col.key) : undefined}
+                        style={{
+                          textAlign: "left",
+                          fontSize: "13px",
+                          color: getSortIndicator(col.key) ? "#f59e0b" : "#374151",
+                          fontWeight: getSortIndicator(col.key) ? "700" : "500",
+                          padding: "14px 12px",
+                          whiteSpace: "nowrap",
+                          cursor: col.sortable ? "pointer" : "default",
+                          userSelect: "none",
+                        }}
+                        title={col.sortable ? `Click to sort by ${col.label}` : undefined}
+                      >
+                        {col.label}{col.sortable ? getSortIndicator(col.key) : ""}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -601,11 +761,11 @@ export default function ReferrersPage() {
                       </td>
                       <td style={{ padding: "16px 12px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                          <span style={{ fontSize: "22px", fontWeight: "700", color: "#111" }}>{r.referrals ?? 0}</span>
-                          {(r.referrals || 0) > 0 && <IcTrendUp s={16} c="#10b981" />}
+                          <span style={{ fontSize: "22px", fontWeight: "700", color: "#111" }}>{getDisplayedReferrals(r)}</span>
+                          {getDisplayedReferrals(r) > 0 && <IcTrendUp s={16} c="#10b981" />}
                         </div>
                       </td>
-                      <td style={{ padding: "16px 12px", fontSize: "14px", color: "#10b981", fontWeight: "600" }}>{r.reward || `AED ${(r.rewardNum || 0).toFixed(2)}`}</td>
+                      <td style={{ padding: "16px 12px", fontSize: "14px", color: "#10b981", fontWeight: "600" }}>AED {getDisplayedReward(r).toFixed(2)}</td>
                       <td style={{ padding: "16px 12px" }}><span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "14px", color: "#374151" }}><IcGift s={15} c="#f59e0b" />{r.earnedCoupons ?? 0}</span></td>
                       <td style={{ padding: "16px 12px" }}><span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "13px", color: "#6b7280" }}><IcCalendar s={13} />{r.lastActive || r.joinedDate || "Recently"}</span></td>
                       <td style={{ padding: "16px 12px" }}>
