@@ -116,7 +116,7 @@ function mapBackendProduct(p: any) {
     subcategory: p.subCategory || p.subcategory || "",
     price: sellingPrice,
     originalPrice,
-    image: v.image || p.images?.[0] || "https://placehold.co/400x400?text=No+Image",
+    image: p.images?.[0] || v.images?.[0] || v.image || "https://placehold.co/400x400?text=No+Image",
     rating: typeof p.rating === "number" ? p.rating : 0,
     reviewsCount: typeof p.reviewsCount === "number" ? p.reviewsCount : (p.reviews?.length || 0),
     badge: originalPrice ? "Sale" : p.featured ? "Featured" : undefined,
@@ -535,17 +535,17 @@ function CategoryPageInner() {
           <div className="absolute inset-0 opacity-10"
             style={{ backgroundImage: "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)", backgroundSize: "60px 60px" }}
           />
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 relative">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 relative">
             {/* Breadcrumb */}
-            <nav className="flex items-center gap-2 text-white/80 text-sm mb-4">
+            <nav className="flex items-center gap-1.5 text-white/80 text-xs mb-1.5">
               <Link href="/products" className="hover:text-white transition-colors">All Products</Link>
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
               {subcategoryParam ? (
                 <>
                   <Link href={`/category?category=${encodeURIComponent(categoryParam)}`} className="hover:text-white transition-colors">
                     {categoryParam}
                   </Link>
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-3.5 h-3.5" />
                   <span className="text-white font-medium">{subcategoryParam}</span>
                 </>
               ) : (
@@ -553,19 +553,19 @@ function CategoryPageInner() {
               )}
             </nav>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white mb-3 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white mb-1 tracking-tight leading-tight">
               {subcategoryParam ?? meta.title}
             </h1>
-            <p className="text-white/90 text-base sm:text-lg max-w-xl">
+            <p className="text-white/90 text-xs sm:text-sm max-w-xl leading-snug">
               {meta.subtitle}
             </p>
-            <div className="mt-5 flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white text-sm font-medium px-4 py-1.5 rounded-full">
-                <ShoppingBag className="w-4 h-4" />
+            <div className="mt-2.5 flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white text-xs font-medium px-3 py-1 rounded-full">
+                <ShoppingBag className="w-3.5 h-3.5" />
                 {products.length} products
               </span>
               <Link href="/products"
-                className="inline-flex items-center gap-1.5 bg-background text-foreground text-sm font-semibold px-4 py-1.5 rounded-full hover:bg-background/90 transition-colors"
+                className="inline-flex items-center gap-1.5 bg-background text-foreground text-xs font-semibold px-3 py-1 rounded-full hover:bg-background/90 transition-colors"
               >
                 All Products
               </Link>
@@ -625,9 +625,7 @@ function CategoryPageInner() {
                           className="absolute inset-0 object-cover w-full h-full group-hover:scale-110 transition-transform duration-300"
                         />
                         {isActive && (
-                          <div className="absolute inset-0 bg-[var(--primary-color)]/25 flex items-center justify-center">
-                            <div className="w-2.5 h-2.5 rounded-full bg-[var(--primary-color)] ring-2 ring-white" />
-                          </div>
+                          <div className="absolute inset-0 bg-[var(--primary-color)]/15 pointer-events-none" />
                         )}
                       </div>
                       <p className={`text-[11px] sm:text-xs text-center font-semibold line-clamp-2 leading-tight transition-colors mt-1
@@ -1027,7 +1025,7 @@ function CategoryPageInner() {
                         {product.inStock ? "Add to Cart" : "Out of Stock"}
                       </Button>
                       <Button
-                        className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 text-[11px] font-bold border-0 px-1 shadow-sm truncate"
+                        className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 text-[11px] font-bold border-0 px-2 shadow-sm inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
                         disabled={!product.inStock}
                         onClick={async (e) => {
                           e.preventDefault();
@@ -1056,7 +1054,6 @@ function CategoryPageInner() {
                           }
                         }}
                       >
-                        <Zap className="size-3 mr-0.5 inline shrink-0 fill-white" />
                         Buy Now
                       </Button>
                     </div>

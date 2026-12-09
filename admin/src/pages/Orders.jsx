@@ -45,6 +45,7 @@ const STYLES = `
   .op-id-wrap { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .op-id { font-size: 12px; color: #6b7280; white-space: nowrap; }
   .op-ref { display: inline-flex; align-items: center; gap: 4px; background: #f97316; color: #fff; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 20px; white-space: nowrap; }
+  .op-ref-cancelled { display: inline-flex; align-items: center; gap: 4px; background: #e5e7eb; color: #6b7280; font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 20px; white-space: nowrap; text-decoration: line-through; }
   .op-acts { display: flex; align-items: center; gap: 2px; }
   .op-act { background: none; border: none; cursor: pointer; padding: 6px; border-radius: 6px; display: inline-flex; align-items: center; color: #9ca3af; transition: all 0.15s; }
   .op-act:hover { background: #f3f4f6; }
@@ -92,7 +93,7 @@ const STYLES = `
   .op-dd { position: relative; }
   .op-dd-btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 14px; font-size: 14px; font-weight: 500; cursor: pointer; font-family: inherit; background: #fff; color: #374151; white-space: nowrap; min-width: 130px; justify-content: space-between; }
   .op-dd-btn:hover { background: #f9fafb; }
-  .op-dd-menu { position: absolute; right: 0; top: calc(100% + 6px); background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.1); z-index: 50; min-width: 160px; padding: 6px; }
+  .op-dd-menu { position: absolute; right: 0; top: calc(100% + 6px); background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); z-index: 50; min-width: 160px; padding: 6px; max-height: 260px; overflow-y: auto; }
   .op-dd-item { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; font-size: 14px; border-radius: 8px; cursor: pointer; color: #374151; }
   .op-dd-item:hover { background: #fff7ed; }
   .op-dd-item.selected { background: #fff7ed; font-weight: 600; color: #111; }
@@ -436,7 +437,7 @@ function FilterDropdown({ value, onChange }) {
         <span>{value}</span><ChevronDown size={14} />
       </button>
       {open && (
-        <div className="op-dd-menu">
+        <div className="op-dd-menu admin-dropdown-scroll">
           {FILTER_OPTIONS.map(opt => (
             <div key={opt} className={`op-dd-item ${value === opt ? "selected" : ""}`}
               onClick={() => { onChange(opt); setOpen(false); }}>
@@ -483,7 +484,7 @@ function DateFilterDropdown({ value, onChange, customStart, setCustomStart, cust
       </button>
 
       {open && (
-        <div className="op-dd-menu" style={{ minWidth: 200, right: 0 }}>
+        <div className="op-dd-menu admin-dropdown-scroll" style={{ minWidth: 200, right: 0 }}>
           {DATE_OPTIONS.map(opt => (
             <div
               key={opt}
@@ -641,12 +642,17 @@ export default function Orders() {
               rawDate: o.createdAt ? new Date(o.createdAt) : new Date(),
               date: new Date(o.createdAt || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
               email: o.user?.email || "",
+              phone: o.address?.phone || o.user?.phone || "",
+              address: o.address || {},
               taxRate,
               tax: taxAmount,
               taxAmount,
+              carrier: o.carrier || "",
+              trackingNumber: o.trackingNumber || "",
               tracking: { status: o.orderStatus, trackingNo: o.trackingNumber || "", carrier: o.carrier || "", estimatedDelivery: o.estimatedDelivery || "" },
               products: (o.items || []).map((it) => ({
                 name: it.title || it.productId?.title || "Product Item",
+                sku: it.sku || it.productId?.sku || "",
                 qty: it.quantity || 1,
                 price: it.price || 0,
                 img: it.image || it.productId?.images?.[0] || it.productId?.image || "📦",
@@ -986,7 +992,11 @@ export default function Orders() {
                     <td className="op-td">
                       <div className="op-id-wrap">
                         <span className="op-id">{o.id}</span>
-                        {o.referral && <span className="op-ref">🎁 Referral</span>}
+                        {o.referral && (
+  <span className={(o.delivery || "").toLowerCase() === "cancelled" ? "op-ref-cancelled" : "op-ref"}>
+    🎁 Referral
+  </span>
+)}
                       </div>
                     </td>
                     <td className="op-td" style={{ fontWeight: 700, color: "#111" }}>{o.customer}</td>
@@ -1029,7 +1039,11 @@ export default function Orders() {
                 <div>
                   <div className="op-id-wrap" style={{ marginBottom: 4 }}>
                     <span className="op-id">{o.id}</span>
-                    {o.referral && <span className="op-ref">🎁 Referral</span>}
+                    {o.referral && (
+  <span className={(o.delivery || "").toLowerCase() === "cancelled" ? "op-ref-cancelled" : "op-ref"}>
+    🎁 Referral
+  </span>
+)}
                   </div>
                   <div style={{ fontWeight: 700, fontSize: 15, color: "#111" }}>{o.customer}</div>
                 </div>

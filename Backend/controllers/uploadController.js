@@ -2,22 +2,35 @@ import fs from "fs";
 import path from "path";
 import { isR2Configured, uploadToR2, getFileFromR2 } from "../services/cloudflareR2Service.js";
 
+const USER_UPLOAD_FOLDERS = new Set(["reviews", "support", "avatars", "returns", "disputes"]);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB maximum size for all image uploads site-wide
+const ALLOWED_USER_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+
 export const uploadImage = async (req, res) => {
   try {
     let buffer = null;
     let ext = "png";
     let mimeType = "image/png";
-    const { image } = req.body || {};
+    const { image, folder } = req.body || {};
 
     if (req.file) {
       buffer = req.file.buffer || fs.readFileSync(req.file.path);
       mimeType = req.file.mimetype || "image/png";
       ext = req.file.originalname?.split(".").pop() || "png";
-    } else if (typeof image === "string" && image.startsWith("data:image/")) {
-      const matches = image.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+    } else if (typeof image === "string" && image.startsWith("data:")) {
+      const matches = image.match(/^data:([^;]+);base64,(.+)$/);
       if (matches) {
-        ext = matches[1] === "svg+xml" ? "svg" : matches[1];
-        mimeType = matches[1] === "svg+xml" ? "image/svg+xml" : `image/${ext}`;
+        mimeType = matches[1] || "application/octet-stream";
+        const subType = mimeType.split("/")[1] || "bin";
+        ext = subType === "svg+xml"
+          ? "svg"
+          : subType === "vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ? "docx"
+            : subType === "msword"
+              ? "doc"
+              : subType === "plain"
+                ? "txt"
+                : subType.replace(/[^a-zA-Z0-9]/g, "") || "bin";
         buffer = Buffer.from(matches[2], "base64");
       }
     } else if (typeof image === "string" && (image.startsWith("http://") || image.startsWith("https://"))) {
@@ -27,6 +40,18 @@ export const uploadImage = async (req, res) => {
 
     if (!buffer) {
       return res.status(400).json({ message: "No valid image provided" });
+    }
+
+    const lowerMime = String(mimeType || "").toLowerCase();
+    const isImageMime = lowerMime.startsWith("image/");
+    const folderKey = typeof folder === "string" ? folder.trim().toLowerCase() : "";
+
+    if (USER_UPLOAD_FOLDERS.has(folderKey) && !ALLOWED_USER_IMAGE_MIMES.has(lowerMime)) {
+      return res.status(400).json({ message: "Only JPG, PNG, and WebP images are allowed" });
+    }
+
+    if (isImageMime && buffer.length > MAX_IMAGE_BYTES) {
+      return res.status(400).json({ message: "Image size must be 5MB or less" });
     }
 
     const filename = `upload_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;

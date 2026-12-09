@@ -105,7 +105,16 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
     : `${stats?.productReferrerRewardValue || 5}%`;
 
   const generalReferrals = referrals.filter((r: any) => r.type !== "product");
-  const productReferrals = referrals.filter((r: any) => r.type === "product");
+  const productReferrals = referrals.filter((r: any) => r.type === "product" && r.rewardGranted !== false);
+  const websiteReferralCount =
+    stats?.websiteReferralCount ?? stats?.referralCount ?? generalReferrals.length;
+  const productReferralCount =
+    stats?.productReferralCount ?? productReferrals.length;
+
+  const formatPts = (val: number) => {
+    const rounded = Math.round((Number(val) || 0) * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, "");
+  };
 
   const filteredReferrals = referrals.filter((r: any) => {
     if (activityFilter === "general") return r.type !== "product";
@@ -336,28 +345,31 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
 
       {/* 2. Referral Stats Summary Row - Wallet & Source Breakdown */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-        {/* Card 1: Total Rewards Wallet Balance */}
-        <div className="glass-card p-4 sm:p-5 md:p-6 border border-emerald-500/30 dark:border-emerald-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-transparent">
+        {/* Card 1: Total Rewards Points Balance (no AED amount conversion on user side for security) */}
+        <div className="glass-card p-4 sm:p-5 md:p-6 border border-emerald-500/30 dark:border-emerald-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-transparent overflow-hidden">
           <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
             <div className="p-2 sm:p-2.5 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl shrink-0">
               <Wallet className="size-4 sm:size-5" />
             </div>
             <p className="text-muted-foreground text-xs sm:text-sm font-semibold truncate">
-              Rewards Wallet
+              Rewards Points
             </p>
           </div>
-          <p className="text-2xl sm:text-3xl md:text-4xl font-black text-emerald-600 dark:text-emerald-400">
-            AED {Number(walletBalance).toFixed(2)}
+          <p className="text-2xl sm:text-3xl md:text-4xl font-black text-emerald-600 dark:text-emerald-400 truncate">
+            {formatPts(points)}
+            <span className="text-xs sm:text-base font-semibold text-emerald-600/80 dark:text-emerald-400/80 ml-1.5">
+              pts
+            </span>
           </p>
           <div className="flex items-center gap-1.5 mt-1">
             <span className="text-[10px] sm:text-xs text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-              ✓ Redeemable at checkout
+              ✓ Total Rewards Balance
             </span>
           </div>
         </div>
 
         {/* Card 2: Website Referral Points */}
-        <div className="glass-card p-4 sm:p-5 md:p-6 border border-blue-500/30 dark:border-blue-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-blue-500/10 to-transparent">
+        <div className="glass-card p-4 sm:p-5 md:p-6 border border-blue-500/30 dark:border-blue-500/20 shadow-lg rounded-2xl bg-gradient-to-br from-blue-500/10 to-transparent overflow-hidden">
           <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
             <div className="p-2 sm:p-2.5 bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl shrink-0">
               <Globe className="size-4 sm:size-5" />
@@ -366,14 +378,14 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
               Website Referral Pts
             </p>
           </div>
-          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
-            {generalPoints}
+          <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground truncate">
+            {formatPts(generalPoints)}
             <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
               pts
             </span>
           </p>
           <p className="text-[11px] sm:text-xs text-blue-600 dark:text-blue-400 font-medium mt-1 truncate">
-            From {generalReferrals.length || referralCount} friend registrations
+            From {websiteReferralCount} {websiteReferralCount === 1 ? "friend account" : "friend accounts"}
           </p>
         </div>
 
@@ -388,17 +400,17 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
             </p>
           </div>
           <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground">
-            {productPoints}
+            {formatPts(productPoints)}
             <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
               pts
             </span>
           </p>
           <p className="text-[11px] sm:text-xs text-purple-600 dark:text-purple-400 font-medium mt-1 truncate">
-            From {productReferrals.length} product sales ({productRewardRate})
+            From {productReferralCount} {productReferralCount === 1 ? "product sale" : "product sales"} ({productRewardRate})
           </p>
         </div>
 
-        {/* Card 4: Total Referral Activities */}
+        {/* Card 4: Total Website Referred Accounts */}
         <div className="glass-card p-4 sm:p-5 md:p-6 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-2xl">
           <div className="flex items-center gap-2.5 sm:gap-3 mb-2">
             <div className="p-2 sm:p-2.5 bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-xl shrink-0">
@@ -409,13 +421,13 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
             </p>
           </div>
           <p className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-foreground truncate">
-            {referrals.length}
+            {websiteReferralCount}
             <span className="text-xs sm:text-base font-semibold text-muted-foreground ml-1.5">
-              events
+              {websiteReferralCount === 1 ? "account" : "accounts"}
             </span>
           </p>
           <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 truncate">
-            Active Member · 1 pt = AED 1.00
+            Joined via your referral code/link
           </p>
         </div>
       </div>
@@ -463,7 +475,8 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
         )}
       </div>
 
-      {/* NEW: Dedicated Product Referral Section */}
+      {/* Dedicated Product Referral Section (hidden when embedded in Account page) */}
+      {!embedded && (
       <div className="glass-card p-6 md:p-8 border border-purple-500/30 dark:border-purple-500/20 shadow-xl rounded-3xl bg-gradient-to-br from-purple-950/20 via-background to-background relative overflow-hidden space-y-6">
         <div className="absolute top-0 right-0 -mt-8 -mr-8 w-44 h-44 bg-purple-500/10 rounded-full blur-2xl pointer-events-none" />
 
@@ -628,6 +641,7 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
           </div>
         )}
       </div>
+      )}
 
       {/* 4. Referral Points & Activity with Clear Source Indicator */}
       <div className="glass-card p-6 md:p-8 border border-gray-200/50 dark:border-gray-700/50 shadow-xl rounded-2xl space-y-6">
@@ -684,11 +698,11 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
           </div>
         </div>
 
-        {/* Wallet Aggregation Informational Alert */}
+        {/* Points Aggregation Informational Alert */}
         <div className="flex items-center gap-2.5 p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-xl text-blue-700 dark:text-blue-300 text-xs font-medium">
           <Info className="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
           <span>
-            <strong>Rewards Wallet Summary:</strong> All points from Website Signups (<strong>{generalPoints} pts</strong>) and Product Purchases (<strong>{productPoints} pts</strong>) accumulate into your unified Rewards Wallet (<strong>AED {Number(walletBalance).toFixed(2)}</strong>), ready to apply at checkout.
+            <strong>Rewards Points Summary:</strong> All points from Website Signups (<strong>{formatPts(generalPoints)} pts</strong>) and Product Purchases (<strong>{formatPts(productPoints)} pts</strong>) accumulate into your Rewards Points balance (<strong>{formatPts(points)} pts</strong>).
           </span>
         </div>
 
@@ -713,7 +727,7 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
                     >
                       {isProduct ? (
                         ref.productImage ? (
-                          <img
+                          <ImageWithFallback
                             src={ref.productImage}
                             alt={ref.productTitle || "Product"}
                             className="w-full h-full object-cover"
@@ -744,15 +758,15 @@ export function CouponsReferralsPage({ embedded = false }: CouponsReferralsPageP
                       </div>
                       <p className="text-xs text-muted-foreground truncate mt-0.5">
                         {isProduct
-                          ? `Commission earned from friend purchasing this product · ${ref.date}`
-                          : `Friend registered with your website referral code (${ref.email || "User"}) · ${ref.date}`}
+                          ? `Commission earned from ${ref.buyerName || "a friend"} purchasing this product · ${ref.date}`
+                          : `Account linked with your website referral code (${ref.email || "User"}) · ${ref.date}`}
                       </p>
                     </div>
                   </div>
 
                   <div className="text-right shrink-0 ml-3">
                     <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
-                      +{ref.points || rewardPoints} pts
+                      +{formatPts(ref.points ?? rewardPoints)} pts
                     </span>
                     <div className="text-[11px] mt-0.5">
                       <Badge

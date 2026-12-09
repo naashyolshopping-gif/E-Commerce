@@ -376,6 +376,7 @@ function CreateCouponModal({ onClose, onSuccess }) {
                       onClick={() => setIsDropdownOpen(false)}
                     />
                     <div
+                      className="admin-dropdown-scroll"
                       style={{
                         position: "absolute",
                         top: "100%",
@@ -692,13 +693,13 @@ export default function ReferralCoupons() {
               </button>
 
               {showDrop && (
-                <div style={{
+                <div className="admin-dropdown-scroll" style={{
                   position:"absolute", right:0, top:"calc(100% + 6px)",
                   background:"#fff", borderRadius:12,
                   boxShadow:"0 8px 28px rgba(0,0,0,0.13)",
                   minWidth:160, zIndex:200,
                   border:"1px solid #f0f0f0",
-                  padding:"4px 0", overflow:"hidden",
+                  padding:"4px 0", maxHeight:240, overflowY:"auto",
                 }}>
                   {statusOptions.map(opt => {
                     const isSelected = opt === "All Status" ? statusFilter === null : statusFilter === opt;

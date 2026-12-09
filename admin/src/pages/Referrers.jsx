@@ -51,7 +51,7 @@ function CustomSelect({ value, onChange, options }) {
       {open && (
         <>
           <div style={{ position: "fixed", inset: 0, zIndex: 1099 }} onClick={() => setOpen(false)} />
-          <div style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 24px rgba(0,0,0,0.1)", zIndex: 1100, overflow: "hidden" }}>
+          <div className="admin-dropdown-scroll" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 24px rgba(0,0,0,0.12)", zIndex: 1100, maxHeight: 240, overflowY: "auto" }}>
             {options.map(opt => {
               const isSel = value === opt, isHov = hov === opt;
               return (
@@ -154,6 +154,7 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
   const [copied, setCopied] = useState(false);
   const isMobile = useWindowWidth() < 768;
   const isTablet = useWindowWidth() < 1024;
+  const [detailReferrer, setDetailReferrer] = useState(referrer);
   const [history, setHistory] = useState([]);
   const [coupons, setCoupons] = useState([]);
   const [loadingDetail, setLoadingDetail] = useState(true);
@@ -163,6 +164,7 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
     referralsAPI.getDetail(referrer.id || referrer._id)
       .then((res) => {
         if (res) {
+          if (res.referrer) setDetailReferrer((prev) => ({ ...prev, ...res.referrer }));
           setHistory(res.referralHistory || []);
           setCoupons(res.earnedCoupons || []);
         }
@@ -172,10 +174,12 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
   };
 
   useEffect(() => {
+    setDetailReferrer(referrer);
     loadDetail();
   }, [referrer]);
 
-  const initials = (referrer.name || "R").split(" ").map(n => n[0]).join("");
+  const activeRef = detailReferrer || referrer;
+  const initials = (activeRef.name || "R").split(" ").map(n => n[0]).join("");
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(referrer.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
@@ -234,16 +238,34 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
         {/* Stats */}
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : isTablet ? "repeat(3,1fr)" : "repeat(5,1fr)", gap: "12px", marginBottom: "18px" }}>
           {[
-            { label: "Total Referrals", val: referrer.referrals ?? 0, icon: <IcUsers s={20} c="#4b9ce2" />, bg: "#eff6ff" },
-            { label: "Conversion Rate", val: `${referrer.referrals ? Math.round(((referrer.conversions || 0) / referrer.referrals) * 100) : 0}%`, icon: <IcTrendUp s={20} c="#10b981" />, bg: "#ecfdf5" },
-            { label: "Total Rewards", val: referrer.reward || "AED 0.00", icon: <IcDollar s={20} c="#f59e0b" />, bg: "#fffbeb" },
+            {
+              label: "Total Referrals",
+              val: activeRef.referrals ?? 0,
+              sub: `${activeRef.generalReferrals ?? 0} Website · ${activeRef.productReferrals ?? 0} Product`,
+              icon: <IcUsers s={20} c="#4b9ce2" />,
+              bg: "#eff6ff",
+            },
+            {
+              label: "Conversion Rate",
+              val: `${activeRef.referrals ? Math.round(((activeRef.conversions || 0) / activeRef.referrals) * 100) : 0}%`,
+              icon: <IcTrendUp s={20} c="#10b981" />,
+              bg: "#ecfdf5",
+            },
+            {
+              label: "Total Rewards",
+              val: activeRef.reward || "AED 0.00",
+              sub: `Web: AED ${Number(activeRef.generalReferralPoints || 0).toFixed(2)} · Prod: AED ${Number(activeRef.productReferralPoints || 0).toFixed(2)}`,
+              icon: <span style={{ fontSize: "11px", fontWeight: "800", color: "#d97706", letterSpacing: "0.3px" }}>AED</span>,
+              bg: "#fffbeb",
+            },
             { label: "Available Coupons", val: coupons.filter(c => c.status === "active").length, icon: <IcGift s={20} c="#10b981" />, bg: "#ecfdf5", vc: "#10b981" },
             { label: "Used Coupons", val: coupons.filter(c => c.status === "used").length, icon: <IcCheckCircle s={20} c="#4b9ce2" />, bg: "#eff6ff" },
           ].map((s, i) => (
-            <div key={i} style={{ background: "#fff", borderRadius: "12px", padding: "16px 14px", border: "1px solid #eef0f3", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ fontSize: "11px", color: "#9ca3af", marginBottom: "10px" }}>{s.label}</div>
-                <div style={{ fontSize: isMobile ? "22px" : "26px", fontWeight: "700", color: s.vc || "#111" }}>{s.val}</div>
+            <div key={i} style={{ background: "#fff", borderRadius: "12px", padding: "16px 14px", border: "1px solid #eef0f3", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: "11px", color: "#9ca3af", marginBottom: "8px" }}>{s.label}</div>
+                <div style={{ fontSize: isMobile ? "20px" : "24px", fontWeight: "700", color: s.vc || "#111" }}>{s.val}</div>
+                {s.sub && <div style={{ fontSize: "10.5px", color: "#6b7280", marginTop: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.sub}</div>}
               </div>
               <div style={{ width: "40px", height: "40px", borderRadius: "10px", background: s.bg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{s.icon}</div>
             </div>
@@ -259,12 +281,17 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               {history.map((row, i) => (
                 <div key={i} style={{ border: "1px solid #f3f4f6", borderRadius: "10px", padding: "14px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px", marginBottom: "8px" }}>
                     <div>
-                      <div style={{ fontSize: "13px", fontWeight: "600", color: "#111" }}>{row.customer}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", marginBottom: "2px" }}>
+                        <span style={{ fontSize: "13px", fontWeight: "600", color: "#111" }}>{row.customer}</span>
+                        <span style={{ fontSize: "10px", fontWeight: "700", padding: "2px 8px", borderRadius: "999px", background: row.type === "product" ? "#f3e8ff" : "#dbeafe", color: row.type === "product" ? "#7e22ce" : "#1d4ed8" }}>
+                          {row.type === "product" ? "Product" : "Website"}
+                        </span>
+                      </div>
                       <div style={{ fontSize: "11px", color: "#9ca3af" }}>{row.email}</div>
                     </div>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", padding: "4px 10px", borderRadius: "20px", fontSize: "11px", fontWeight: "600", background: row.rewardStatus === "Rewarded" ? "#10b981" : "#f59e0b", color: "#fff" }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", padding: "4px 10px", borderRadius: "20px", fontSize: "11px", fontWeight: "600", background: row.rewardStatus === "Rewarded" ? "#10b981" : "#f59e0b", color: "#fff", flexShrink: 0 }}>
                       {row.rewardStatus === "Rewarded" ? <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> : <IcGift s={11} c="#fff" />}
                       {row.rewardStatus}
                     </span>
@@ -273,20 +300,23 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
                     <div><span style={{ color: "#9ca3af" }}>Order: </span>{row.orderId}</div>
                     <div><span style={{ color: "#9ca3af" }}>Value: </span><span style={{ color: "#111", fontWeight: "600" }}>{row.orderValue}</span></div>
                     <div><span style={{ color: "#9ca3af" }}>Discount: </span><span style={{ color: "#ef4444", fontWeight: "600" }}>{row.discount}</span></div>
+                    <div><span style={{ color: "#9ca3af" }}>Reward: </span><span style={{ color: "#10b981", fontWeight: "700" }}>{row.rewardEarned || "—"}</span></div>
                     <div style={{ display: "flex", alignItems: "center", gap: "4px" }}><IcCalendar s={11} />{row.date}</div>
                   </div>
-                  <button onClick={() => navigate(row.realOrderId ? `/orders/${row.realOrderId}` : "/orders")} style={{ display: "inline-flex", alignItems: "center", gap: "5px", background: "none", border: "1px solid #fde68a", borderRadius: "7px", padding: "6px 12px", cursor: "pointer", color: "#f59e0b", fontSize: "12px", fontWeight: "600", marginTop: "10px" }}>
-                    <IcExtLink c="#f59e0b" s={13} /> View Order
-                  </button>
+                  {row.realOrderId && (
+                    <button onClick={() => navigate(`/orders/${row.realOrderId}`)} style={{ display: "inline-flex", alignItems: "center", gap: "5px", background: "none", border: "1px solid #fde68a", borderRadius: "7px", padding: "6px 12px", cursor: "pointer", color: "#f59e0b", fontSize: "12px", fontWeight: "600", marginTop: "10px" }}>
+                      <IcExtLink c="#f59e0b" s={13} /> View Order
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
           ) : (
             <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "600px" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "740px" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid #f3f4f6" }}>
-                    {["Customer", "Order ID", "Order Value", "Discount Given", "Date", "Reward Status", "Actions"].map(h => (
+                    {["Customer", "Type", "Order ID", "Order Value", "Discount Given", "Reward Earned", "Date", "Reward Status", "Actions"].map(h => (
                       <th key={h} style={{ textAlign: "left", fontSize: "12px", color: "#9ca3af", fontWeight: "500", padding: "0 10px 11px" }}>{h}</th>
                     ))}
                   </tr>
@@ -298,9 +328,15 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
                         <div style={{ fontSize: "13px", fontWeight: "500", color: "#111" }}>{row.customer}</div>
                         <div style={{ fontSize: "11px", color: "#9ca3af" }}>{row.email}</div>
                       </td>
-                      <td style={{ padding: "13px 10px", fontSize: "13px", color: "#374151" }}>{row.orderId}</td>
+                      <td style={{ padding: "13px 10px" }}>
+                        <span style={{ display: "inline-block", fontSize: "11px", fontWeight: "700", padding: "3px 10px", borderRadius: "999px", background: row.type === "product" ? "#f3e8ff" : "#dbeafe", color: row.type === "product" ? "#7e22ce" : "#1d4ed8", whiteSpace: "nowrap" }}>
+                          {row.type === "product" ? "Product" : "Website"}
+                        </span>
+                      </td>
+                      <td style={{ padding: "13px 10px", fontSize: "13px", color: row.realOrderId ? "#374151" : "#9ca3af" }}>{row.orderId}</td>
                       <td style={{ padding: "13px 10px", fontSize: "13px", color: "#111", fontWeight: "500" }}>{row.orderValue}</td>
-                      <td style={{ padding: "13px 10px", fontSize: "13px", color: "#ef4444", fontWeight: "500" }}>{row.discount}</td>
+                      <td style={{ padding: "13px 10px", fontSize: "13px", color: row.discount !== "—" ? "#ef4444" : "#9ca3af", fontWeight: "500" }}>{row.discount}</td>
+                      <td style={{ padding: "13px 10px", fontSize: "13px", color: "#10b981", fontWeight: "700" }}>{row.rewardEarned || "—"}</td>
                       <td style={{ padding: "13px 10px" }}><span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "#6b7280" }}><IcCalendar />{row.date}</span></td>
                       <td style={{ padding: "13px 10px" }}>
                         <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", padding: "5px 13px", borderRadius: "20px", fontSize: "12px", fontWeight: "600", background: row.rewardStatus === "Rewarded" ? "#10b981" : "#f59e0b", color: "#fff" }}>
@@ -308,7 +344,15 @@ function ReferrerDetail({ referrer, onBack, onRefresh }) {
                           {row.rewardStatus}
                         </span>
                       </td>
-                      <td style={{ padding: "13px 10px" }}><button onClick={() => navigate(row.realOrderId ? `/orders/${row.realOrderId}` : "/orders")} style={{ background: "none", border: "none", cursor: "pointer", display: "flex" }}><IcExtLink c="#f59e0b" /></button></td>
+                      <td style={{ padding: "13px 10px" }}>
+                        {row.realOrderId ? (
+                          <button onClick={() => navigate(`/orders/${row.realOrderId}`)} title="View Order" style={{ background: "none", border: "none", cursor: "pointer", display: "flex" }}>
+                            <IcExtLink c="#f59e0b" />
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: "12px", color: "#d1d5db" }}>—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -615,7 +659,7 @@ export default function ReferrersPage() {
                 {showTypeDropdown && (
                   <>
                     <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setShowTypeDropdown(false)} />
-                    <div style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.1)", zIndex: 100, minWidth: "180px", overflow: "hidden" }}>
+                    <div className="admin-dropdown-scroll" style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.12)", zIndex: 100, minWidth: "180px", maxHeight: 240, overflowY: "auto" }}>
                       {TYPE_FILTER_OPTIONS.map(opt => (
                         <DropdownItem key={opt} opt={opt} selected={typeFilter === opt} onClick={() => { setTypeFilter(opt); setShowTypeDropdown(false); }} />
                       ))}
@@ -633,7 +677,7 @@ export default function ReferrersPage() {
                 {showSortDropdown && (
                   <>
                     <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setShowSortDropdown(false)} />
-                    <div style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.1)", zIndex: 100, minWidth: "210px", overflow: "hidden" }}>
+                    <div className="admin-dropdown-scroll" style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.12)", zIndex: 100, minWidth: "210px", maxHeight: 240, overflowY: "auto" }}>
                       {SORT_OPTIONS.map(opt => (
                         <DropdownItem key={opt} opt={opt} selected={sortBy === opt} onClick={() => { setSortBy(opt); setShowSortDropdown(false); }} />
                       ))}
@@ -651,7 +695,7 @@ export default function ReferrersPage() {
                 {showDropdown && (
                   <>
                     <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setShowDropdown(false)} />
-                    <div style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.1)", zIndex: 100, minWidth: "152px", overflow: "hidden" }}>
+                    <div className="admin-dropdown-scroll" style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, left: isMobile ? 0 : "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 8px 28px rgba(0,0,0,0.12)", zIndex: 100, minWidth: "152px", maxHeight: 240, overflowY: "auto" }}>
                       {["All Status", "Active", "Inactive"].map(opt => (
                         <DropdownItem key={opt} opt={opt} selected={statusFilter === opt} onClick={() => { setStatusFilter(opt); setShowDropdown(false); }} />
                       ))}

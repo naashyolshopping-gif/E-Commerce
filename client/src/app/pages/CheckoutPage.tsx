@@ -1,16 +1,14 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { Separator } from "../components/ui/separator";
 import { Checkbox } from "../components/ui/checkbox";
-import { Badge } from "../components/ui/badge";
-import { Package, Truck, CheckCircle2, Tag, Percent, Check, X, MapPin, Building2, Briefcase, Home } from "lucide-react";
+import { Package, Truck, CheckCircle2, Tag, Check, X, MapPin, Building2, Briefcase, Home, ChevronDown, Lock, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { PaymentGateway } from "../components/PaymentGateway";
 import { useCart } from "../contexts/CartContext";
@@ -37,6 +35,10 @@ export function CheckoutPage() {
   const [saveAddressToProfile, setSaveAddressToProfile] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [gatewayProcessing, setGatewayProcessing] = useState(false);
+  const [isAddressOpen, setIsAddressOpen] = useState(false);
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+  const paymentTriggerRef = useRef<(() => void) | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("card");
   const [codEnabled, setCodEnabled] = useState(true);
   const [codCharge, setCodCharge] = useState(0);
@@ -70,6 +72,8 @@ export function CheckoutPage() {
 
   // Referral Points & Product Referral Discount state
   const [availablePoints, setAvailablePoints] = useState(0);
+  const [rewardPointsEnabled, setRewardPointsEnabled] = useState(true);
+  const [rewardPointValue, setRewardPointValue] = useState(1);
   const [useReferralPoints, setUseReferralPoints] = useState(false);
   const [customPointsInput, setCustomPointsInput] = useState<string>("");
   const [referralSettings, setReferralSettings] = useState<{
@@ -78,11 +82,12 @@ export function CheckoutPage() {
     productCustomerDiscountValue?: number;
   } | null>(null);
 
-  // Collect valid non-self product referral codes strictly from cart items added via a referral link
+  // Collect valid non-self product referral codes strictly from cart items whose product has Product Referral enabled
   const activeProductReferrals = useMemo(() => {
     const map: Record<string, string> = {};
     const myCode = user?.referralCode?.toUpperCase().trim() || "";
     for (const item of items) {
+      if (!item.productReferral?.enabled) continue;
       const clean = (item.productReferralCode || "").toUpperCase().trim();
       if (clean && clean !== myCode) {
         map[item.id] = clean;
@@ -92,18 +97,18 @@ export function CheckoutPage() {
   }, [items, user?.referralCode]);
 
   const productReferralCustomerDiscount = useMemo(() => {
-    if (!referralSettings || referralSettings.productEnabled === false) return 0;
-    const val = Number(referralSettings.productCustomerDiscountValue) || 0;
-    if (val <= 0) return 0;
-    const isPercent = String(referralSettings.productCustomerDiscountType || "Percentage (%)")
-      .toLowerCase()
-      .includes("percent");
+    if (referralSettings && referralSettings.productEnabled === false) return 0;
     let sum = 0;
     for (const item of items) {
-      if (activeProductReferrals[item.id]) {
-        const itemTotal = (Number(item.price) || 0) * (Number(item.quantity) || 1);
-        sum += isPercent ? (itemTotal * val) / 100 : Math.min(val * (Number(item.quantity) || 1), itemTotal);
-      }
+      const prodRef = item.productReferral;
+      if (!prodRef?.enabled || !activeProductReferrals[item.id]) continue;
+      const val = Math.max(0, Number(prodRef.customerDiscountValue) || 0);
+      if (val <= 0) continue;
+      const isPercent = String(prodRef.customerDiscountType || "Percentage (%)")
+        .toLowerCase()
+        .includes("percent");
+      const itemTotal = (Number(item.price) || 0) * (Number(item.quantity) || 1);
+      sum += isPercent ? (itemTotal * val) / 100 : Math.min(val * (Number(item.quantity) || 1), itemTotal);
     }
     return Math.round(sum * 100) / 100;
   }, [items, activeProductReferrals, referralSettings]);
@@ -119,11 +124,20 @@ export function CheckoutPage() {
   const tax = taxRate > 0 ? Math.round(((productAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
   const rawBeforeReferral = productAfterCoupon + shipping + codDeliveryCharge + tax;
 
-  const pointsToUse = useReferralPoints
-    ? Math.min(availablePoints, Math.max(0, parseInt(customPointsInput || "0", 10) || 0))
+  const maxRedeemablePoints = useMemo(() => {
+    if (!rewardPointsEnabled || availablePoints <= 0 || rewardPointValue <= 0 || rawBeforeReferral <= 0) return 0;
+    const maxByOrder = rawBeforeReferral / rewardPointValue;
+    return Math.round(Math.min(availablePoints, maxByOrder) * 100) / 100;
+  }, [rewardPointsEnabled, availablePoints, rewardPointValue, rawBeforeReferral]);
+
+  const pointsToUse = rewardPointsEnabled && useReferralPoints
+    ? Math.round(Math.min(maxRedeemablePoints, Math.max(0, Number(customPointsInput || "0") || 0)) * 100) / 100
     : 0;
-  const referralPointsDiscount = Math.min(pointsToUse, rawBeforeReferral);
-  const total = Math.max(0, rawBeforeReferral - referralPointsDiscount);
+  const referralPointsDiscount = Math.min(
+    rawBeforeReferral,
+    Math.round((pointsToUse * rewardPointValue) * 100) / 100
+  );
+  const total = Math.max(0, Math.round((rawBeforeReferral - referralPointsDiscount) * 100) / 100);
 
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) {
@@ -220,6 +234,15 @@ export function CheckoutPage() {
         if (settings.taxRate !== undefined) {
           setTaxRate(Math.max(0, Number(settings.taxRate) || 0));
         }
+        const isRewardPointsOn = settings.rewardPointsEnabled !== false;
+        setRewardPointsEnabled(isRewardPointsOn);
+        if (!isRewardPointsOn) {
+          setUseReferralPoints(false);
+          setCustomPointsInput("");
+        }
+        if (settings.rewardPointValue !== undefined && Number(settings.rewardPointValue) > 0) {
+          setRewardPointValue(Number(settings.rewardPointValue));
+        }
       })
       .catch(() => undefined);
 
@@ -300,6 +323,7 @@ export function CheckoutPage() {
       setCity("");
       setState("");
       setZip("");
+      setIsAddressOpen(true);
       return;
     }
     const found = savedAddresses.find((a: any) => (a._id || a.id) === addrId);
@@ -320,18 +344,22 @@ export function CheckoutPage() {
 
   const validateShippingInfo = () => {
     if (!firstName.trim() || !lastName.trim()) {
+      setIsAddressOpen(true);
       toast.error("Please enter your full name");
       return false;
     }
     if (!email.trim() || !email.includes("@")) {
+      setIsAddressOpen(true);
       toast.error("Please enter a valid email address");
       return false;
     }
     if (!address.trim() || !city.trim() || !state.trim() || !zip.trim()) {
+      setIsAddressOpen(true);
       toast.error("Please complete your shipping address");
       return false;
     }
     if (!phone.trim()) {
+      setIsAddressOpen(true);
       toast.error("Please enter your phone number");
       return false;
     }
@@ -374,8 +402,8 @@ export function CheckoutPage() {
         try {
           const intentData = await paymentsApi.createIntentFromCart(
             appliedCoupon?.code,
-            useReferralPoints && referralPointsDiscount > 0,
-            referralPointsDiscount,
+            useReferralPoints && pointsToUse > 0,
+            pointsToUse,
             activeProductReferrals
           );
           setStripeClientSecret(intentData.clientSecret);
@@ -394,8 +422,8 @@ export function CheckoutPage() {
       const orderData = {
         couponCode: appliedCoupon?.code || undefined,
         productReferrals,
-        useReferralPoints: useReferralPoints && referralPointsDiscount > 0,
-        referralPointsToUse: referralPointsDiscount,
+        useReferralPoints: useReferralPoints && pointsToUse > 0,
+        referralPointsToUse: pointsToUse,
         address: {
           fullName: `${firstName} ${lastName}`,
           phone,
@@ -470,137 +498,513 @@ export function CheckoutPage() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-muted dark:bg-transparent pt-20 pb-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 bg-primary/10 rounded-xl">
-            <CheckCircle2 className="size-5 text-primary" />
+  const totalItemsCount = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+
+  const renderOrderItemsList = () => (
+    <div className="divide-y divide-border/60 max-h-[260px] overflow-y-auto pr-1 custom-scrollbar">
+      {items.map((item) => (
+        <div
+          key={`${item.id}-${item.sku}`}
+          className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
+        >
+          <div className="size-14 rounded-xl bg-muted border border-border/70 overflow-hidden shrink-0">
+            <img
+              src={item.image}
+              alt={item.name}
+              className="w-full h-full object-cover"
+            />
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Checkout</h1>
-            <p className="text-xs text-muted-foreground">Complete your order</p>
+          <div className="flex-1 min-w-0">
+            <h4 className="text-xs sm:text-[13px] font-semibold text-foreground leading-snug line-clamp-2">
+              {item.name}
+            </h4>
+            <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
+              Qty: {item.quantity} × AED {item.price.toFixed(2)}
+            </p>
+            {item.variant?.attributes && item.variant.attributes.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {item.variant.attributes.map((a: any) => (
+                  <span
+                    key={a.name}
+                    className="text-[10px] leading-tight text-muted-foreground bg-muted/70 px-1.5 py-0.5 rounded-md border border-border/70"
+                  >
+                    {a.name}: {a.value}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="text-xs sm:text-[13px] font-bold text-foreground shrink-0 text-right tabular-nums">
+            AED {(item.price * item.quantity).toFixed(2)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const renderCouponBlock = () => (
+    <div className="p-3 bg-muted/40 dark:bg-muted/20 rounded-xl border border-dashed border-border/90">
+      <div className="flex items-center gap-1.5 mb-2">
+        <Tag className="size-3.5 text-[var(--primary-color)] shrink-0" />
+        <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">
+          Have a Coupon Code?
+        </span>
+      </div>
+      {appliedCoupon ? (
+        <div className="p-3 bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-500/35 rounded-xl space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <div className="p-1 bg-emerald-600 text-white rounded-full shrink-0 mt-0.5">
+                <Check className="size-3" />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200 font-mono tracking-wider break-all">
+                  {appliedCoupon.code}
+                </span>
+                <span className="inline-flex items-center whitespace-nowrap shrink-0 text-[10px] leading-none font-semibold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 px-2.5 py-1 rounded-full border border-emerald-300 dark:border-emerald-700">
+                  {appliedCoupon.couponType || "Discount Coupon"}
+                </span>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleRemoveCoupon}
+              className="h-6 shrink-0 text-[11px] text-red-500 hover:text-red-700 hover:bg-red-500/10 px-2 rounded cursor-pointer"
+            >
+              <X className="size-3 mr-1" /> Remove
+            </Button>
+          </div>
+          <div className="pt-2 border-t border-emerald-500/20 text-[11px]">
+            <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-300">
+              <span className="font-medium">Discount Applied:</span>
+              <strong className="text-emerald-900 dark:text-emerald-100 font-bold tabular-nums">
+                -AED {appliedCoupon.discountAmount.toFixed(2)}
+                {appliedCoupon.discountType === "percentage" ? ` (${appliedCoupon.discountValue}% OFF)` : ""}
+              </strong>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <Input
+              value={couponCode}
+              onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+              placeholder="e.g. SAVE20"
+              className="h-10 text-xs uppercase tracking-wider bg-background/80 border-border/80 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30"
+              onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
+            />
+            <Button
+              type="button"
+              onClick={handleApplyCoupon}
+              disabled={isApplyingCoupon || !couponCode.trim()}
+              className="h-10 px-4 text-xs font-semibold bg-[var(--primary-color)] hover:bg-orange-600 text-white shrink-0 rounded-lg cursor-pointer transition-colors duration-150"
+            >
+              {isApplyingCoupon ? "..." : "Apply"}
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-snug">
+            Product or category specific coupons discount matching items only.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderReferralPointsBlock = () => {
+    if (!rewardPointsEnabled || availablePoints <= 0) return null;
+    return (
+      <div className="p-3 bg-[var(--primary-color)]/8 dark:bg-[var(--primary-color)]/10 rounded-xl border border-[var(--primary-color)]/30 space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-xs font-bold text-foreground block">
+              Apply Referral Points
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              Available:{" "}
+              <strong className="text-[var(--primary-color)] tabular-nums">
+                {Math.round(availablePoints * 100) / 100} Pts
+              </strong>
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={useReferralPoints}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setUseReferralPoints(checked);
+              if (checked && (!customPointsInput || customPointsInput === "0")) {
+                setCustomPointsInput(String(maxRedeemablePoints));
+              }
+            }}
+            className="size-4.5 text-[var(--primary-color)] rounded cursor-pointer accent-[var(--primary-color)] shrink-0"
+          />
+        </div>
+
+        {useReferralPoints && (
+          <div className="flex items-center gap-2 pt-0.5">
+            <Input
+              type="number"
+              min={0.01}
+              max={maxRedeemablePoints}
+              step="any"
+              value={customPointsInput}
+              onChange={(e) => setCustomPointsInput(e.target.value)}
+              placeholder="Points"
+              className="h-10 text-xs bg-background/80 border-border/80 focus-visible:border-[var(--primary-color)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCustomPointsInput(String(maxRedeemablePoints))}
+              className="h-10 text-xs shrink-0 font-semibold border-[var(--primary-color)]/40 text-[var(--primary-color)] hover:bg-[var(--primary-color)]/15 px-3 rounded-lg cursor-pointer"
+            >
+              Max ({maxRedeemablePoints})
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderPriceBreakdown = () => (
+    <div className="space-y-2.5 text-xs sm:text-[13px]">
+      <div className="flex items-center justify-between text-muted-foreground">
+        <span>Subtotal ({totalItemsCount} {totalItemsCount === 1 ? "item" : "items"})</span>
+        <span className="font-semibold text-foreground tabular-nums">AED {subtotal.toFixed(2)}</span>
+      </div>
+      {couponDiscount > 0 && (
+        <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Tag className="size-3.5 shrink-0" />
+            <span className="truncate">Coupon ({appliedCoupon?.code})</span>
+          </span>
+          <span className="shrink-0 tabular-nums">-AED {couponDiscount.toFixed(2)}</span>
+        </div>
+      )}
+      {productReferralCustomerDiscount > 0 && (
+        <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+          <span>Product Referral Discount</span>
+          <span className="shrink-0 tabular-nums">-AED {productReferralCustomerDiscount.toFixed(2)}</span>
+        </div>
+      )}
+      {referralPointsDiscount > 0 && (
+        <div className="flex items-center justify-between text-[var(--primary-color)] font-semibold">
+          <span>Referral Points ({pointsToUse} pts)</span>
+          <span className="shrink-0 tabular-nums">-AED {referralPointsDiscount.toFixed(2)}</span>
+        </div>
+      )}
+      <div className="flex items-center justify-between text-muted-foreground">
+        <span>Shipping</span>
+        <span className={`font-semibold tabular-nums ${shipping === 0 ? "text-emerald-500" : "text-foreground"}`}>
+          {shipping === 0 ? "FREE" : `AED ${shipping.toFixed(2)}`}
+        </span>
+      </div>
+      {paymentMethod === "cod" && (
+        <div className="flex items-center justify-between text-muted-foreground">
+          <span>Cash on Delivery Fee</span>
+          <span className="font-semibold text-foreground tabular-nums">AED {codDeliveryCharge.toFixed(2)}</span>
+        </div>
+      )}
+      {taxRate > 0 && (
+        <div className="flex items-center justify-between text-muted-foreground">
+          <span>VAT / Tax ({taxRate}%)</span>
+          <span className="font-semibold text-foreground tabular-nums">AED {tax.toFixed(2)}</span>
+        </div>
+      )}
+      <div className="flex items-center justify-between pt-3 mt-1 border-t border-border/80">
+        <span className="text-sm sm:text-base font-bold text-foreground">Total</span>
+        <span className="text-lg sm:text-xl font-extrabold text-[var(--primary-color)] tabular-nums">
+          AED {total.toFixed(2)}
+        </span>
+      </div>
+    </div>
+  );
+
+  const addressPreview = (() => {
+    const startParts = [address.trim(), city.trim()].filter(Boolean);
+    if (startParts.length > 0) {
+      const prefix = selectedAddressId !== "new" && addressType ? `${addressType}: ` : "";
+      return `${prefix}${startParts.join(", ")}`;
+    }
+    return "Select or enter shipping address";
+  })();
+
+  return (
+    <div className="min-h-screen bg-muted/40 dark:bg-transparent pt-5 sm:pt-7 lg:pt-8 pb-28 lg:pb-14 overflow-x-clip">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Page Heading */}
+        <div className="flex items-center gap-3 mb-5 sm:mb-6">
+          <div className="size-10 rounded-xl bg-[var(--primary-color)]/12 border border-[var(--primary-color)]/25 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="size-5 text-[var(--primary-color)]" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight leading-tight">
+              Checkout
+            </h1>
+            <p className="text-xs sm:text-[13px] text-muted-foreground mt-0.5">
+              Complete your order securely
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-          <div className="lg:col-span-2 space-y-4">
-            {/* Shipping Information */}
-            <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 pb-3 border-b border-border">
-                <div className="flex items-center gap-2.5">
-                  <Truck className="size-4 text-primary" />
-                  <h2 className="text-lg font-bold text-foreground">Shipping Information</h2>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {/* Saved Address Dropdown */}
-                  {savedAddresses.length > 0 && (
-                    <select
-                      value={selectedAddressId}
-                      onChange={(e) => handleSelectSavedAddress(e.target.value)}
-                      className="text-xs bg-muted border border-border rounded-lg px-2.5 py-1.5 font-medium text-foreground cursor-pointer focus:ring-1 focus:ring-[var(--primary-color)]"
-                    >
-                      {savedAddresses.map((a: any) => (
-                        <option key={a._id || a.id} value={a._id || a.id}>
-                          {a.type || "Home"}: {a.street ? `${a.street.substring(0, 24)}...` : a.fullName}
-                        </option>
-                      ))}
-                      <option value="new">+ Enter New Address</option>
-                    </select>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSavedAddress("new")}
-                    className="text-xs font-semibold px-2.5 py-1.5 bg-orange-500/10 text-orange-600 hover:bg-orange-500 hover:text-white rounded-lg border border-orange-500/30 transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    + Add New Address
-                  </button>
-                </div>
-              </div>
-
-              {/* Address Type Capsules - ONLY shown when adding a new address per user specification */}
-              {selectedAddressId === "new" && (
-                <div className="mb-4">
-                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 block">
-                    Address Type
-                  </Label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {(["Home", "Office", "Commercial", "Other"] as const).map((type) => {
-                      const active = addressType === type;
-                      const Icon = type === "Home" ? Home : type === "Office" ? Briefcase : type === "Commercial" ? Building2 : MapPin;
-                      return (
-                        <button
-                          key={type}
-                          type="button"
-                          onClick={() => setAddressType(type)}
-                          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
-                            active
-                              ? "bg-[var(--primary-color)] text-white border-[var(--primary-color)] shadow-sm"
-                              : "bg-muted/50 hover:bg-muted text-foreground border-border/60"
-                          }`}
-                        >
-                          <Icon className="size-3.5" />
-                          <span>{type}</span>
-                        </button>
-                      );
-                    })}
+        {/* Responsive Grid: Single-column on Mobile/Tablet (< lg), ~65:35 Two-Column on Desktop (lg+) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 xl:gap-8 items-start">
+          {/* LEFT COLUMN (Desktop: Shipping + Payment | Mobile: Shipping -> Collapsible Order Summary -> Coupon/Points -> Payment) */}
+          <div className="lg:col-span-7 xl:col-span-8 space-y-5 min-w-0">
+            {/* 1. Shipping Information (Collapsible Dropdown on Mobile, Tablet & Desktop) */}
+            <Card className="gap-0 p-0 border border-border/80 shadow-sm rounded-2xl bg-card overflow-hidden">
+              {/* Compact Dropdown Header showing only the start of the address */}
+              <button
+                type="button"
+                onClick={() => setIsAddressOpen((prev) => !prev)}
+                aria-expanded={isAddressOpen}
+                className="w-full flex items-center justify-between gap-3 p-4 sm:px-6 sm:py-4 text-left hover:bg-muted/30 transition-colors duration-150 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="size-8 sm:size-9 rounded-lg bg-[var(--primary-color)]/12 text-[var(--primary-color)] flex items-center justify-center shrink-0">
+                    <Truck className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm sm:text-base font-bold text-foreground tracking-tight leading-tight">
+                      Shipping Information
+                    </h2>
+                    <p className="text-xs sm:text-[13px] text-muted-foreground truncate mt-0.5">
+                      {addressPreview}
+                    </p>
                   </div>
                 </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2.5">
-                <div className="space-y-1">
-                  <Label htmlFor="firstName" className="text-xs font-medium">First Name</Label>
-                  <Input id="firstName" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Enter your first name" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="lastName" className="text-xs font-medium">Last Name</Label>
-                  <Input id="lastName" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Enter your last name" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label htmlFor="email" className="text-xs font-medium">Email Address</Label>
-                  <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Enter your email address" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label htmlFor="address" className="text-xs font-medium">Street Address</Label>
-                  <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Enter your street address" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="city" className="text-xs font-medium">City</Label>
-                  <Input id="city" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Enter your city" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="state" className="text-xs font-medium">State / Province</Label>
-                  <Input id="state" value={state} onChange={(e) => setState(e.target.value)} placeholder="Enter your state" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="zip" className="text-xs font-medium">ZIP / Postal Code</Label>
-                  <Input id="zip" value={zip} onChange={(e) => setZip(e.target.value)} placeholder="Enter your zip code" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="phone" className="text-xs font-medium">Phone Number</Label>
-                  <Input id="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Enter your phone number" className="h-9 text-xs rounded-lg border-border" />
-                </div>
-              </div>
-
-              {user && selectedAddressId === "new" && (
-                <div className="mt-3.5 flex items-center space-x-2 pt-2 border-t border-border">
-                  <Checkbox
-                    id="save-addr"
-                    checked={saveAddressToProfile}
-                    onCheckedChange={(checked) => setSaveAddressToProfile(!!checked)}
+                <div className="flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-lg bg-muted/50 border border-border/70">
+                  <span className="text-[11px] sm:text-xs font-semibold text-[var(--primary-color)]">
+                    {isAddressOpen ? "Hide" : address.trim() ? "View / Edit" : "Add"}
+                  </span>
+                  <ChevronDown
+                    className={`size-4 text-muted-foreground transition-transform duration-200 ${
+                      isAddressOpen ? "rotate-180" : ""
+                    }`}
                   />
-                  <Label htmlFor="save-addr" className="text-xs text-muted-foreground cursor-pointer">
-                    Save this address to my profile for future orders
-                  </Label>
+                </div>
+              </button>
+
+              {/* Revealed Full Address Form Body */}
+              {isAddressOpen && (
+                <div className="px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-border/80">
+                  {/* Saved Address Selector & Add New Button */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 mb-4">
+                    {savedAddresses.length > 0 ? (
+                      <select
+                        value={selectedAddressId}
+                        onChange={(e) => handleSelectSavedAddress(e.target.value)}
+                        className="h-9 flex-1 sm:flex-initial min-w-0 sm:min-w-[220px] sm:max-w-[280px] text-xs bg-muted/60 border border-border rounded-lg px-3 font-medium text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/40 focus:border-[var(--primary-color)] transition-colors duration-150 truncate"
+                      >
+                        {savedAddresses.map((a: any) => (
+                          <option key={a._id || a.id} value={a._id || a.id}>
+                            {a.type || "Home"}: {a.street ? `${a.street.substring(0, 24)}${a.street.length > 24 ? "..." : ""}` : a.fullName}
+                          </option>
+                        ))}
+                        <option value="new">+ Enter New Address</option>
+                      </select>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Enter your delivery details below
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSavedAddress("new")}
+                      className="h-9 text-xs font-semibold px-3 bg-[var(--primary-color)]/10 text-[var(--primary-color)] hover:bg-[var(--primary-color)] hover:text-white rounded-lg border border-[var(--primary-color)]/35 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      + Add New Address
+                    </button>
+                  </div>
+
+                {/* Address Type Capsules - ONLY shown when adding a new address */}
+                {selectedAddressId === "new" && (
+                  <div className="mb-4">
+                    <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 block">
+                      Address Type
+                    </Label>
+                    <div className="grid grid-cols-2 xs:grid-cols-4 gap-2">
+                      {(["Home", "Office", "Commercial", "Other"] as const).map((type) => {
+                        const active = addressType === type;
+                        const Icon = type === "Home" ? Home : type === "Office" ? Briefcase : type === "Commercial" ? Building2 : MapPin;
+                        return (
+                          <button
+                            key={type}
+                            type="button"
+                            onClick={() => setAddressType(type)}
+                            className={`flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-semibold border transition-all duration-150 cursor-pointer ${
+                              active
+                                ? "bg-[var(--primary-color)] text-white border-[var(--primary-color)] shadow-xs"
+                                : "bg-muted/40 hover:bg-muted text-foreground border-border/70"
+                            }`}
+                          >
+                            <Icon className="size-3.5 shrink-0" />
+                            <span className="truncate">{type}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3.5">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="firstName" className="text-xs font-medium text-foreground/90">First Name</Label>
+                    <Input
+                      id="firstName"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="Enter your first name"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="lastName" className="text-xs font-medium text-foreground/90">Last Name</Label>
+                    <Input
+                      id="lastName"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      placeholder="Enter your last name"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 md:col-span-2 min-w-0">
+                    <Label htmlFor="email" className="text-xs font-medium text-foreground/90">Email Address</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Enter your email address"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 md:col-span-2 min-w-0">
+                    <Label htmlFor="address" className="text-xs font-medium text-foreground/90">Street Address</Label>
+                    <Input
+                      id="address"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Enter your street address"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="city" className="text-xs font-medium text-foreground/90">City</Label>
+                    <Input
+                      id="city"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Enter your city"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="state" className="text-xs font-medium text-foreground/90">State / Province</Label>
+                    <Input
+                      id="state"
+                      value={state}
+                      onChange={(e) => setState(e.target.value)}
+                      placeholder="Enter your state"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="zip" className="text-xs font-medium text-foreground/90">ZIP / Postal Code</Label>
+                    <Input
+                      id="zip"
+                      value={zip}
+                      onChange={(e) => setZip(e.target.value)}
+                      placeholder="Enter your zip code"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="phone" className="text-xs font-medium text-foreground/90">Phone Number</Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="Enter your phone number"
+                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
+                    />
+                  </div>
+                </div>
+
+                  {user && selectedAddressId === "new" && (
+                    <div className="mt-4 flex items-center gap-2.5 pt-3.5 border-t border-border/80">
+                      <Checkbox
+                        id="save-addr"
+                        checked={saveAddressToProfile}
+                        onCheckedChange={(checked) => setSaveAddressToProfile(!!checked)}
+                      />
+                      <Label htmlFor="save-addr" className="text-xs text-muted-foreground cursor-pointer font-normal">
+                        Save this address to my profile for future orders
+                      </Label>
+                    </div>
+                  )}
                 </div>
               )}
             </Card>
 
-            {/* Payment Method */}
-            <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card">
+            {/* 2. MOBILE / TABLET Collapsible Order Summary (< lg) */}
+            <div className="lg:hidden space-y-4">
+              <Card className="gap-0 border border-border/80 shadow-sm rounded-2xl bg-card overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setMobileSummaryOpen((prev) => !prev)}
+                  aria-expanded={mobileSummaryOpen}
+                  className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-muted/30 transition-colors duration-150 cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-[var(--primary-color)]/12 text-[var(--primary-color)] flex items-center justify-center shrink-0">
+                      <Package className="size-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-sm sm:text-base font-bold text-foreground block leading-tight">
+                        Order Summary
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {totalItemsCount} {totalItemsCount === 1 ? "item" : "items"} · {mobileSummaryOpen ? "Tap to hide" : "Tap to view details"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-base font-extrabold text-[var(--primary-color)] tabular-nums">
+                      AED {total.toFixed(2)}
+                    </span>
+                    <ChevronDown
+                      className={`size-4.5 text-muted-foreground transition-transform duration-200 ${
+                        mobileSummaryOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {mobileSummaryOpen && (
+                  <div className="px-4 pb-4 pt-2 border-t border-border/80 space-y-4">
+                    {renderOrderItemsList()}
+                    <div className="pt-3 border-t border-border/80">
+                      {renderPriceBreakdown()}
+                    </div>
+                  </div>
+                )}
+              </Card>
+
+              {/* 3. MOBILE / TABLET Coupon & Referral Points (< lg) */}
+              <Card className="gap-0 p-4 border border-border/80 shadow-sm rounded-2xl bg-card space-y-3">
+                {renderCouponBlock()}
+                {renderReferralPointsBlock()}
+              </Card>
+            </div>
+
+            {/* 4. Payment Gateway */}
+            <Card className="gap-0 p-4 sm:p-6 border border-border/80 shadow-sm rounded-2xl bg-card">
               <PaymentGateway
                 amount={total}
                 onPaymentComplete={handlePaymentComplete}
@@ -611,241 +1015,94 @@ export function CheckoutPage() {
                 disabled={!termsAccepted}
                 termsAccepted={termsAccepted}
                 onTermsChange={setTermsAccepted}
+                hideSubmitOnMobile
+                paymentTriggerRef={paymentTriggerRef}
+                onProcessingChange={setGatewayProcessing}
               />
             </Card>
           </div>
 
-          {/* Order Summary */}
-          <div className="space-y-4">
-            <Card className="p-4 sm:p-5 border-0 shadow-sm rounded-2xl bg-card sticky top-20">
-              <div className="flex items-center gap-2.5 mb-3.5">
-                <Package className="size-4 text-primary" />
-                <h2 className="text-lg font-bold text-foreground">Order Summary</h2>
-              </div>
-
-              <div className="space-y-3 mb-3 max-h-[30vh] overflow-y-auto pr-1.5 custom-scrollbar">
-                {items.map((item) => (
-                  <div key={`${item.id}-${item.sku}`} className="flex gap-3 items-center">
-                    <div className="size-12 rounded-lg bg-muted overflow-hidden flex-shrink-0">
-                      <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+          {/* RIGHT COLUMN — Sticky Desktop Order Summary (lg+) */}
+          <div className="hidden lg:block lg:col-span-5 xl:col-span-4 min-w-0">
+            <div
+              className="sticky"
+              style={{ top: "calc(var(--site-header-height, 148px) + 16px)" }}
+            >
+              <Card className="gap-0 p-5 border border-border/80 shadow-sm rounded-2xl bg-card space-y-4">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-border/80">
+                  <div className="flex items-center gap-2.5">
+                    <div className="size-8 rounded-lg bg-[var(--primary-color)]/12 text-[var(--primary-color)] flex items-center justify-center shrink-0">
+                      <Package className="size-4" />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-bold text-foreground truncate">{item.name}</h4>
-                      <p className="text-[11px] text-muted-foreground">Qty: {item.quantity} × AED {item.price.toFixed(2)}</p>
-                      {item.variant?.attributes && (
-                        <div className="flex flex-wrap gap-1 mt-0.5">
-                          {item.variant.attributes.map((a: any) => (
-                            <span key={a.name} className="text-[9px] text-muted-foreground bg-muted px-1 py-0.2 rounded border border-border">{a.name}: {a.value}</span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-xs font-bold text-foreground">
-                      AED {(item.price * item.quantity).toFixed(2)}
-                    </div>
+                    <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
+                      Order Summary
+                    </h2>
                   </div>
-                ))}
-              </div>
-
-              {/* Coupon Code Section */}
-              <div className="my-3 p-2.5 bg-muted/60 dark:bg-card rounded-xl border border-dashed border-border">
-                <div className="flex items-center gap-1.5 mb-2">
-                  <Tag className="size-3.5 text-[var(--primary-color)]" />
-                  <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">Have a Coupon Code?</span>
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                    {totalItemsCount} {totalItemsCount === 1 ? "item" : "items"}
+                  </span>
                 </div>
-                {appliedCoupon ? (
-                  <div className="p-3 bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/80 rounded-xl space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1 bg-emerald-600 text-white rounded-full">
-                          <Check className="size-3" />
-                        </div>
-                        <div>
-                          <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200 font-mono tracking-wider">
-                            {appliedCoupon.code}
-                          </span>
-                          <span className="ml-2 text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700">
-                            {appliedCoupon.couponType || "Discount Coupon"}
-                          </span>
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleRemoveCoupon}
-                        className="h-6 text-[11px] text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 px-2 rounded cursor-pointer"
-                      >
-                        <X className="size-3 mr-1" /> Remove
-                      </Button>
-                    </div>
 
-                    {/* Detailed info under coupon input */}
-                    <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 text-[11px] space-y-1.5">
-                      <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-300">
-                        <span className="font-medium">Discount Applied:</span>
-                        <strong className="text-emerald-900 dark:text-emerald-100 font-bold">
-                          -AED {appliedCoupon.discountAmount.toFixed(2)}
-                          {appliedCoupon.discountType === "percentage" ? ` (${appliedCoupon.discountValue}% OFF)` : ""}
-                        </strong>
-                      </div>
+                {renderOrderItemsList()}
 
-                      <div className="flex items-start gap-1.5 text-emerald-800/90 dark:text-emerald-300/90">
-                        <span className="font-semibold shrink-0">Applicability / Scope:</span>
-                        <span className="font-medium">
-                          {appliedCoupon.applicableType === "products" && (
-                            <>🎯 Valid only for product: <strong>{appliedCoupon.targetName}</strong></>
-                          )}
-                          {appliedCoupon.applicableType === "category" && (
-                            <>📁 Valid only for category: <strong>{appliedCoupon.targetName}</strong></>
-                          )}
-                          {appliedCoupon.applicableType === "subcategory" && (
-                            <>📂 Valid only for subcategory: <strong>{appliedCoupon.targetName}</strong></>
-                          )}
-                          {(!appliedCoupon.applicableType || appliedCoupon.applicableType === "all") && (
-                            <>🌐 Valid across all eligible products</>
-                          )}
-                        </span>
-                      </div>
-
-                      {appliedCoupon.maxUsesPerUser && (
-                        <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 flex items-center justify-between pt-0.5">
-                          <span>Usage: Max {appliedCoupon.maxUsesPerUser} use{appliedCoupon.maxUsesPerUser > 1 ? "s" : ""} per customer</span>
-                          {appliedCoupon.usageLimit && (
-                            <span>Total pool: {appliedCoupon.usageLimit} uses</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className="flex gap-1.5">
-                      <Input
-                        value={couponCode}
-                        onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                        placeholder="e.g. SAVE20"
-                        className="h-8 text-xs uppercase tracking-wider bg-background border-border"
-                        onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
-                      />
-                      <Button
-                        type="button"
-                        onClick={handleApplyCoupon}
-                        disabled={isApplyingCoupon || !couponCode.trim()}
-                        className="h-8 px-3 text-xs font-semibold bg-[var(--primary-color)] hover:bg-orange-600 text-white shrink-0 cursor-pointer"
-                      >
-                        {isApplyingCoupon ? "..." : "Apply"}
-                      </Button>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      Product or category specific coupons will discount matching items only.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Referral Points Section */}
-              {availablePoints > 0 && (
-                <div className="my-3 p-3 bg-orange-50 dark:bg-orange-950/20 rounded-xl border border-orange-200 dark:border-orange-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-foreground block">🎁 Apply Referral Points</span>
-                      <span className="text-[10px] text-muted-foreground">
-                        Available: <strong className="text-[var(--primary-color)]">{availablePoints} Pts</strong> (1 Pt = AED 1)
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={useReferralPoints}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setUseReferralPoints(checked);
-                        if (checked && (!customPointsInput || customPointsInput === "0")) {
-                          setCustomPointsInput(String(Math.min(availablePoints, rawBeforeReferral)));
-                        }
-                      }}
-                      className="size-4 text-[var(--primary-color)] rounded cursor-pointer accent-[var(--primary-color)]"
-                    />
-                  </div>
-
-                  {useReferralPoints && (
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={availablePoints}
-                        value={customPointsInput}
-                        onChange={(e) => setCustomPointsInput(e.target.value)}
-                        placeholder="Points"
-                        className="h-8 text-xs bg-background border-border"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCustomPointsInput(String(Math.min(availablePoints, rawBeforeReferral)))}
-                        className="h-8 text-[11px] shrink-0 font-medium border-orange-200 text-[var(--primary-color)] hover:bg-orange-100 px-2"
-                      >
-                        Max ({Math.min(availablePoints, rawBeforeReferral)})
-                      </Button>
-                    </div>
-                  )}
+                <div className="space-y-3 pt-1">
+                  {renderCouponBlock()}
+                  {renderReferralPointsBlock()}
                 </div>
-              )}
 
-              <Separator className="my-3 bg-muted" />
+                <div className="pt-3 border-t border-border/80">
+                  {renderPriceBreakdown()}
+                </div>
 
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-muted-foreground">
-                  <span>Subtotal</span>
-                  <span className="font-semibold text-foreground">AED {subtotal.toFixed(2)}</span>
+                <div className="p-3 bg-[var(--primary-color)]/8 dark:bg-[var(--primary-color)]/10 rounded-xl border border-[var(--primary-color)]/20 flex items-start gap-2.5">
+                  <Shield className="size-4 text-[var(--primary-color)] shrink-0 mt-0.5" />
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    Secure checkout powered by industry-standard encryption. Your payment details are never stored on our servers.
+                  </p>
                 </div>
-                {couponDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
-                    <span className="flex items-center gap-1"><Tag className="size-3" /> Coupon ({appliedCoupon?.code})</span>
-                    <span>-AED {couponDiscount.toFixed(2)}</span>
-                  </div>
-                )}
-                {productReferralCustomerDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
-                    <span className="flex items-center gap-1">🎁 Product Referral Discount</span>
-                    <span>-AED {productReferralCustomerDiscount.toFixed(2)}</span>
-                  </div>
-                )}
-                {referralPointsDiscount > 0 && (
-                  <div className="flex justify-between text-orange-600 dark:text-orange-400 font-semibold">
-                    <span className="flex items-center gap-1">🎁 Referral Points Used</span>
-                    <span>-AED {referralPointsDiscount.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-muted-foreground">
-                  <span>Shipping</span>
-                  <span className="font-semibold text-green-600">{shipping === 0 ? "FREE" : `AED ${shipping.toFixed(2)}`}</span>
-                </div>
-                {paymentMethod === "cod" && (
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>Cash on Delivery fee</span>
-                    <span className="font-semibold text-foreground">AED {codDeliveryCharge.toFixed(2)}</span>
-                  </div>
-                )}
-                {taxRate > 0 && (
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>VAT / Tax ({taxRate}%)</span>
-                    <span className="font-semibold text-foreground">AED {tax.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center pt-2.5 border-t border-border">
-                  <span className="text-base font-bold text-foreground">Total</span>
-                  <span className="text-xl font-black text-primary">AED {total.toFixed(2)}</span>
-                </div>
-              </div>
-
-              <div className="mt-4 p-3 bg-orange-50 dark:bg-orange-900/10 rounded-xl border border-orange-100 dark:border-orange-900/20">
-                <p className="text-[11px] text-orange-800 dark:text-orange-300 font-medium leading-normal">
-                  ✨ Secure checkout powered by industry-standard encryption. Your payment data is never stored on our servers.
-                </p>
-              </div>
-            </Card>
+              </Card>
+            </div>
           </div>
+        </div>
+      </div>
+
+      {/* Sticky Mobile / Tablet Bottom Payment Bar (< lg) */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border shadow-[0_-6px_24px_rgba(0,0,0,0.28)] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)]">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-muted-foreground block leading-tight">
+              Total Payable
+            </span>
+            <span className="text-lg font-extrabold text-[var(--primary-color)] tabular-nums leading-tight">
+              AED {total.toFixed(2)}
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="lg"
+            onClick={() => paymentTriggerRef.current?.()}
+            disabled={isProcessing || gatewayProcessing}
+            className={`h-11 px-5 sm:px-7 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white text-sm font-bold rounded-xl shadow-md border-none shrink-0 cursor-pointer transition-all duration-150 ${
+              !termsAccepted || isProcessing || gatewayProcessing ? "opacity-65" : ""
+            }`}
+          >
+            {isProcessing || gatewayProcessing ? (
+              <>
+                <div className="size-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                <span>{paymentMethod === "cod" ? "Placing..." : "Processing..."}</span>
+              </>
+            ) : paymentMethod === "cod" ? (
+              <>
+                <CheckCircle2 className="size-4 mr-1.5" />
+                <span>Place Order</span>
+              </>
+            ) : (
+              <>
+                <Lock className="size-4 mr-1.5" />
+                <span>Pay Now</span>
+              </>
+            )}
+          </Button>
         </div>
       </div>
       
@@ -862,8 +1119,8 @@ export function CheckoutPage() {
             const orderData = {
               couponCode: appliedCoupon?.code || undefined,
               productReferrals,
-              useReferralPoints: useReferralPoints && referralPointsDiscount > 0,
-              referralPointsToUse: referralPointsDiscount,
+              useReferralPoints: useReferralPoints && pointsToUse > 0,
+              referralPointsToUse: pointsToUse,
               address: {
                 fullName: `${firstName} ${lastName}`,
                 phone,

@@ -35,7 +35,7 @@ function mapBackendProduct(p: any) {
     subcategory: p.subCategory || "",
     price: sellingPrice,
     originalPrice,
-    image: v.image || p.images?.[0] || "https://placehold.co/400x400?text=No+Image",
+    image: p.images?.[0] || v.images?.[0] || v.image || "https://placehold.co/400x400?text=No+Image",
     rating: Number(p.rating) || 0,
     reviewsCount: Number(p.numReviews || p.reviewsCount || (Array.isArray(p.reviews) ? p.reviews.length : 0)),
     badge: p.featured ? "Best Seller" : originalPrice ? "Sale" : undefined,
@@ -265,7 +265,7 @@ export function ProductsPage() {
             {product.inStock ? "Add to Cart" : "Out of Stock"}
           </Button>
           <Button
-            className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 text-[11px] font-bold border-0 px-1 shadow-sm truncate"
+            className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 text-[11px] font-bold border-0 px-2 shadow-sm inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
             disabled={!product.inStock}
             onClick={async (e) => {
               e.preventDefault();
@@ -294,7 +294,6 @@ export function ProductsPage() {
               }
             }}
           >
-            <Zap className="size-3 mr-0.5 inline shrink-0 fill-white" />
             Buy Now
           </Button>
         </div>

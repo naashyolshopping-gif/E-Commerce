@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { useProducts, useProduct, useProductMutations } from "../hooks/useProducts";
 import { useRealtimeProducts, useRealtimeInventory } from "../context/SocketContext";
-import { productsAPI, uploadAPI, categoriesAPI, vendorsAPI, inventoryAPI } from "../services/api";
+import { productsAPI, uploadAPI, categoriesAPI, vendorsAPI, inventoryAPI, warehousesAPI } from "../services/api";
+import { computeDropdownMenuStyle } from "../utils/dropdownPosition";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
 
 
@@ -129,7 +130,7 @@ const normalise = (p) => {
     sku: firstVar.sku ?? p._id,
     category: p.category?.name ?? p.category ?? "—",
     subCategory: p.subCategory ?? p.subcategory ?? "",
-    vendor: firstVar.currentVendor?.storeName ?? p.brand ?? "—",
+    vendor: p.brand || firstVar.currentVendor?.storeName || "—",
     price: sellingPrice,
     originalPrice,
     discountedPrice: originalPrice ? sellingPrice : null,
@@ -141,6 +142,12 @@ const normalise = (p) => {
     image: getImageUrl(p.images?.[0] || p.image),
     description: p.description ?? "",
     paidAmount: Number(p.paidAmount) || 0,
+    pendingAmount: Number(p.pendingAmount ?? 0),
+    paymentStatus: p.paymentStatus || "Unpaid",
+    sellingValuation: Number(p.sellingValuation ?? p.valuation?.sellingValuation ?? 0),
+    purchaseCostValuation: Number(p.purchaseCostValuation ?? p.valuation?.purchaseCostValuation ?? 0),
+    priceDisplay: p.priceDisplay || `AED ${sellingPrice.toFixed(2)}`,
+    valuation: p.valuation || null,
     deliveryCharge: Number(p.deliveryCharge) || 0,
     weight: p.weight ?? "",
     weightUnit: p.weightUnit || "kg",
@@ -148,6 +155,13 @@ const normalise = (p) => {
     fragile: Boolean(p.fragile),
     packageSize: p.packageSize || "",
     referralCoupons: p.referralCoupons ?? [],
+    productReferral: {
+      enabled: Boolean(p.productReferral?.enabled),
+      customerDiscountType: p.productReferral?.customerDiscountType || "Percentage (%)",
+      customerDiscountValue: Number(p.productReferral?.customerDiscountValue ?? 0),
+      referrerRewardType: p.productReferral?.referrerRewardType || "Percentage (%)",
+      referrerRewardValue: Number(p.productReferral?.referrerRewardValue ?? 5),
+    },
     specifications: Array.isArray(p.specifications) ? p.specifications : [],
     faqs: Array.isArray(p.faqs) ? p.faqs : [],
     analytics: p.analytics ?? null,
@@ -247,20 +261,39 @@ function CustomDropdown({ value, onChange, options, minWidth = 150 }) {
 
   const openMenu = () => {
     if (btnRef.current) {
-      const r = btnRef.current.getBoundingClientRect();
-      setMenuStyle({ position: "fixed", top: r.bottom + 4, left: r.left, minWidth: r.width, zIndex: 99999 });
+      setMenuStyle(
+        computeDropdownMenuStyle(btnRef.current, {
+          minWidth: Math.max(minWidth, 160),
+          maxHeight: 260,
+          offset: 4,
+          zIndex: 99999,
+        })
+      );
     }
     setIsOpen(true);
   };
 
   useEffect(() => {
+    if (!isOpen) return;
     const close = (e) => {
-      if (btnRef.current && !btnRef.current.contains(e.target) && menuRef.current && !menuRef.current.contains(e.target)) setIsOpen(false);
+      if (btnRef.current && !btnRef.current.contains(e.target) && menuRef.current && !menuRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
     };
+    const handleScroll = (e) => {
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      setIsOpen(false);
+    };
+    const handleResize = () => setIsOpen(false);
     document.addEventListener("mousedown", close);
-    window.addEventListener("scroll", () => setIsOpen(false), true);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [isOpen]);
 
   return (
     <div style={{ position: "relative", display: "inline-block" }}>
@@ -269,7 +302,11 @@ function CustomDropdown({ value, onChange, options, minWidth = 150 }) {
         <ChevronDown size={15} color="#9ca3af" style={{ transition: "transform .2s", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", flexShrink: 0 }} />
       </button>
       {isOpen && (
-        <div ref={menuRef} style={{ ...menuStyle, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, boxShadow: "0 10px 30px rgba(0,0,0,0.12)", padding: "4px 0", overflow: "hidden" }}>
+        <div
+          ref={menuRef}
+          className="admin-dropdown-scroll"
+          style={{ ...menuStyle, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, boxShadow: "0 10px 30px rgba(0,0,0,0.14)", padding: "4px 0" }}
+        >
           {options.map((opt) => {
             const selected = value === opt;
             return (
@@ -292,78 +329,113 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
   const { product: fetched, loading, error, refetch: refetchDetails } = useProduct(productId);
   const product = fetched ? normalise(fetched) : rawProduct;
   const [activeTab, setActiveTab] = useState("specifications");
-  const [showCreateCoupon, setShowCreateCoupon] = useState(false);
-  const [newCouponCode, setNewCouponCode] = useState("");
-  const [newCouponDiscountType, setNewCouponDiscountType] = useState("flat"); // "flat" | "percentage"
-  const [newCouponDiscount, setNewCouponDiscount] = useState("10");
-  const [newCouponTotal, setNewCouponTotal] = useState("50");
-  const [newCouponPerUser, setNewCouponPerUser] = useState("1");
-  const [savingCoupon, setSavingCoupon] = useState(false);
+  const [refEnabled, setRefEnabled] = useState(Boolean(product?.productReferral?.enabled));
+  const [refCustDiscountType, setRefCustDiscountType] = useState(
+    product?.productReferral?.customerDiscountType || "Percentage (%)"
+  );
+  const [refCustDiscountValue, setRefCustDiscountValue] = useState(
+    String(product?.productReferral?.customerDiscountValue ?? 0)
+  );
+  const [refRewardType, setRefRewardType] = useState(
+    product?.productReferral?.referrerRewardType || "Percentage (%)"
+  );
+  const [refRewardValue, setRefRewardValue] = useState(
+    String(product?.productReferral?.referrerRewardValue ?? 5)
+  );
+  const [savingReferral, setSavingReferral] = useState(false);
+  const [togglingReferral, setTogglingReferral] = useState(false);
   const [analyticsMetric, setAnalyticsMetric] = useState("sales");
 
-  const handleAddCoupon = async () => {
-    if (!newCouponCode.trim()) {
-      toast.error("Please enter a coupon code");
-      return;
-    }
-    const discountVal = Number(newCouponDiscount);
-    if (isNaN(discountVal) || discountVal <= 0) {
-      toast.error("Please enter a valid discount amount greater than 0");
-      return;
-    }
-    if (newCouponDiscountType === "percentage" && discountVal > 100) {
-      toast.error("Percentage discount cannot exceed 100%");
-      return;
-    }
-    setSavingCoupon(true);
+  useEffect(() => {
+    if (!product) return;
+    setRefEnabled(Boolean(product.productReferral?.enabled));
+    setRefCustDiscountType(product.productReferral?.customerDiscountType || "Percentage (%)");
+    setRefCustDiscountValue(String(product.productReferral?.customerDiscountValue ?? 0));
+    setRefRewardType(product.productReferral?.referrerRewardType || "Percentage (%)");
+    setRefRewardValue(String(product.productReferral?.referrerRewardValue ?? 5));
+  }, [
+    product?.id,
+    product?.productReferral?.enabled,
+    product?.productReferral?.customerDiscountType,
+    product?.productReferral?.customerDiscountValue,
+    product?.productReferral?.referrerRewardType,
+    product?.productReferral?.referrerRewardValue,
+  ]);
+
+  const buildReferralPayload = (overrideEnabled) => {
+    const custVal = Math.max(0, Number(refCustDiscountValue) || 0);
+    const rewVal = Math.max(0, Number(refRewardValue) || 0);
+    return {
+      enabled: overrideEnabled !== undefined ? Boolean(overrideEnabled) : Boolean(refEnabled),
+      customerDiscountType: refCustDiscountType,
+      customerDiscountValue: refCustDiscountType.toLowerCase().includes("percent") ? Math.min(100, custVal) : custVal,
+      referrerRewardType: refRewardType,
+      referrerRewardValue: refRewardType.toLowerCase().includes("percent") ? Math.min(100, rewVal) : rewVal,
+    };
+  };
+
+  const handleToggleProductReferral = async () => {
+    if (!product?.id || togglingReferral) return;
+    const nextEnabled = !refEnabled;
+    setRefEnabled(nextEnabled);
+    setTogglingReferral(true);
     try {
-      const newRule = {
-        code: newCouponCode.trim().toUpperCase(),
-        discountType: newCouponDiscountType,
-        discountPrefix: newCouponDiscountType === "percentage" ? "" : "AED ",
-        discountValue: discountVal,
-        rewardType: "discount",
-        rewardValue: discountVal,
-        used: 0,
-        total: Number(newCouponTotal) || 50,
-        usageLimit: Number(newCouponTotal) || 50,
-        perCustomerLimit: Number(newCouponPerUser) || 1,
-        usagePerCustomer: Number(newCouponPerUser) || 1,
-        status: "Active",
-        expiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      };
-      const existing = product.referralCoupons || [];
-      await productsAPI.update(product.id, { referralCoupons: [...existing, newRule] });
-      toast.success("Referral coupon rule added!");
-      setShowCreateCoupon(false);
-      setNewCouponCode("");
-      setNewCouponDiscountType("flat");
-      setNewCouponDiscount("10");
-      setNewCouponTotal("50");
-      setNewCouponPerUser("1");
+      await productsAPI.update(product.id, {
+        productReferral: buildReferralPayload(nextEnabled),
+      });
+      toast.success(
+        nextEnabled
+          ? `Product Referral enabled for "${product.name}"`
+          : `Product Referral disabled for "${product.name}"`
+      );
       refetchDetails?.();
     } catch (err) {
-      toast.error(err.message || "Failed to add coupon rule");
+      setRefEnabled(!nextEnabled);
+      toast.error(err.message || "Failed to update Product Referral status");
     } finally {
-      setSavingCoupon(false);
+      setTogglingReferral(false);
     }
   };
 
-  const handleDeleteCoupon = async (couponCode) => {
+  const handleSaveProductReferral = async () => {
+    if (!product?.id) return;
+    const custVal = Number(refCustDiscountValue);
+    const rewVal = Number(refRewardValue);
+    if (isNaN(custVal) || custVal < 0) {
+      toast.error("Customer discount must be 0 or greater");
+      return;
+    }
+    if (refCustDiscountType.toLowerCase().includes("percent") && custVal > 100) {
+      toast.error("Customer percentage discount cannot exceed 100%");
+      return;
+    }
+    if (isNaN(rewVal) || rewVal < 0) {
+      toast.error("Referrer reward must be 0 or greater");
+      return;
+    }
+    if (refRewardType.toLowerCase().includes("percent") && rewVal > 100) {
+      toast.error("Referrer percentage reward cannot exceed 100%");
+      return;
+    }
+
+    setSavingReferral(true);
     try {
-      const updated = (product.referralCoupons || []).filter(c => c.code !== couponCode);
-      await productsAPI.update(product.id, { referralCoupons: updated });
-      toast.success("Coupon rule removed");
+      await productsAPI.update(product.id, {
+        productReferral: buildReferralPayload(),
+      });
+      toast.success("Product referral settings saved!");
       refetchDetails?.();
     } catch (err) {
-      toast.error(err.message || "Failed to remove coupon rule");
+      toast.error(err.message || "Failed to save product referral settings");
+    } finally {
+      setSavingReferral(false);
     }
   };
 
   const tabs = [
     { id: "specifications", Icon: List, label: "Specifications" },
     { id: "faqs", Icon: HelpCircle, label: "Product FAQs" },
-    { id: "referral", Icon: Tag, label: "Referral Coupons" },
+    { id: "referral", Icon: Share2, label: "Product Referral" },
     { id: "analytics", Icon: BarChart2, label: "Analytics" },
     { id: "inventory", Icon: Box, label: "Inventory" },
     { id: "reviews", Icon: Star, label: "Reviews" },
@@ -534,264 +606,296 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
               )}
             </div>
           )}
-          {activeTab === "referral" && (
-            <>
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
-                <div>
-                  <h3 style={{ fontSize: 16, fontWeight: 700, color: "#111827", margin: "0 0 4px" }}>Referral Coupons</h3>
-                  <p style={{ fontSize: 13, color: "#9ca3af", margin: 0 }}>Active referral codes for {product.name}</p>
-                </div>
-                <button onClick={() => setShowCreateCoupon(true)} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 18px", background: "#f97316", color: "#fff", border: "none", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}><Plus size={14} /> Add Rule</button>
-              </div>
-              {product.referralCoupons.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "40px 0", color: "#9ca3af", fontSize: 13 }}>No referral coupons yet.</div>
-              ) : (
-                <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, overflow: "hidden" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                    <thead><tr style={{ background: "#f3f4f6" }}>{["COUPON CODE", "REFERRER", "DISCOUNT", "USAGE", "EXPIRY", "STATUS", "ACTIONS"].map(h => <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, color: "#9ca3af", letterSpacing: "0.05em", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
-                    <tbody>
-                      {product.referralCoupons.map((c, i) => {
-                        const cs = couponStatusStyle(c.status);
-                        const pct = Math.min(100, (c.used / (c.total || 1)) * 100);
-                        return (
-                          <tr key={c.code || i} style={{ borderBottom: i < product.referralCoupons.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                            <td style={{ padding: "14px 16px" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                                <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 12, color: "#111827" }}>{c.code}</span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigator.clipboard.writeText(c.code);
-                                    toast.success(`Coupon code "${c.code}" copied to clipboard!`);
-                                  }}
-                                  title="Copy coupon code"
-                                  style={{ background: "none", border: "none", cursor: "pointer", color: "#6b7280", padding: "2px", display: "flex" }}
-                                  className="hover:text-orange-600 transition-colors"
-                                >
-                                  <Copy size={13} />
-                                </button>
-                              </div>
-                            </td>
-                            <td style={{ padding: "14px 16px" }}><p style={{ margin: 0, fontWeight: 600, color: "#111827", fontSize: 13 }}>{c.email || "Direct Store Rule"}</p></td>
-                            <td style={{ padding: "14px 16px", fontWeight: 700, color: "#f97316", fontSize: 13, whiteSpace: "nowrap" }}>
-                              {c.discountType === "percentage" ? `${c.discountValue || 10}%` : `${c.discountPrefix || "AED "}${c.discountValue || 10}`}
-                            </td>
-                            <td style={{ padding: "14px 16px" }}>
-                              <span style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>{c.used}/{c.total}</span>
-                              <span style={{ fontSize: 10, color: "#9ca3af", marginLeft: 4 }}>
-                                (Max {c.perCustomerLimit || c.usagePerCustomer || 1}/cust)
-                              </span>
-                              <div style={{ width: 90, height: 4, background: "#e5e7eb", borderRadius: 9999, marginTop: 5 }}>
-                                <div className="prog-fill" style={{ width: `${pct}%`, height: 4, background: "#f97316", borderRadius: 9999 }} />
-                              </div>
-                            </td>
-                            <td style={{ padding: "14px 16px", fontSize: 12, color: "#6b7280", whiteSpace: "nowrap" }}>{c.expiry ? new Date(c.expiry).toLocaleDateString() : "—"}</td>
-                            <td style={{ padding: "14px 16px" }}><span style={{ background: cs.bg, color: cs.color, fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 9999 }}>{c.status}</span></td>
-                            <td style={{ padding: "14px 16px" }}><div style={{ display: "flex", gap: 10 }}><button onClick={() => handleDeleteCoupon(c.code)} title="Delete coupon rule" style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", padding: 0, display: "flex" }}><Trash2 size={14} /></button></div></td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {showCreateCoupon && (
-                <div style={{ position: "fixed", inset: 0, zIndex: 60, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)" }} onClick={() => setShowCreateCoupon(false)} />
-                  <div style={{ position: "relative", zIndex: 10, width: "100%", maxWidth: 430, margin: "0 16px", background: "#fff", borderRadius: 16, boxShadow: "0 20px 60px rgba(0,0,0,0.2)", padding: "24px" }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#111827" }}>Add Referral Coupon Rule</h3>
-                      <button onClick={() => setShowCreateCoupon(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "#9ca3af", display: "flex" }}><X size={18} /></button>
-                    </div>
+          {activeTab === "referral" && (() => {
+            const samplePrice = Number(product.price) || 0;
+            const custValNum = Math.max(0, Number(refCustDiscountValue) || 0);
+            const isCustPct = refCustDiscountType.toLowerCase().includes("percent");
+            const previewBuyerDiscount = isCustPct
+              ? Math.round(((samplePrice * Math.min(100, custValNum)) / 100) * 100) / 100
+              : Math.min(custValNum, samplePrice);
 
-                    {/* Coupon Code */}
-                    <div style={{ marginBottom: 14 }}>
-                      <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>Coupon Code *</label>
-                      <input value={newCouponCode} onChange={e => setNewCouponCode(e.target.value.toUpperCase())} placeholder="e.g. FRIEND20" style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none", fontFamily: "monospace", textTransform: "uppercase" }} />
-                    </div>
+            const rewValNum = Math.max(0, Number(refRewardValue) || 0);
+            const isRewPct = refRewardType.toLowerCase().includes("percent");
+            const previewReferrerReward = isRewPct
+              ? Math.round(((samplePrice * Math.min(100, rewValNum)) / 100) * 100) / 100
+              : rewValNum;
 
-                    {/* Discount Type: Flat Off vs Percentage Off with Mutual Exclusive Toggles */}
-                    <div style={{ marginBottom: 16 }}>
-                      <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 6 }}>
-                        Discount Type
-                      </label>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                        {/* Option 1: Flat Off */}
-                        <div
-                          onClick={() => setNewCouponDiscountType("flat")}
+            return (
+              <div style={{ maxWidth: 820 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
+                  <div>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, color: "#111827", margin: "0 0 4px" }}>
+                      Product Referral Configuration
+                    </h3>
+                    <p style={{ fontSize: 13, color: "#6b7280", margin: 0 }}>
+                      Enable or configure individual product referral settings for <strong>{product.name}</strong>. Disabled by default.
+                    </p>
+                  </div>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "4px 12px",
+                      borderRadius: 9999,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      background: refEnabled ? "#ecfdf5" : "#f3f4f6",
+                      color: refEnabled ? "#059669" : "#6b7280",
+                      border: `1px solid ${refEnabled ? "#a7f3d0" : "#e5e7eb"}`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: refEnabled ? "#10b981" : "#9ca3af",
+                      }}
+                    />
+                    {refEnabled ? "Referral Active" : "Referral Off"}
+                  </span>
+                </div>
+
+                {/* Master Per-Product ON/OFF Toggle Card */}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 16,
+                    padding: "18px 20px",
+                    borderRadius: 12,
+                    border: `1.5px solid ${refEnabled ? "#fdba74" : "#e5e7eb"}`,
+                    background: refEnabled ? "#fff7ed" : "#f9fafb",
+                    marginBottom: 20,
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  <div>
+                    <p style={{ margin: "0 0 4px", fontSize: 14, fontWeight: 700, color: "#111827" }}>
+                      Enable Product Referral for this Product
+                    </p>
+                    <p style={{ margin: 0, fontSize: 12.5, color: "#6b7280", lineHeight: 1.5 }}>
+                      {refEnabled
+                        ? "Customers can share a referral link for this product. Friends who buy through that link receive the buyer discount and the referrer earns points."
+                        : "Product referral is currently OFF. This product will not show Refer & Earn on the store and will not apply product referral discounts or rewards."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={refEnabled}
+                    disabled={togglingReferral}
+                    onClick={handleToggleProductReferral}
+                    style={{
+                      width: 52,
+                      height: 28,
+                      borderRadius: 14,
+                      border: "none",
+                      background: refEnabled ? "#f97316" : "#d1d5db",
+                      position: "relative",
+                      cursor: togglingReferral ? "not-allowed" : "pointer",
+                      transition: "background 0.2s ease",
+                      flexShrink: 0,
+                      opacity: togglingReferral ? 0.7 : 1,
+                    }}
+                    title={refEnabled ? "Turn OFF product referral" : "Turn ON product referral"}
+                  >
+                    <span
+                      style={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: "50%",
+                        background: "#fff",
+                        position: "absolute",
+                        top: 3,
+                        left: refEnabled ? 27 : 3,
+                        transition: "left 0.2s ease",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+                      }}
+                    />
+                  </button>
+                </div>
+
+                {/* Individual Per-Product Referral Settings */}
+                <div
+                  style={{
+                    border: "1px solid #e5e7eb",
+                    borderRadius: 12,
+                    padding: 20,
+                    background: "#fff",
+                    opacity: refEnabled ? 1 : 0.65,
+                    transition: "opacity 0.2s ease",
+                  }}
+                >
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
+                    {/* Customer Discount */}
+                    <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: 10, padding: 16 }}>
+                      <p style={{ margin: "0 0 4px", fontSize: 13.5, fontWeight: 700, color: "#111827" }}>
+                        Buyer Discount (Referred Friend)
+                      </p>
+                      <p style={{ margin: "0 0 14px", fontSize: 12, color: "#6b7280" }}>
+                        Discount given to customers who purchase via a referral link.
+                      </p>
+                      <div style={{ marginBottom: 12 }}>
+                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>
+                          Discount Type
+                        </label>
+                        <select
+                          value={refCustDiscountType}
+                          onChange={(e) => setRefCustDiscountType(e.target.value)}
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
+                            width: "100%",
+                            borderRadius: 8,
+                            border: "1px solid #d1d5db",
                             padding: "9px 12px",
-                            borderRadius: 10,
-                            border: `1.5px solid ${newCouponDiscountType === "flat" ? "#f97316" : "#e5e7eb"}`,
-                            background: newCouponDiscountType === "flat" ? "#fff7ed" : "#f9fafb",
-                            cursor: "pointer",
-                            transition: "all 0.15s ease",
-                            userSelect: "none",
+                            fontSize: 13,
+                            background: "#fff",
+                            color: "#111827",
+                            outline: "none",
+                            fontFamily: "inherit",
                           }}
                         >
-                          <div>
-                            <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: newCouponDiscountType === "flat" ? "#c2410c" : "#374151" }}>
-                              Flat Off
-                            </span>
-                            <span style={{ fontSize: 11, color: newCouponDiscountType === "flat" ? "#ea580c" : "#9ca3af" }}>
-                              Fixed AED
-                            </span>
-                          </div>
-                          {/* Toggle Switch */}
-                          <div
-                            role="switch"
-                            aria-checked={newCouponDiscountType === "flat"}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setNewCouponDiscountType("flat");
-                            }}
-                            style={{
-                              width: 38,
-                              height: 22,
-                              borderRadius: 11,
-                              background: newCouponDiscountType === "flat" ? "#f97316" : "#d1d5db",
-                              position: "relative",
-                              transition: "background 0.2s ease",
-                              flexShrink: 0,
-                            }}
-                          >
-                            <div
-                              style={{
-                                width: 16,
-                                height: 16,
-                                borderRadius: "50%",
-                                background: "#fff",
-                                position: "absolute",
-                                top: 3,
-                                left: newCouponDiscountType === "flat" ? 19 : 3,
-                                transition: "left 0.2s ease",
-                                boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
-                              }}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Option 2: Percentage Off */}
-                        <div
-                          onClick={() => setNewCouponDiscountType("percentage")}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            padding: "9px 12px",
-                            borderRadius: 10,
-                            border: `1.5px solid ${newCouponDiscountType === "percentage" ? "#f97316" : "#e5e7eb"}`,
-                            background: newCouponDiscountType === "percentage" ? "#fff7ed" : "#f9fafb",
-                            cursor: "pointer",
-                            transition: "all 0.15s ease",
-                            userSelect: "none",
-                          }}
-                        >
-                          <div>
-                            <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: newCouponDiscountType === "percentage" ? "#c2410c" : "#374151" }}>
-                              Percentage Off
-                            </span>
-                            <span style={{ fontSize: 11, color: newCouponDiscountType === "percentage" ? "#ea580c" : "#9ca3af" }}>
-                              % of Price
-                            </span>
-                          </div>
-                          {/* Toggle Switch */}
-                          <div
-                            role="switch"
-                            aria-checked={newCouponDiscountType === "percentage"}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setNewCouponDiscountType("percentage");
-                            }}
-                            style={{
-                              width: 38,
-                              height: 22,
-                              borderRadius: 11,
-                              background: newCouponDiscountType === "percentage" ? "#f97316" : "#d1d5db",
-                              position: "relative",
-                              transition: "background 0.2s ease",
-                              flexShrink: 0,
-                            }}
-                          >
-                            <div
-                              style={{
-                                width: 16,
-                                height: 16,
-                                borderRadius: "50%",
-                                background: "#fff",
-                                position: "absolute",
-                                top: 3,
-                                left: newCouponDiscountType === "percentage" ? 19 : 3,
-                                transition: "left 0.2s ease",
-                                boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
-                              }}
-                            />
-                          </div>
-                        </div>
+                          <option value="Percentage (%)">Percentage (%)</option>
+                          <option value="Fixed Amount (AED)">Fixed Amount (AED)</option>
+                        </select>
                       </div>
-                    </div>
-
-                    {/* Discount Value */}
-                    <div style={{ marginBottom: 14 }}>
-                      <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
-                        Discount {newCouponDiscountType === "percentage" ? "(%)" : "(AED)"} *
-                      </label>
-                      <input
-                        type="number"
-                        value={newCouponDiscount}
-                        onChange={e => setNewCouponDiscount(e.target.value)}
-                        placeholder={newCouponDiscountType === "percentage" ? "e.g. 15" : "10"}
-                        min="1"
-                        max={newCouponDiscountType === "percentage" ? "100" : undefined}
-                        style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }}
-                      />
-                    </div>
-
-                    {/* Total Usage Limit & Usage Limit Per Customer */}
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 18 }}>
                       <div>
-                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
-                          Total Usage Limit *
+                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>
+                          Discount Value {isCustPct ? "(%)" : "(AED)"}
                         </label>
                         <input
                           type="number"
-                          min="1"
-                          value={newCouponTotal}
-                          onChange={e => setNewCouponTotal(e.target.value)}
-                          placeholder="e.g. 50"
-                          style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
-                          Usage Limit Per Customer *
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={newCouponPerUser}
-                          onChange={e => setNewCouponPerUser(e.target.value)}
-                          placeholder="e.g. 1"
-                          style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 13, outline: "none" }}
+                          min="0"
+                          max={isCustPct ? "100" : undefined}
+                          step="any"
+                          value={refCustDiscountValue}
+                          onChange={(e) => setRefCustDiscountValue(e.target.value)}
+                          placeholder={isCustPct ? "e.g. 5" : "e.g. 20"}
+                          style={{
+                            width: "100%",
+                            borderRadius: 8,
+                            border: "1px solid #d1d5db",
+                            padding: "9px 12px",
+                            fontSize: 13,
+                            background: "#fff",
+                            color: "#111827",
+                            outline: "none",
+                            fontFamily: "inherit",
+                          }}
                         />
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-                      <button onClick={() => setShowCreateCoupon(false)} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", fontSize: 13, fontWeight: 500, color: "#374151", cursor: "pointer" }}>Cancel</button>
-                      <button onClick={handleAddCoupon} disabled={savingCoupon} style={{ padding: "8px 18px", borderRadius: 8, border: "none", background: "#f97316", fontSize: 13, fontWeight: 600, color: "#fff", cursor: savingCoupon ? "not-allowed" : "pointer" }}>
-                        {savingCoupon ? "Adding..." : "Add Rule"}
-                      </button>
+                    {/* Referrer Reward */}
+                    <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: 10, padding: 16 }}>
+                      <p style={{ margin: "0 0 4px", fontSize: 13.5, fontWeight: 700, color: "#111827" }}>
+                        Referrer Reward (Link Sharer)
+                      </p>
+                      <p style={{ margin: "0 0 14px", fontSize: 12, color: "#6b7280" }}>
+                        Reward points credited to the referrer when the referred order is paid/delivered.
+                      </p>
+                      <div style={{ marginBottom: 12 }}>
+                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>
+                          Reward Type
+                        </label>
+                        <select
+                          value={refRewardType}
+                          onChange={(e) => setRefRewardType(e.target.value)}
+                          style={{
+                            width: "100%",
+                            borderRadius: 8,
+                            border: "1px solid #d1d5db",
+                            padding: "9px 12px",
+                            fontSize: 13,
+                            background: "#fff",
+                            color: "#111827",
+                            outline: "none",
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          <option value="Percentage (%)">Percentage (%) of Price</option>
+                          <option value="Fixed Amount (AED)">Fixed Amount (AED)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>
+                          Reward Value {isRewPct ? "(%)" : "(AED)"}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max={isRewPct ? "100" : undefined}
+                          step="any"
+                          value={refRewardValue}
+                          onChange={(e) => setRefRewardValue(e.target.value)}
+                          placeholder={isRewPct ? "e.g. 10" : "e.g. 25"}
+                          style={{
+                            width: "100%",
+                            borderRadius: 8,
+                            border: "1px solid #d1d5db",
+                            padding: "9px 12px",
+                            fontSize: 13,
+                            background: "#fff",
+                            color: "#111827",
+                            outline: "none",
+                            fontFamily: "inherit",
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
+
+                  {/* Live Preview */}
+                  <div
+                    style={{
+                      marginTop: 16,
+                      padding: "12px 16px",
+                      borderRadius: 10,
+                      background: "#eff6ff",
+                      border: "1px solid #bfdbfe",
+                      fontSize: 12.5,
+                      color: "#1e40af",
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    <strong>Preview (Product Price: AED {samplePrice.toFixed(2)}):</strong>{" "}
+                    Referred buyer gets <strong>AED {previewBuyerDiscount.toFixed(2)}</strong> off{" "}
+                    {isCustPct ? `(${custValNum}%)` : "(Fixed)"} · Referrer earns{" "}
+                    <strong>AED {previewReferrerReward.toFixed(2)}</strong> in wallet points{" "}
+                    {isRewPct ? `(${rewValNum}%)` : "(Fixed per unit)"}.
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+                    <button
+                      type="button"
+                      onClick={handleSaveProductReferral}
+                      disabled={savingReferral}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "9px 20px",
+                        borderRadius: 8,
+                        border: "none",
+                        background: "#f97316",
+                        color: "#fff",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: savingReferral ? "not-allowed" : "pointer",
+                        opacity: savingReferral ? 0.7 : 1,
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {savingReferral ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                      {savingReferral ? "Saving..." : "Save Referral Settings"}
+                    </button>
+                  </div>
                 </div>
-              )}
-            </>
-          )}
+              </div>
+            );
+          })()}
           {activeTab === "analytics" && (
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
@@ -1014,17 +1118,31 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
           )}
           {activeTab === "inventory" && (
             <div>
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: "#111827", margin: "0 0 16px" }}>Variants & Stock</h3>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+                <h3 style={{ fontSize: 15, fontWeight: 700, color: "#111827", margin: 0 }}>Variants, Stock & Valuation</h3>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, background: "#eff6ff", color: "#1d4ed8", padding: "4px 10px", borderRadius: 8 }}>
+                    Valuation: AED {Number(fetched?.sellingValuation ?? fetched?.valuation?.sellingValuation ?? (fetched?.variants || []).reduce((s, v) => s + (Number(v.currentStock || 0) * Number(v.sellingPrice || 0)), 0)).toFixed(2)}
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 700, background: "#f0fdf4", color: "#15803d", padding: "4px 10px", borderRadius: 8 }}>
+                    Paid: AED {Number(fetched?.paidAmount ?? product?.paidAmount ?? 0).toFixed(2)}
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 700, background: "#fff7ed", color: "#c2410c", padding: "4px 10px", borderRadius: 8 }}>
+                    Pending: AED {Number(fetched?.pendingAmount ?? product?.pendingAmount ?? 0).toFixed(2)}
+                  </span>
+                </div>
+              </div>
               {(fetched?.variants ?? []).length === 0 ? (
                 <div style={{ textAlign: "center", padding: "32px 0", color: "#9ca3af", fontSize: 13 }}>No variants found.</div>
               ) : (
                 <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, overflow: "hidden" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                    <thead><tr style={{ background: "#f3f4f6" }}>{["SKU", "ATTRIBUTES", "ORIGINAL PRICE", "SELLING PRICE", "STOCK", "STATUS"].map(h => <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, color: "#9ca3af", letterSpacing: "0.05em" }}>{h}</th>)}</tr></thead>
+                    <thead><tr style={{ background: "#f3f4f6" }}>{["SKU", "ATTRIBUTES", "ORIGINAL PRICE", "SELLING PRICE", "STOCK", "SUBTOTAL", "STATUS"].map(h => <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, color: "#9ca3af", letterSpacing: "0.05em" }}>{h}</th>)}</tr></thead>
                     <tbody>
                       {(fetched?.variants ?? []).map((v, i) => {
                         const vHasDisc = v.compareAtPrice && Number(v.compareAtPrice) > Number(v.sellingPrice || 0);
                         const vPct = vHasDisc ? Math.round(((Number(v.compareAtPrice) - Number(v.sellingPrice)) / Number(v.compareAtPrice)) * 100) : 0;
+                        const vSubtotal = (Number(v.currentStock || 0) * Number(v.sellingPrice || 0));
                         return (
                           <tr key={v._id || i} style={{ borderBottom: i < (fetched?.variants?.length - 1) ? "1px solid #f3f4f6" : "none" }}>
                             <td style={{ padding: "12px 16px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{v.sku}</td>
@@ -1039,6 +1157,7 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
                               )}
                             </td>
                             <td style={{ padding: "12px 16px", fontWeight: 700, color: v.currentStock === 0 ? "#ef4444" : v.currentStock < 10 ? "#f97316" : "#10b981" }}>{v.currentStock ?? 0}</td>
+                            <td style={{ padding: "12px 16px", fontWeight: 700, color: "#15803d" }}>AED {vSubtotal.toFixed(2)}</td>
                             <td style={{ padding: "12px 16px" }}><span style={{ background: v.isActive ? "#d1fae5" : "#fee2e2", color: v.isActive ? "#065f46" : "#991b1b", fontSize: 11, fontWeight: 600, padding: "2px 10px", borderRadius: 9999 }}>{v.isActive ? "Active" : "Inactive"}</span></td>
                           </tr>
                         );
@@ -1149,10 +1268,10 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
 
   const [form, setForm] = useState({
     title: product?.name ?? product?.title ?? "",
-    brand: product?.vendor ?? product?.brand ?? "",
+    brand: product?.brand || (product?.vendor && product.vendor !== "—" ? product.vendor : "") || "",
     category: getInitialCategory(),
     subCategory: getInitialSubCategory(),
-    warehouse: product?.warehouse ?? "",
+    warehouse: product?.warehouse || product?.variants?.[0]?.warehouse || "",
     description: product?.description ?? "",
     originalPrice: hasInitialDiscount
       ? String(initialCompareAt)
@@ -1192,6 +1311,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [vendorOptions, setVendorOptions] = useState([]);
   const [vendorLoading, setVendorLoading] = useState(true);
+  const [warehouseOptions, setWarehouseOptions] = useState([]);
 
   // Dynamic Product Attributes & Variants (Flipkart / Universal E-Commerce Architecture)
   const getInitialAttributes = () => {
@@ -1580,7 +1700,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         discountedPrice: hasFormDisc ? String(discPriceNum) : "",
         sellingPrice: genSelling,
         compareAtPrice: genCompare,
-        currentStock: form.stock ? String(form.stock) : "10",
+        currentStock: totalCount === 1 ? (form.stock ? String(form.stock) : "0") : "0",
         image: variantImgs[0] || "",
         images: variantImgs,
         warehouse: form.warehouse || selectedInventoryItem?.warehouse || "",
@@ -1622,6 +1742,11 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   };
 
   const removeVariant = (idx) => {
+    const targetVar = productVariants[idx];
+    if (targetVar && Number(targetVar.currentStock || 0) > 0) {
+      toast.error(`Variant "${targetVar.sku || "Selected"}" still has ${targetVar.currentStock} unit(s) in stock. Set stock to 0 before deleting.`);
+      return;
+    }
     setProductVariants(prev => {
       const remaining = prev.filter((_, i) => i !== idx);
       if (remaining.length === 1) {
@@ -1690,12 +1815,25 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   };
 
   const applyBulkStock = () => {
-    if (bulkStock === "" || isNaN(Number(bulkStock))) {
-      toast.error("Please enter a valid stock quantity to apply to all variants");
+    const stockVal = Number(bulkStock);
+    if (bulkStock === "" || isNaN(stockVal) || stockVal < 0) {
+      toast.error("Please enter a valid non-negative stock quantity to apply to all variants");
       return;
     }
-    setProductVariants(prev => prev.map(v => ({ ...v, currentStock: String(bulkStock) })));
-    toast.success(`Applied stock of ${bulkStock} to all ${productVariants.length} variants`);
+    const maxCap = Number(
+      selectedInventoryItem?.currentStock ??
+      selectedInventoryItem?.purchasedStock ??
+      product?.purchasedStock ??
+      form.stock ??
+      0
+    );
+    const activeCount = productVariants.filter(v => v.isActive !== false).length;
+    if (maxCap > 0 && stockVal * activeCount > maxCap) {
+      toast.error(`Cannot apply ${stockVal} units to ${activeCount} variants (${stockVal * activeCount} total) — exceeds available inventory (${maxCap} units).`);
+      return;
+    }
+    setProductVariants(prev => prev.map(v => ({ ...v, currentStock: String(stockVal) })));
+    toast.success(`Applied stock of ${stockVal} to all ${productVariants.length} variants`);
   };
 
   const [bulkImageUrl, setBulkImageUrl] = useState("");
@@ -2001,6 +2139,17 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         console.error("Failed to load vendors for product form:", err);
       })
       .finally(() => setVendorLoading(false));
+
+    warehousesAPI.getAll()
+      .then((res) => {
+        const whs = Array.isArray(res) ? res : (Array.isArray(res?.warehouses) ? res.warehouses : []);
+        const activeWhs = whs.filter((w) => {
+          const st = String(w.status || "active").toLowerCase().trim();
+          return st === "active";
+        });
+        setWarehouseOptions(activeWhs);
+      })
+      .catch(() => {});
   }, []);
 
   // Find category object matching current form.category
@@ -2250,16 +2399,16 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       }
 
       const maxPurchasedStock = Number(
-        selectedInventoryItem?.purchasedStock ??
         selectedInventoryItem?.currentStock ??
+        selectedInventoryItem?.purchasedStock ??
         product?.purchasedStock ??
         product?.stock ??
         form.stock ??
         0
       );
 
-      if (maxPurchasedStock > 0 && totalStockCalculated > maxPurchasedStock) {
-        toast.error(`Cannot save: Total variant stock (${totalStockCalculated}) exceeds purchased vendor stock (${maxPurchasedStock}). Maximum allowed is ${maxPurchasedStock} units. Please reduce variant stock.`);
+      if ((maxPurchasedStock > 0 || selectedInventoryItem) && totalStockCalculated > maxPurchasedStock) {
+        toast.error(`Cannot save: Total variant stock (${totalStockCalculated}) exceeds available allocatable inventory (${maxPurchasedStock}). Maximum allowed is ${maxPurchasedStock} units. Please reduce variant stock.`);
         return;
       }
     }
@@ -2309,7 +2458,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       stock: cleanVariants.length > 0 ? totalStockCalculated : (Number(form.stock) || 0),
       purchasedStock: maxStockCap,
       description: form.description,
-      paidAmount: Number(form.paidAmount) || 0,
+      ...(isEdit ? {} : { paidAmount: Number(form.paidAmount) || 0 }),
       deliveryCharge: Number(form.deliveryCharge) || 0,
       weight: form.weight !== "" ? Number(form.weight) : null,
       weightUnit: form.weightUnit || "kg",
@@ -2832,11 +2981,47 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
 
           <div className="modal-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div><label style={lS}>Status</label><select name="status" value={form.status} onChange={handleChange} className="add-modal-select" style={{ ...iS, appearance: "none", cursor: "pointer" }}><option>Pending</option><option>Approved</option><option>Out of Stock</option></select></div>
-            <div><label style={lS}>Paid Amount to Vendor (AED)</label><input name="paidAmount" value={form.paidAmount} onChange={handleChange} type="number" placeholder="0.00" className="add-modal-input" style={iS} /></div>
+            <div>
+              <label style={lS}>Paid Amount to Vendor (AED) {isEdit ? "(Read-Only Ledger)" : ""}</label>
+              <input
+                name="paidAmount"
+                value={isEdit ? Number(product?.paidAmount ?? form.paidAmount ?? 0).toFixed(2) : form.paidAmount}
+                onChange={handleChange}
+                readOnly={isEdit}
+                disabled={isEdit}
+                type="number"
+                placeholder="0.00"
+                className="add-modal-input"
+                style={isEdit ? { ...iS, background: "#f3f4f6", color: "#4b5563", cursor: "not-allowed", fontWeight: 600 } : iS}
+              />
+              {isEdit && (
+                <p style={{ margin: "4px 0 0", fontSize: 11, color: "#6b7280" }}>
+                  Synced from Vendor Payments ledger{product?.pendingAmount != null ? ` · Pending: AED ${Number(product.pendingAmount).toFixed(2)}` : ""}.
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="modal-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
-            <div><label style={lS}>Warehouse</label><input name="warehouse" value={form.warehouse} onChange={handleChange} placeholder="Warehouse location" className="add-modal-input" style={iS} /></div>
+            <div>
+              <label style={lS}>Warehouse</label>
+              <input
+                list="warehouse-options-list"
+                name="warehouse"
+                value={form.warehouse}
+                onChange={handleChange}
+                placeholder="Warehouse location"
+                className="add-modal-input"
+                style={iS}
+              />
+              <datalist id="warehouse-options-list">
+                {warehouseOptions.map((w) => (
+                  <option key={w._id || w.code || w.name} value={w.name}>
+                    {w.name}{w.code ? ` (${w.code})` : ""}
+                  </option>
+                ))}
+              </datalist>
+            </div>
             <div><label style={lS}>Cash on Delivery Charge (AED)</label><input name="deliveryCharge" value={form.deliveryCharge} onChange={handleChange} type="number" min="0" step="0.01" placeholder="0.00" className="add-modal-input" style={iS} /></div>
           </div>
 
@@ -4892,6 +5077,7 @@ export default function Products() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [actionMenuStyle, setActionMenuStyle] = useState({});
   const [exporting, setExporting] = useState(false);
   const menuRef = useRef(null);
 
@@ -4977,8 +5163,15 @@ export default function Products() {
   // Close context menu on outside click
   useEffect(() => {
     const h = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setOpenMenuId(null); };
+    const closeOnScroll = () => setOpenMenuId(null);
     document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
+    window.addEventListener("scroll", closeOnScroll, true);
+    window.addEventListener("resize", closeOnScroll);
+    return () => {
+      document.removeEventListener("mousedown", h);
+      window.removeEventListener("scroll", closeOnScroll, true);
+      window.removeEventListener("resize", closeOnScroll);
+    };
   }, []);
 
   // ── Debounce search → push to API ──
@@ -5322,11 +5515,37 @@ export default function Products() {
                       </td>
                       <td style={{ padding: "14px 12px" }}>
                         <div style={{ position: "relative" }} ref={openMenuId === product.id ? menuRef : null}>
-                          <button className="three-dots-btn" onClick={() => setOpenMenuId(openMenuId === product.id ? null : product.id)}>
+                          <button
+                            className="three-dots-btn"
+                            onClick={(e) => {
+                              if (openMenuId === product.id) {
+                                setOpenMenuId(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const menuWidth = 185;
+                              const menuEstHeight = 185;
+                              const topHeaderSafe = 84;
+                              const spaceBelow = window.innerHeight - rect.bottom;
+                              const spaceAbove = rect.top - topHeaderSafe;
+                              const openUpward = spaceBelow < menuEstHeight && spaceAbove >= menuEstHeight;
+                              const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+                              setActionMenuStyle({
+                                position: "fixed",
+                                left,
+                                width: menuWidth,
+                                zIndex: 99999,
+                                ...(openUpward
+                                  ? { bottom: window.innerHeight - rect.top + 6 }
+                                  : { top: Math.max(topHeaderSafe, rect.bottom + 6) }),
+                              });
+                              setOpenMenuId(product.id);
+                            }}
+                          >
                             <MoreVertical size={16} />
                           </button>
                           {openMenuId === product.id && (
-                            <div style={{ position: "absolute", right: 0, zIndex: 30, width: 180, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, boxShadow: "0 10px 30px rgba(0,0,0,.12)", padding: "4px 0", ...(product.id && products.indexOf(product) >= products.length - 2 ? { bottom: 34 } : { top: 34 }) }}>
+                            <div style={{ ...actionMenuStyle, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, boxShadow: "0 10px 30px rgba(0,0,0,.14)", padding: "4px 0" }}>
                               <button onClick={() => { setOpenMenuId(null); setSelectedProduct({ id: product.id, raw: product }); }} onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem()}><Eye size={13} color="#9ca3af" /> View Details</button>
                               <button onClick={() => { setOpenMenuId(null); setEditingProduct(product); }} onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem()}><Pencil size={13} color="#9ca3af" /> Edit Product</button>
                               {product.isActive ? (

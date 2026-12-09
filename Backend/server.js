@@ -10,6 +10,7 @@ import { execSync } from "child_process";
 import http from "http";
 import mongoose from "mongoose";
 import Category from "./models/Category.js";
+import { ensureReferralIndexes } from "./models/Referral.js";
 import app from "./app.js";
 import { initSocket } from "./utils/socket.js";
 
@@ -65,6 +66,9 @@ async function startServer() {
     console.log("✅ URI used:", mongoUri);
     const count = await Category.countDocuments();
     console.log("✅ Categories count on startup:", count);
+
+    // Ensure legacy unique index on referrals.referredUser is dropped so multiple product referrals & website referrals coexist
+    await ensureReferralIndexes();
 
     // Ensure all subcategories of active parents are activated per category sync requirements
     try {

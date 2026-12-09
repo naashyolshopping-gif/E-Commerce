@@ -56,6 +56,8 @@ export default function ContentManagement() {
   const [selectedBlogCategoryFilter, setSelectedBlogCategoryFilter] = useState("All");
   const [inlineNewCategory, setInlineNewCategory] = useState("");
   const [showInlineCatInput, setShowInlineCatInput] = useState(false);
+  const [showTopCatDropdown, setShowTopCatDropdown] = useState(false);
+  const [topNewCategory, setTopNewCategory] = useState("");
   const [uploadingBlogImg, setUploadingBlogImg] = useState(false);
   const [editPost, setEditPost] = useState(null);
 
@@ -185,6 +187,8 @@ export default function ContentManagement() {
       if (editPost) setEditPost(prev => ({ ...prev, category: name }));
       setInlineNewCategory("");
       setShowInlineCatInput(false);
+      setTopNewCategory("");
+      setShowTopCatDropdown(false);
       toast.success(`Category "${name}" added`);
     } catch (err) {
       toast.error(err.message || "Failed to add category");
@@ -442,48 +446,53 @@ export default function ContentManagement() {
             {/* Category & Status */}
             <div className="flex flex-col sm:flex-row gap-4 mb-6">
               <div className="flex-1">
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-sm font-semibold text-gray-700">Category</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowInlineCatInput(v => !v)}
-                    className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Category</label>
+                <div className="relative">
+                  <select
+                    value={showInlineCatInput ? "__create_new__" : newPostData.category}
+                    onChange={e => {
+                      if (e.target.value === "__create_new__") {
+                        setShowInlineCatInput(true);
+                      } else {
+                        setShowInlineCatInput(false);
+                        setNewPostData({ ...newPostData, category: e.target.value });
+                      }
+                    }}
+                    className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-700 bg-white focus:outline-none focus:border-orange-400 appearance-none cursor-pointer"
                   >
-                    {showInlineCatInput ? "Cancel" : "+ New Category"}
-                  </button>
+                    {blogCategories.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                    <option value="__create_new__">+ Create New Category...</option>
+                  </select>
+                  <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
                 </div>
 
-                {showInlineCatInput ? (
-                  <div className="flex items-center gap-1.5">
+                {showInlineCatInput && (
+                  <div className="mt-2 flex items-center gap-1.5">
                     <input
                       type="text"
-                      placeholder="Category name..."
+                      placeholder="New category name..."
                       value={inlineNewCategory}
                       onChange={e => setInlineNewCategory(e.target.value)}
-                      className="flex-1 border border-orange-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+                      className="flex-1 border border-orange-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddBlogCategory(inlineNewCategory)}
-                      className="px-3 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg"
+                      className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg"
                     >
                       Add
                     </button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <select
-                      value={newPostData.category}
-                      onChange={e => setNewPostData({ ...newPostData, category: e.target.value })}
-                      className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-700 bg-white focus:outline-none appearance-none cursor-pointer"
+                    <button
+                      type="button"
+                      onClick={() => { setShowInlineCatInput(false); setInlineNewCategory(""); }}
+                      className="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700"
                     >
-                      {blogCategories.map(cat => (
-                        <option key={cat} value={cat}>{cat}</option>
-                      ))}
-                    </select>
-                    <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
+                      Cancel
+                    </button>
                   </div>
                 )}
               </div>
@@ -604,48 +613,53 @@ export default function ContentManagement() {
 
             <div className="flex flex-col sm:flex-row gap-4 mb-6">
               <div className="flex-1">
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-sm font-semibold text-gray-700">Category</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowInlineCatInput(v => !v)}
-                    className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Category</label>
+                <div className="relative">
+                  <select
+                    value={showInlineCatInput ? "__create_new__" : (editPost.category || blogCategories[0] || "General")}
+                    onChange={e => {
+                      if (e.target.value === "__create_new__") {
+                        setShowInlineCatInput(true);
+                      } else {
+                        setShowInlineCatInput(false);
+                        setEditPost({ ...editPost, category: e.target.value });
+                      }
+                    }}
+                    className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-700 bg-white focus:outline-none focus:border-orange-400 appearance-none cursor-pointer"
                   >
-                    {showInlineCatInput ? "Cancel" : "+ New"}
-                  </button>
+                    {blogCategories.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                    <option value="__create_new__">+ Create New Category...</option>
+                  </select>
+                  <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
                 </div>
 
-                {showInlineCatInput ? (
-                  <div className="flex items-center gap-1.5">
+                {showInlineCatInput && (
+                  <div className="mt-2 flex items-center gap-1.5">
                     <input
                       type="text"
-                      placeholder="Category name..."
+                      placeholder="New category name..."
                       value={inlineNewCategory}
                       onChange={e => setInlineNewCategory(e.target.value)}
-                      className="flex-1 border border-orange-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+                      className="flex-1 border border-orange-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddBlogCategory(inlineNewCategory)}
-                      className="px-3 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg"
+                      className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg"
                     >
                       Add
                     </button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <select
-                      value={editPost.category || blogCategories[0] || "General"}
-                      onChange={e => setEditPost({ ...editPost, category: e.target.value })}
-                      className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-700 bg-white focus:outline-none appearance-none cursor-pointer"
+                    <button
+                      type="button"
+                      onClick={() => { setShowInlineCatInput(false); setInlineNewCategory(""); }}
+                      className="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700"
                     >
-                      {blogCategories.map(cat => (
-                        <option key={cat} value={cat}>{cat}</option>
-                      ))}
-                    </select>
-                    <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
+                      Cancel
+                    </button>
                   </div>
                 )}
               </div>
@@ -694,14 +708,61 @@ export default function ContentManagement() {
               <h2 className="text-xl font-semibold text-gray-800">Blog Posts</h2>
               <p className="text-xs text-gray-400 mt-0.5">Manage articles, cover images, and categories</p>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowInlineCatInput(v => !v)}
-                className="flex items-center gap-1.5 border border-orange-200 hover:border-orange-400 text-orange-600 text-sm font-semibold px-3 py-2 rounded-lg transition-colors"
-              >
-                <span>+</span>
-                <span>Category</span>
-              </button>
+            <div className="flex items-center gap-2 relative">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowTopCatDropdown(v => !v)}
+                  className="flex items-center gap-1.5 border border-orange-200 hover:border-orange-400 text-orange-600 text-sm font-semibold px-3 py-2 rounded-lg transition-colors"
+                >
+                  <span>+</span>
+                  <span>Category</span>
+                </button>
+                {showTopCatDropdown && (
+                  <div className="absolute right-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-xl p-3.5 z-40">
+                    <div className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+                      Blog Categories
+                    </div>
+                    <div className="relative mb-2.5">
+                      <select
+                        value={selectedBlogCategoryFilter}
+                        onChange={e => setSelectedBlogCategoryFilter(e.target.value)}
+                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:outline-none focus:border-orange-400 appearance-none cursor-pointer"
+                      >
+                        <option value="All">All Categories ({blogCategories.length})</option>
+                        {blogCategories.map(cat => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                      <svg className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
+                    <div className="border-t border-gray-100 pt-2.5">
+                      <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                        Create New Category
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="e.g. Health & Wellness"
+                          value={topNewCategory}
+                          onChange={e => setTopNewCategory(e.target.value)}
+                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleAddBlogCategory(topNewCategory); } }}
+                          className="flex-1 min-w-0 bg-white border border-orange-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-300"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddBlogCategory(topNewCategory)}
+                          className="bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shrink-0"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
               <button
                 onClick={() => setCreatePost(true)}
                 className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
@@ -711,34 +772,6 @@ export default function ContentManagement() {
               </button>
             </div>
           </div>
-
-          {/* Inline Add Category Bar if toggled */}
-          {showInlineCatInput && (
-            <div className="mb-4 p-3 bg-orange-50/70 border border-orange-200 rounded-xl flex items-center gap-2">
-              <span className="text-xs font-bold text-orange-700 uppercase tracking-wider">New Category:</span>
-              <input
-                type="text"
-                placeholder="e.g. Health & Wellness"
-                value={inlineNewCategory}
-                onChange={e => setInlineNewCategory(e.target.value)}
-                className="flex-1 bg-white border border-orange-300 rounded-lg px-3 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
-              />
-              <button
-                type="button"
-                onClick={() => handleAddBlogCategory(inlineNewCategory)}
-                className="bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition"
-              >
-                Save Category
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowInlineCatInput(false); setInlineNewCategory(""); }}
-                className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1.5"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
 
           {/* Category Filter Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-3 mb-4 border-b border-gray-100">
@@ -1140,7 +1173,7 @@ function StatusDropdown({ status }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-10 overflow-hidden">
+        <div className="admin-dropdown-scroll absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-30 max-h-56 py-1">
           {["Draft", "Published"].map(option => (
             <button
               key={option}
@@ -2472,6 +2505,21 @@ function PagesManager() {
         metaDescription: selectedPage.metaDescription || "",
         content: selectedPage.content || "",
         status: selectedPage.status || "Published",
+        showBanner: selectedPage.showBanner !== false,
+        bannerTitle: selectedPage.bannerTitle ?? "",
+        bannerSubtitle: selectedPage.bannerSubtitle ?? "",
+        showNotice: selectedPage.showNotice !== false,
+        noticeTitle: selectedPage.noticeTitle ?? "",
+        noticeContent: selectedPage.noticeContent ?? "",
+        showFaqs: selectedPage.showFaqs !== false,
+        faqs: Array.isArray(selectedPage.faqs)
+          ? selectedPage.faqs
+              .map((f) => ({
+                question: String(f?.question || "").trim(),
+                answer: String(f?.answer || "").trim(),
+              }))
+              .filter((f) => f.question || f.answer)
+          : [],
       });
       setPages((prev) => prev.map((p) => (p._id === updated._id ? updated : p)));
       setSelectedPage(updated);
@@ -2728,6 +2776,124 @@ function PagesManager() {
                   />
                 </div>
 
+                {/* Editable Highlight Banner for Shipping Info */}
+                {selectedPage.slug === "shipping-info" && (
+                  <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-orange-900 uppercase tracking-wider">
+                          Top Highlight Banner
+                        </h4>
+                        <p className="text-[11px] text-orange-700/90 mt-0.5">
+                          Controls the orange highlight banner shown at the top of the Shipping Info page.
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={selectedPage.showBanner !== false}
+                          onChange={(e) =>
+                            setSelectedPage({ ...selectedPage, showBanner: e.target.checked })
+                          }
+                          className="rounded accent-orange-500 w-4 h-4"
+                        />
+                        Show Banner
+                      </label>
+                    </div>
+                    {selectedPage.showBanner !== false && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-700 mb-1">
+                            Banner Heading
+                          </label>
+                          <input
+                            type="text"
+                            value={selectedPage.bannerTitle ?? ""}
+                            onChange={(e) =>
+                              setSelectedPage({ ...selectedPage, bannerTitle: e.target.value })
+                            }
+                            placeholder="e.g. Free Standard Shipping"
+                            className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-700 mb-1">
+                            Banner Subtitle
+                          </label>
+                          <input
+                            type="text"
+                            value={selectedPage.bannerSubtitle ?? ""}
+                            onChange={(e) =>
+                              setSelectedPage({ ...selectedPage, bannerSubtitle: e.target.value })
+                            }
+                            placeholder="e.g. On all eligible orders over AED 100 across the UAE"
+                            className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Editable Important Notice Box for Terms & Conditions */}
+                {selectedPage.slug === "terms-conditions" && (
+                  <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                          Important Notice Box
+                        </h4>
+                        <p className="text-[11px] text-amber-800/90 mt-0.5">
+                          Controls the yellow Important Notice callout box at the top of the Terms &amp; Conditions page.
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={selectedPage.showNotice !== false}
+                          onChange={(e) =>
+                            setSelectedPage({ ...selectedPage, showNotice: e.target.checked })
+                          }
+                          className="rounded accent-orange-500 w-4 h-4"
+                        />
+                        Show Notice
+                      </label>
+                    </div>
+                    {selectedPage.showNotice !== false && (
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-700 mb-1">
+                            Notice Heading
+                          </label>
+                          <input
+                            type="text"
+                            value={selectedPage.noticeTitle ?? ""}
+                            onChange={(e) =>
+                              setSelectedPage({ ...selectedPage, noticeTitle: e.target.value })
+                            }
+                            placeholder="e.g. Important Notice"
+                            className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-700 mb-1">
+                            Notice Text
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={selectedPage.noticeContent ?? ""}
+                            onChange={(e) =>
+                              setSelectedPage({ ...selectedPage, noticeContent: e.target.value })
+                            }
+                            placeholder="Enter the legal notice message..."
+                            className="w-full text-sm p-2.5 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">
                     Page Body Content{" "}
@@ -2742,6 +2908,106 @@ function PagesManager() {
                     className="w-full text-sm p-3 bg-white border border-gray-300 rounded-lg font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400"
                   />
                 </div>
+
+                {/* Editable FAQs section for Returns & Refunds */}
+                {selectedPage.slug === "returns-refunds" && (
+                  <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
+                          Frequently Asked Questions (Returns &amp; Refunds)
+                        </h4>
+                        <p className="text-[11px] text-gray-500 mt-0.5">
+                          Edit, add, or remove FAQs shown at the bottom of the Returns &amp; Refunds page (uncheck to hide completely).
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={selectedPage.showFaqs !== false}
+                            onChange={(e) =>
+                              setSelectedPage({ ...selectedPage, showFaqs: e.target.checked })
+                            }
+                            className="rounded accent-orange-500 w-4 h-4"
+                          />
+                          Show FAQs
+                        </label>
+                        {selectedPage.showFaqs !== false && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedPage({
+                                ...selectedPage,
+                                faqs: [...(selectedPage.faqs || []), { question: "", answer: "" }],
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-orange-600 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Add FAQ
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedPage.showFaqs !== false && (
+                      <div className="space-y-3">
+                        {(selectedPage.faqs || []).length === 0 ? (
+                          <div className="text-xs text-gray-400 text-center py-4 border border-dashed border-gray-200 rounded-lg">
+                            No FAQs added. The FAQ section will stay hidden until you add an item.
+                          </div>
+                        ) : (
+                          (selectedPage.faqs || []).map((faq, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3 bg-gray-50 border border-gray-200 rounded-lg space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-gray-500">
+                                  FAQ #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedPage({
+                                      ...selectedPage,
+                                      faqs: (selectedPage.faqs || []).filter((_, i) => i !== idx),
+                                    })
+                                  }
+                                  className="text-xs font-semibold text-red-500 hover:text-red-700 cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                              <input
+                                type="text"
+                                value={faq.question || ""}
+                                onChange={(e) => {
+                                  const next = [...(selectedPage.faqs || [])];
+                                  next[idx] = { ...next[idx], question: e.target.value };
+                                  setSelectedPage({ ...selectedPage, faqs: next });
+                                }}
+                                placeholder="Question (e.g. How does the return policy work?)"
+                                className="w-full text-sm p-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                              />
+                              <textarea
+                                rows={2}
+                                value={faq.answer || ""}
+                                onChange={(e) => {
+                                  const next = [...(selectedPage.faqs || [])];
+                                  next[idx] = { ...next[idx], answer: e.target.value };
+                                  setSelectedPage({ ...selectedPage, faqs: next });
+                                }}
+                                placeholder="Answer..."
+                                className="w-full text-sm p-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                              />
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </form>
             ) : (
               <div className="p-8 text-center text-gray-400 border border-dashed border-gray-300 rounded-xl">

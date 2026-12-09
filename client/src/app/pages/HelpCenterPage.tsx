@@ -23,6 +23,7 @@ import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cmsApi, supportTicketsApi, uploadApi, settingsApi } from "@/services/api";
+import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 import { useAuth } from "../contexts/AuthContext";
 import { useSocket } from "../contexts/SocketContext";
 import { SOCKET_EVENTS } from "@/constants/socketEvents";
@@ -417,13 +418,10 @@ export function HelpCenterPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please upload an image file (JPG, PNG, WEBP, etc.)");
-      return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error("Image file size should not exceed 10MB");
+    const validation = validateUserImageFile(file);
+    if (!validation.valid) {
+      toast.error(validation.error || `Image file size should not exceed ${MAX_USER_IMAGE_SIZE_MB}MB`);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
@@ -1139,7 +1137,7 @@ export function HelpCenterPage() {
                     type="file"
                     ref={fileInputRef}
                     onChange={handleClientImageUpload}
-                    accept="image/*"
+                    accept={ALLOWED_USER_IMAGE_ACCEPT}
                     className="hidden"
                   />
                   <Button
@@ -1149,7 +1147,7 @@ export function HelpCenterPage() {
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploadingImage || sendingReply}
                     className="h-12 w-12 rounded-2xl shrink-0 border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                    title="Attach Image from Device"
+                    title={`Attach image (Max ${MAX_USER_IMAGE_SIZE_MB}MB · JPG, PNG, WebP)`}
                   >
                     <Paperclip className="size-5" />
                   </Button>

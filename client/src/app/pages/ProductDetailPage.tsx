@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Star, ShoppingCart, Heart, Share2, Truck, Shield, RotateCcw, ChevronLeft, ChevronRight, Plus, Minus, Zap, Check, MessageSquare, X, Loader2, Sliders, Info, Tag, Maximize2, ZoomIn, ZoomOut, Upload, ImagePlus, Scale } from "lucide-react";
+import { Star, ShoppingCart, Heart, Share2, Truck, Shield, RotateCcw, ChevronLeft, ChevronRight, Plus, Minus, Zap, Check, AlertCircle, MessageSquare, X, Loader2, Sliders, Info, Tag, Maximize2, ZoomIn, ZoomOut, Upload, ImagePlus, Scale } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
@@ -17,6 +17,7 @@ import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { useAuth } from "../contexts/AuthContext";
 import { productsApi, reviewsApi, referralsApi, couponsApi, uploadApi } from "@/services/api";
+import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 import { useRealtimeProductLive } from "../contexts/SocketContext";
 import { VariantRenderer, VariantAttributeConfig, OptionStatus } from "../components/variants";
 
@@ -90,10 +91,12 @@ export function ProductDetailPage() {
         localStorage.removeItem("nashyol_pref_" + product._id);
       } catch {}
 
-      // Only activate product referral when explicitly opened via a referral link (?pref=... or ?ref=...)
+      // Only activate product referral when this specific product has Product Referral enabled
+      // AND was explicitly opened via a referral link (?pref=... or ?ref=...)
+      const isThisProductRefEnabled = Boolean(product?.productReferral?.enabled);
       const prefFromUrl = searchParams?.get("pref") || searchParams?.get("ref");
       const myOwnCode = user?.referralCode?.toUpperCase().trim() || "";
-      if (prefFromUrl) {
+      if (isThisProductRefEnabled && prefFromUrl) {
         const cleanPref = prefFromUrl.toUpperCase().trim();
         if (cleanPref && cleanPref !== myOwnCode) {
           setActiveProductRefCode(cleanPref);
@@ -106,13 +109,17 @@ export function ProductDetailPage() {
     }
   }, [product, searchParams, user?.referralCode]);
 
-  const isFixedProductReward = String(productRefSettings?.productReferrerRewardType || "").toLowerCase().includes("fix");
-  const productRewardLabel = isFixedProductReward
-    ? `AED ${productRefSettings?.productReferrerRewardValue ?? 25}`
-    : `${productRefSettings?.productReferrerRewardValue ?? 5}%`;
+  const prodRefConfig = product?.productReferral || null;
+  const isProductReferralActive = Boolean(prodRefConfig?.enabled) && productRefSettings?.productEnabled !== false;
 
-  const isPercentBuyerDiscount = String(productRefSettings?.productCustomerDiscountType || "Percentage (%)").toLowerCase().includes("percent");
-  const buyerDiscountVal = Number(productRefSettings?.productCustomerDiscountValue || 0);
+  const isFixedProductReward = String(prodRefConfig?.referrerRewardType || "Percentage (%)").toLowerCase().includes("fix");
+  const productRewardVal = Number(prodRefConfig?.referrerRewardValue ?? 0);
+  const productRewardLabel = isFixedProductReward
+    ? `AED ${productRewardVal}`
+    : `${productRewardVal}%`;
+
+  const isPercentBuyerDiscount = String(prodRefConfig?.customerDiscountType || "Percentage (%)").toLowerCase().includes("percent");
+  const buyerDiscountVal = Number(prodRefConfig?.customerDiscountValue ?? 0);
   const buyerDiscountLabel = buyerDiscountVal > 0
     ? (isPercentBuyerDiscount ? `${buyerDiscountVal}% OFF` : `AED ${buyerDiscountVal.toFixed(2)} OFF`)
     : "";
@@ -362,46 +369,62 @@ export function ProductDetailPage() {
     return [];
   }, [product]);
 
-  // Gallery images dynamically prioritize selected variant/color/controlsGallery attributes
+  // Reset active slide when navigating to a new product
+  useEffect(() => {
+    setSelectedImage(0);
+  }, [product?._id]);
+
+  // Product specs page displays ONLY the selected variant's images (keeping the Product Standard Image
+  // strictly for catalog product cards), falling back to product.images only if the product has no variant images.
   const activeImages = useMemo(() => {
-    const list: string[] = [];
-    const addImg = (img?: string) => {
-      if (img && typeof img === "string" && img.trim() && !list.includes(img.trim())) {
-        list.push(img.trim());
+    const primaryList: string[] = [];
+    const addPrimary = (img?: string) => {
+      if (img && typeof img === "string" && img.trim() && !primaryList.includes(img.trim())) {
+        primaryList.push(img.trim());
+      }
+    };
+    if (Array.isArray(product?.images)) {
+      product.images.forEach(addPrimary);
+    }
+
+    const variantList: string[] = [];
+    const addVariant = (img?: string) => {
+      if (img && typeof img === "string" && img.trim() && !variantList.includes(img.trim())) {
+        variantList.push(img.trim());
       }
     };
 
-    // 1. Variant specific images first
+    // 1. Selected variant's own multiple images
     if (selectedVariant?.images && Array.isArray(selectedVariant.images) && selectedVariant.images.length > 0) {
-      selectedVariant.images.forEach(addImg);
-    } else if (selectedVariant?.image) {
-      addImg(selectedVariant.image);
+      selectedVariant.images.forEach(addVariant);
+    }
+    if (selectedVariant?.image) {
+      addVariant(selectedVariant.image);
     }
 
-    // 2. Specific value image for attributes where controlsGallery is active
+    // 2. Attribute option image(s) where controlsGallery is active
     normalizedAttributes.forEach((attr: any) => {
       if (attr.controlsGallery !== false) {
         const selVal = selectedAttributes[attr.name];
         if (selVal) {
           const valObj = attr.values?.find((v: any) => (v.value || "").toLowerCase() === selVal.toLowerCase());
+          if (Array.isArray(valObj?.images)) {
+            valObj.images.forEach(addVariant);
+          }
           if (valObj?.image) {
-            addImg(valObj.image);
+            addVariant(valObj.image);
           }
         }
       }
     });
 
-    // 3. Color specific images
+    // 3. Color-specific gallery images
     if (currentColorVal && colorImagesMap[currentColorVal]) {
-      colorImagesMap[currentColorVal].forEach(addImg);
+      colorImagesMap[currentColorVal].forEach(addVariant);
     }
 
-    // 4. Base product images
-    if (Array.isArray(product?.images)) {
-      product.images.forEach(addImg);
-    }
-
-    return list.length > 0 ? list : (product?.images || []);
+    // Always prefer the selected variant's images on the Product Specs page so the catalog Standard Image stays card-only
+    return variantList.length > 0 ? variantList : primaryList;
   }, [selectedVariant, currentColorVal, colorImagesMap, product, normalizedAttributes, selectedAttributes]);
 
   useEffect(() => {
@@ -574,6 +597,7 @@ export function ProductDetailPage() {
   };
 
   const handleAttributeSelect = (name: string, value: string) => {
+    setSelectedImage(0);
     const candidate = { ...selectedAttributes, [name]: value };
 
     // Check if an exact active variant matches candidate
@@ -658,12 +682,9 @@ export function ProductDetailPage() {
     try {
       const uploadedUrls: string[] = [];
       for (const file of toProcess) {
-        if (!file.type.startsWith("image/")) {
-          toast.error(`${file.name} is not a valid image file`);
-          continue;
-        }
-        if (file.size > 5 * 1024 * 1024) {
-          toast.error(`${file.name} exceeds the 5MB limit`);
+        const validation = validateUserImageFile(file);
+        if (!validation.valid) {
+          toast.error(validation.error || "Invalid image file");
           continue;
         }
         const base64 = await new Promise<string>((resolve, reject) => {
@@ -784,7 +805,8 @@ export function ProductDetailPage() {
         name: product.title,
         price: selectedVariant.sellingPrice,
         image: selectedVariant.image || product.images[0],
-        productReferralCode: activeProductRefCode || null,
+        productReferralCode: isProductReferralActive ? (activeProductRefCode || null) : null,
+        productReferral: product.productReferral || null,
         variant: {
           ...selectedVariant,
           _id: selectedVariant._id,
@@ -823,7 +845,8 @@ export function ProductDetailPage() {
           name: product.title,
           price: selectedVariant.sellingPrice,
           image: selectedVariant.image || product.images[0],
-          productReferralCode: activeProductRefCode || null,
+          productReferralCode: isProductReferralActive ? (activeProductRefCode || null) : null,
+          productReferral: product.productReferral || null,
           variant: {
             ...selectedVariant,
             _id: selectedVariant._id,
@@ -872,6 +895,11 @@ export function ProductDetailPage() {
     : 0;
   const inStock = selectedVariant ? (selectedVariant.isActive !== false && Number(selectedVariant.currentStock) > 0) : product.isActive;
   const stockCount = selectedVariant ? Number(selectedVariant.currentStock || 0) : 0;
+  const buyNowAmount = Number(currentPrice || 0) * quantity;
+  const formattedBuyNowAmount = buyNowAmount.toLocaleString("en-US", {
+    minimumFractionDigits: buyNowAmount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
 
   // Product weight visible to customers (dimensions, fragile, packageSize are backend-only for delivery)
   const productWeightVal = selectedVariant?.weight != null && Number(selectedVariant.weight) > 0
@@ -940,9 +968,11 @@ export function ProductDetailPage() {
           <span className="text-foreground truncate">{product.title}</span>
         </nav>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12 items-start">
-          {/* Image Gallery */}
-          <div className="max-w-md mx-auto w-full space-y-3">
+        {/* Main Product Details Section (Sticky Boundary for Gallery & Purchase Actions) */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-10 items-stretch">
+          {/* LEFT COLUMN — Sticky Product Image Gallery */}
+          <div className="min-w-0">
+            <div className="product-gallery-sticky max-w-lg lg:max-w-none mx-auto w-full space-y-3">
             <div
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
@@ -1020,10 +1050,12 @@ export function ProductDetailPage() {
                 </div>
               )}
             </div>
+            </div>
           </div>
 
-          {/* Product Details */}
-          <div className="space-y-3 sm:space-y-8">
+          {/* RIGHT COLUMN — Independently Scrolling Product Information + Sticky Purchase Actions */}
+          <div className="min-w-0 flex flex-col">
+            <div className="space-y-3 sm:space-y-8 pb-6">
             <div>
               <div className="flex items-center justify-between mb-1 sm:mb-2">
                 <span className="text-[11px] sm:text-sm font-semibold text-primary uppercase tracking-wider">{product.brand}</span>
@@ -1041,7 +1073,7 @@ export function ProductDetailPage() {
                   <span className="text-[11px] sm:text-sm text-muted-foreground">({reviews.length})</span>
                 </button>
               </div>
-              <h1 className="text-sm sm:text-2xl md:text-3xl lg:text-4xl font-bold sm:font-extrabold text-foreground mb-1 sm:mb-3 leading-snug sm:leading-tight">{product.title}</h1>
+              <h1 className="text-sm sm:text-lg md:text-xl lg:text-[22px] font-bold text-foreground mb-1 sm:mb-2.5 leading-snug">{product.title}</h1>
               <div className="flex flex-col gap-1 mb-1.5 sm:mb-6">
                 <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
                   {compareAtPrice && discountPercent > 0 && (
@@ -1100,12 +1132,16 @@ export function ProductDetailPage() {
                   </div>
                 </div>
                 <div className="pt-4 sm:pt-6 flex flex-wrap items-center gap-3">
-                  {inStock ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold text-xs sm:text-sm flex items-center gap-1">
-                      <Check className="size-3.5 sm:size-4" /> In Stock ({stockCount})
+                  {!inStock ? (
+                    <span className="text-red-500 font-bold text-xs sm:text-sm">Out of Stock</span>
+                  ) : stockCount < 10 ? (
+                    <span className="text-amber-600 dark:text-amber-400 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/12 border border-amber-500/30">
+                      <AlertCircle className="size-3.5 sm:size-4" /> Limited Stock
                     </span>
                   ) : (
-                    <span className="text-red-500 font-bold text-xs sm:text-sm">Out of Stock</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold text-xs sm:text-sm flex items-center gap-1">
+                      <Check className="size-3.5 sm:size-4" /> In Stock
+                    </span>
                   )}
                   {productWeightDisplay && (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted border border-border text-xs font-semibold text-foreground">
@@ -1116,8 +1152,8 @@ export function ProductDetailPage() {
                 </div>
               </div>
 
-              {/* Action Buttons: Add to Cart, Buy Now, Share, Wishlist */}
-              <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-2.5">
+              {/* Action Buttons (Mobile inline; Desktop/Tablet use Sticky Purchase Actions Bar at bottom of right column) */}
+              <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-2.5 md:hidden">
                 <Button
                   onClick={handleAddToCart}
                   className="w-full sm:flex-1 h-10 sm:h-12 text-xs sm:text-sm font-bold uppercase tracking-wide transition-all active:scale-95 bg-orange-600 hover:bg-orange-700 text-white rounded-lg sm:rounded-xl shadow-sm sm:shadow-md border-0"
@@ -1128,10 +1164,18 @@ export function ProductDetailPage() {
                 <Button
                   onClick={handleBuyNow}
                   disabled={!inStock || buyingNow}
-                  className="w-full sm:flex-1 h-10 sm:h-12 text-xs sm:text-sm font-bold uppercase tracking-wide transition-all active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-lg sm:rounded-xl shadow-sm sm:shadow-md border-0"
+                  className="w-full sm:flex-1 h-12 text-xs sm:text-sm font-bold transition-all active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-lg sm:rounded-xl shadow-sm sm:shadow-md border-0 py-1 inline-flex items-center justify-center text-center"
                 >
-                  <Zap className="size-3.5 sm:size-4 mr-1.5 sm:mr-2 fill-white" />
-                  {buyingNow ? "Processing..." : "Buy Now"}
+                  <span className="flex flex-col items-center justify-center leading-tight text-center">
+                    <span className="uppercase tracking-wide font-bold">
+                      {buyingNow ? "Processing..." : "Buy Now"}
+                    </span>
+                    {!buyingNow && (
+                      <span className="text-[11px] font-semibold text-white/95 normal-case tracking-normal">
+                        at AED {formattedBuyNowAmount}
+                      </span>
+                    )}
+                  </span>
                 </Button>
                 <div className="flex gap-1.5 sm:gap-2 w-full sm:w-auto justify-end">
                   <Button
@@ -1230,7 +1274,7 @@ export function ProductDetailPage() {
               </div>
 
               {/* Active Buyer Product Referral Discount Banner */}
-              {activeProductRefCode && productRefSettings?.productEnabled !== false && buyerDiscountVal > 0 && (
+              {isProductReferralActive && activeProductRefCode && buyerDiscountVal > 0 && (
                 <div className="mt-2.5 sm:mt-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-emerald-500/5 border border-emerald-500/40 flex items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
@@ -1245,7 +1289,7 @@ export function ProductDetailPage() {
               )}
 
               {/* Product Referral Program Banner */}
-              {productRefSettings?.productEnabled !== false && (
+              {isProductReferralActive && (
                 <div className="mt-2.5 sm:mt-5 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-gradient-to-r from-orange-500/15 via-amber-500/10 to-orange-500/5 border border-orange-400/40 dark:border-orange-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
                   <div className="space-y-0.5 sm:space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-black uppercase tracking-wider text-orange-600 dark:text-orange-400">
@@ -1254,9 +1298,9 @@ export function ProductDetailPage() {
                     </div>
                     <p className="text-[11px] sm:text-sm text-foreground font-medium leading-relaxed">
                       {isFixedProductReward ? (
-                        <>Refer this product to friends and earn flat <strong className="text-orange-600 dark:text-orange-400 font-bold">AED {productRefSettings?.productReferrerRewardValue ?? 25}</strong> in referral points on every purchase{buyerDiscountLabel ? <> — and your friend gets <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{buyerDiscountLabel}</strong></> : null}!</>
+                        <>Refer this product to friends and earn flat <strong className="text-orange-600 dark:text-orange-400 font-bold">AED {productRewardVal}</strong> in referral points on every purchase{buyerDiscountLabel ? <> — and your friend gets <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{buyerDiscountLabel}</strong></> : null}!</>
                       ) : (
-                        <>Refer this product to friends and earn <strong className="text-orange-600 dark:text-orange-400 font-bold">{productRefSettings?.productReferrerRewardValue ?? 5}%</strong> of the product price in referral points when they buy{buyerDiscountLabel ? <> — and your friend gets <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{buyerDiscountLabel}</strong></> : null}!</>
+                        <>Refer this product to friends and earn <strong className="text-orange-600 dark:text-orange-400 font-bold">{productRewardVal}%</strong> of the product price in referral points when they buy{buyerDiscountLabel ? <> — and your friend gets <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{buyerDiscountLabel}</strong></> : null}!</>
                       )}
                     </p>
                   </div>
@@ -1293,12 +1337,13 @@ export function ProductDetailPage() {
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-
-        {/* Tabs Content */}
-        <div className="mt-8 sm:mt-14">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full" id="product-tabs">
+            {/* Product Details Tabs (Description, Specifications, FAQs, Reviews) inside Right Column */}
+            <div
+              className="mt-6 sm:mt-8 pt-4 sm:pt-6 border-t border-border"
+              id="product-tabs"
+              style={{ scrollMarginTop: "calc(var(--site-header-height, 168px) + 16px)" }}
+            >
+              <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
             <TabsList className="grid grid-cols-4 w-full h-auto p-1 bg-muted/60 rounded-xl border border-border">
               <TabsTrigger
                 value="description"
@@ -1497,10 +1542,10 @@ export function ProductDetailPage() {
             </TabsContent>
 
             <TabsContent value="reviews" className="mt-6 sm:mt-8">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+              <div className="grid grid-cols-1 gap-6">
                 {/* Review Stats */}
-                <div className="lg:col-span-1 space-y-6">
-                  <div className="bg-muted p-8 text-center rounded-2xl border border-border">
+                <div className="space-y-4">
+                  <div className="bg-muted p-6 text-center rounded-2xl border border-border">
                     <h3 className="text-5xl font-black text-foreground mb-2">{avgRating}</h3>
                     <div className="flex justify-center gap-1 mb-4">
                       {[1, 2, 3, 4, 5].map((s) => (
@@ -1537,7 +1582,7 @@ export function ProductDetailPage() {
                 </div>
 
                 {/* Reviews List */}
-                <div className="lg:col-span-2 space-y-8">
+                <div className="space-y-6">
                   {reviews.length > 0 ? (
                     reviews.map((review) => (
                       <div key={review._id} className="space-y-4">
@@ -1597,8 +1642,66 @@ export function ProductDetailPage() {
                 </div>
               </div>
             </TabsContent>
-          </Tabs>
-        </div>
+              </Tabs>
+            </div>
+            </div>
+
+            {/* Desktop & Tablet Sticky Purchase Actions Bar (constrained to Product Details Section) */}
+            <div className="hidden md:block sticky bottom-0 z-20 mt-auto -mx-2 px-2 pt-3 pb-3.5 bg-background/95 backdrop-blur-md border-t border-border/80 shadow-[0_-8px_24px_-6px_rgba(0,0,0,0.12)] dark:shadow-[0_-10px_28px_-6px_rgba(0,0,0,0.55)] rounded-b-xl">
+              <div className="flex items-center gap-2.5">
+                <Button
+                  onClick={handleAddToCart}
+                  className="flex-1 h-[52px] text-sm font-bold uppercase tracking-wide transition-all active:scale-95 bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-md border-0"
+                  disabled={!inStock}
+                >
+                  <ShoppingCart className="size-4 mr-2" /> Add to Cart
+                </Button>
+                <Button
+                  onClick={handleBuyNow}
+                  disabled={!inStock || buyingNow}
+                  className="flex-1 h-[52px] text-sm font-bold transition-all active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl shadow-md border-0 py-1 inline-flex items-center justify-center text-center"
+                >
+                  <span className="flex flex-col items-center justify-center leading-tight text-center">
+                    <span className="uppercase tracking-wide font-bold text-[13px]">
+                      {buyingNow ? "Processing..." : "Buy Now"}
+                    </span>
+                    {!buyingNow && (
+                      <span className="text-[12px] font-semibold text-white/95 normal-case tracking-normal mt-0.5">
+                        at AED {formattedBuyNowAmount}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleShareProduct}
+                  className="h-[52px] w-[52px] rounded-xl p-0 transition-all border border-border hover:border-blue-500 hover:text-blue-500 shrink-0"
+                  title="Share this product"
+                >
+                  <Share2 className="size-5" />
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => toggleWishlist({
+                    id: product._id,
+                    name: product.title,
+                    price: currentPrice,
+                    originalPrice: compareAtPrice || undefined,
+                    image: selectedVariant?.image || product.images?.[0],
+                    category: product.category?.name || product.category || product.brand,
+                  })}
+                  className={`h-[52px] w-[52px] rounded-xl p-0 transition-all border shrink-0 ${isInWishlist(product._id)
+                    ? "border-red-500 bg-red-500 text-white hover:bg-red-600 shadow-sm"
+                    : "border-border hover:border-red-500 hover:text-red-500"
+                    }`}
+                  title={isInWishlist(product._id) ? "Remove from wishlist" : "Add to wishlist"}
+                >
+                  <Heart className={`size-5 ${isInWishlist(product._id) ? "fill-white text-white" : ""}`} />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* Similar Products Section (Right after Product Features / Tabs) */}
         {similarProducts.length > 0 && (
@@ -1664,7 +1767,7 @@ export function ProductDetailPage() {
                       product={{
                         id: sim._id || sim.id,
                         name: sim.title || sim.name,
-                        image: firstVar?.image || sim.images?.[0] || sim.image || "",
+                        image: sim.images?.[0] || sim.image || firstVar?.images?.[0] || firstVar?.image || "",
                         price: simPrice,
                         originalPrice: simOrig && simOrig > simPrice ? simOrig : undefined,
                         category: sim.category?.name || (typeof sim.category === "string" ? sim.category : categoryName || "Featured"),
@@ -1916,12 +2019,14 @@ export function ProductDetailPage() {
                     <label className="block text-sm font-semibold text-foreground">
                       Add Photos (Optional)
                     </label>
-                    <span className="text-xs text-muted-foreground">{reviewImages.length}/5 images</span>
+                    <span className="text-xs text-muted-foreground">
+                      {reviewImages.length}/5 images · Max {MAX_USER_IMAGE_SIZE_MB}MB each (JPG, PNG, WebP)
+                    </span>
                   </div>
                   <input
                     ref={reviewFileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={ALLOWED_USER_IMAGE_ACCEPT}
                     multiple
                     onChange={handleReviewImagesSelect}
                     className="hidden"
@@ -2014,10 +2119,18 @@ export function ProductDetailPage() {
           <Button
             onClick={handleBuyNow}
             disabled={!inStock || buyingNow}
-            className="flex-1 h-11 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-md border-0 rounded-xl"
+            className="flex-1 h-12 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-md border-0 rounded-xl py-1 inline-flex items-center justify-center text-center"
           >
-            <Zap className="size-3.5 mr-1.5 fill-white" />
-            {buyingNow ? "Opening..." : "Buy Now"}
+            <span className="flex flex-col items-center justify-center leading-tight text-center">
+              <span className="font-bold">
+                {buyingNow ? "Opening..." : "Buy Now"}
+              </span>
+              {!buyingNow && (
+                <span className="text-[10px] font-semibold text-white/95">
+                  at AED {formattedBuyNowAmount}
+                </span>
+              )}
+            </span>
           </Button>
         </div>
 

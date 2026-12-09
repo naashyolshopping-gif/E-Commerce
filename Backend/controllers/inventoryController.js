@@ -5,7 +5,22 @@ import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Warehouse from "../models/Warehouse.js";
 import Faq from "../models/Faq.js";
-import { notifyInventoryUpdated } from "../services/realtimeService.js";
+import Vendor from "../models/Vendor.js";
+import VendorPayment from "../models/VendorPayment.js";
+import VendorPurchaseHistory from "../models/VendorPurchaseHistory.js";
+import cacheService from "../services/cacheService.js";
+import { adjustInventoryStockService, buildMovementEntry } from "../services/stockService.js";
+import { roundMoney } from "../services/vendorFinancialService.js";
+import {
+  computeItemValuation,
+  computeAuthoritativePaymentsMap,
+  computeInventorySummary,
+} from "../services/valuationService.js";
+import {
+  notifyInventoryUpdated,
+  notifyProductUpdated,
+  notifyVendorPurchaseCreated,
+} from "../services/realtimeService.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
 
@@ -14,6 +29,73 @@ export const calculateStatus = (stock, reorderPoint = 10) => {
   if (stock <= 0) return "out_of_stock";
   if (stock <= reorderPoint) return "low_stock";
   return "in_stock";
+};
+
+const PRODUCT_SYNC_POPULATE = {
+  path: "product",
+  select:
+    "title brand vendor category subCategory warehouse price originalPrice offerPrice deliveryCharge description specifications faqs images isActive variants attributes paidAmount purchasedStock stock",
+  populate: { path: "category", select: "name code" },
+};
+
+const cleanImageUrls = (arr) =>
+  (Array.isArray(arr) ? arr : []).filter(
+    (img) => typeof img === "string" && img.trim() && !img.includes("placehold.co")
+  );
+
+// Ensure linked inventory items present the exact same shared edit fields as their linked Product
+const applyLinkedProductOverlay = (invObj) => {
+  const p = invObj?.product;
+  if (!p || typeof p !== "object") return invObj;
+
+  if (p.title) invObj.title = p.title;
+  if (p.brand) invObj.brand = p.brand;
+  if (p.vendor) invObj.vendor = p.vendor;
+
+  if (p.category && typeof p.category === "object") {
+    invObj.category = p.category;
+    if (p.category.name) invObj.categoryName = p.category.name;
+    if (p.category.code !== undefined) invObj.categoryCode = p.category.code || "";
+  } else if (p.category) {
+    invObj.category = p.category;
+  }
+
+  if (p.subCategory !== undefined) {
+    invObj.subCategory = p.subCategory || "";
+  }
+
+  if (p.warehouse && String(p.warehouse).trim()) {
+    invObj.warehouse = p.warehouse;
+  }
+
+  if (p.deliveryCharge !== undefined && p.deliveryCharge !== null) {
+    invObj.deliveryCharge = Number(p.deliveryCharge) || 0;
+  }
+
+  if (p.description !== undefined) {
+    invObj.description = p.description ?? "";
+  }
+
+  if (Array.isArray(p.specifications)) {
+    invObj.specifications = p.specifications;
+  }
+
+  if (Array.isArray(p.faqs)) {
+    invObj.faqs = p.faqs;
+  }
+
+  const prodImgs = cleanImageUrls(p.images);
+  const invImgs = cleanImageUrls(invObj.images);
+  invObj.images = prodImgs.length > 0 ? prodImgs : invImgs;
+
+  const activeFirstVar =
+    (Array.isArray(p.variants) && (p.variants.find((v) => v.isActive !== false) || p.variants[0])) || null;
+  if (activeFirstVar && activeFirstVar.sellingPrice !== undefined && activeFirstVar.sellingPrice !== null) {
+    invObj.price = Number(activeFirstVar.sellingPrice) || 0;
+  }
+
+  invObj.isActive = p.isActive !== false;
+  return invObj;
 };
 
 // Helper to sync product/inventory FAQs to the CMS FAQ collection
@@ -146,33 +228,80 @@ export const getInventory = asyncHandler(async (req, res) => {
 
     const inventory = await Inventory.find(filter)
       .populate("category", "name code")
-      .populate("product", "title isActive variants attributes images price paidAmount warehouse purchasedStock")
+      .populate(PRODUCT_SYNC_POPULATE)
       .sort({ createdAt: -1 });
 
-    // Live sync inventory stock from product variants if linked
-    for (const inv of inventory) {
-      if (inv.product && Array.isArray(inv.product.variants) && inv.product.variants.length > 0) {
-        const liveTotalStock = inv.product.variants
-          .filter((v) => v.isActive !== false)
-          .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+    // Live sync inventory stock from product variants if linked, then enrich with centralized valuation & authoritative payment ledger
+    const descriptors = [];
+    const preparedItems = inventory.map((inv) => {
+      const invObj = inv.toObject ? inv.toObject() : { ...inv };
+      const valuation = computeItemValuation(invObj, invObj.product);
+      applyLinkedProductOverlay(invObj);
 
-        if (inv.currentStock !== liveTotalStock) {
-          inv.currentStock = liveTotalStock;
-          inv.status = calculateStatus(liveTotalStock, inv.reorderPoint);
+      if (invObj.product && Array.isArray(invObj.product.variants) && invObj.product.variants.length > 0) {
+        const liveTotalStock = valuation.currentAvailableStock;
+        if (invObj.currentStock !== liveTotalStock) {
+          invObj.currentStock = liveTotalStock;
+          invObj.status = calculateStatus(liveTotalStock, invObj.reorderPoint);
           Inventory.updateOne(
-            { _id: inv._id },
-            { $set: { currentStock: liveTotalStock, status: inv.status } }
+            { _id: invObj._id },
+            { $set: { currentStock: liveTotalStock, status: invObj.status } }
           ).catch((e) => console.error("Error background syncing inventory stock:", e));
         }
       }
-    }
+
+      const skus = [
+        invObj.sku,
+        ...((invObj.product?.variants || []).map((v) => v.sku).filter(Boolean)),
+      ].filter(Boolean);
+
+      descriptors.push({
+        key: String(invObj._id),
+        productId: invObj.product?._id || invObj.product || null,
+        inventoryId: invObj._id,
+        skus,
+        title: invObj.title,
+        payableAmount: valuation.totalPurchasedValue,
+      });
+
+      return { invObj, valuation };
+    });
+
+    const paymentsMap = await computeAuthoritativePaymentsMap(descriptors);
+
+    const enrichedInventory = preparedItems.map(({ invObj, valuation }) => {
+      const payInfo = paymentsMap.get(String(invObj._id)) || {
+        paidAmount: 0,
+        pendingAmount: valuation.totalPurchasedValue,
+        paymentStatus: "Unpaid",
+        paymentTransactionsCount: 0,
+      };
+      return {
+        ...invObj,
+        legacyPaidAmount: Number(invObj.paidAmount || 0),
+        paidAmount: payInfo.paidAmount,
+        pendingAmount: payInfo.pendingAmount,
+        paymentStatus: payInfo.paymentStatus,
+        paymentTransactionsCount: payInfo.paymentTransactionsCount,
+        valuation,
+        sellingValuation: valuation.sellingValuation,
+        purchaseCostValuation: valuation.purchaseCostValuation,
+        inventoryValuation: valuation.inventoryValuation,
+        priceDisplay: valuation.priceDisplay,
+        weightedAvgSellingPrice: valuation.weightedAvgSellingPrice,
+        variantValuations: valuation.variantValuations,
+      };
+    });
+
+    const summary = computeInventorySummary(enrichedInventory);
 
     res.status(200).json({
       success: true,
-      count: inventory.length,
-      inventory,
-      items: inventory,
-      data: inventory,
+      count: enrichedInventory.length,
+      summary,
+      inventory: enrichedInventory,
+      items: enrichedInventory,
+      data: enrichedInventory,
     });
   } catch (error) {
     console.error("Get inventory error:", error);
@@ -247,7 +376,12 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       return res.status(400).json({ success: false, message: `SKU "${itemSku}" already exists in inventory` });
     }
 
-    const stockQty = Number(currentStock ?? stock ?? 0);
+    const purchasedQty = Math.max(0, Number(req.body.purchasedQuantity ?? req.body.purchasedStock ?? currentStock ?? stock ?? 0) || 0);
+    const receivedQty =
+      req.body.receivedQuantity !== undefined && req.body.receivedQuantity !== null && req.body.receivedQuantity !== ""
+        ? Math.max(0, Math.min(purchasedQty || Number(req.body.receivedQuantity), Number(req.body.receivedQuantity) || 0))
+        : (req.body.purchaseStatus === "ordered" ? 0 : purchasedQty);
+    const stockQty = receivedQty;
     const reorder = Number(reorderPoint ?? 10);
     const max = Number(maxCapacity ?? maxStock ?? 100);
 
@@ -310,7 +444,8 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       subCategoryCode: resolvedSubCategoryCode,
       warehouse: warehouse || "Central Hub - Mumbai",
       currentStock: stockQty,
-      purchasedStock: stockQty,
+      purchasedStock: purchasedQty,
+      receivedStock: receivedQty,
       reorderPoint: reorder,
       maxCapacity: max,
       price: Number(price) || 0,
@@ -323,16 +458,83 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       status: calculateStatus(stockQty, reorder),
       isAddedToProducts: false,
       product: null,
-      movements: [
-        {
-          type: "in",
-          units: stockQty,
-          reason: req.body.reason || (resolvedVendorId ? "Supplier shipment from vendor" : "Initial warehouse intake"),
-          by: req.user?.name || "Admin User",
-          date: new Date(),
-        },
-      ],
+      movements: stockQty > 0
+        ? [
+            buildMovementEntry({
+              type: "in",
+              movementCategory: req.body.source === "vendor_purchase" ? "purchase_received" : "manual_adjustment",
+              units: stockQty,
+              previousQuantity: 0,
+              newQuantity: stockQty,
+              sku: itemSku,
+              warehouse: warehouse || "Central Hub - Mumbai",
+              reason: req.body.reason || (resolvedVendorId ? "Supplier shipment from vendor" : "Initial warehouse intake"),
+              notes: (req.body.notes || "").trim(),
+              paymentAmount: Math.max(0, roundMoney(req.body.initialPaidAmount ?? paidAmount ?? 0)),
+              paymentMethod: req.body.paymentMethod || "",
+              adminUserId: req.user?._id || null,
+              by: req.user?.name || "Admin User",
+            }),
+          ]
+        : [],
     });
+
+    // Record immutable VendorPurchaseHistory ONLY when product is purchased from the Vendor page
+    let purchaseHistoryDoc = null;
+    if (req.body.source === "vendor_purchase" && resolvedVendorId && purchasedQty > 0) {
+      try {
+        const unitPrice = roundMoney(price || 0);
+        const initialPaid = Math.max(0, roundMoney(req.body.initialPaidAmount ?? paidAmount ?? 0));
+        const purchaseStatus =
+          receivedQty <= 0
+            ? "ordered"
+            : receivedQty < purchasedQty
+              ? "partially_received"
+              : "received";
+        purchaseHistoryDoc = await VendorPurchaseHistory.create({
+          vendor: resolvedVendorId,
+          vendorName: resolvedBrand || brand || "Vendor",
+          inventory: newItem._id,
+          product: null,
+          productName: itemTitle,
+          sku: itemSku,
+          warehouse: newItem.warehouse,
+          quantity: purchasedQty,
+          purchasedQuantity: purchasedQty,
+          receivedQuantity: receivedQty,
+          receipts:
+            receivedQty > 0
+              ? [
+                  {
+                    quantity: receivedQty,
+                    warehouse: newItem.warehouse,
+                    receivedAt: new Date(),
+                    receivedBy: req.user?.name || "Admin User",
+                    adminUserId: req.user?._id || null,
+                    notes: (req.body.notes || "").trim(),
+                  },
+                ]
+              : [],
+          unitPrice,
+          totalCost: roundMoney(purchasedQty * unitPrice),
+          currency: "AED",
+          paymentAmount: initialPaid,
+          paymentMethod: req.body.paymentMethod || "Bank Transfer",
+          purchaseStatus,
+          source: "vendor_purchase",
+          reason: req.body.reason || "Vendor product purchase",
+          notes: (req.body.notes || "").trim(),
+          recordedBy: req.user?.name || "Admin User",
+          adminUserId: req.user?._id || null,
+          purchaseDate: new Date(),
+        });
+        cacheService.invalidateVendor(resolvedVendorId);
+        notifyVendorPurchaseCreated(resolvedVendorId, purchaseHistoryDoc);
+      } catch (phErr) {
+        console.error("Failed to record vendor purchase history on create:", phErr);
+      }
+    }
+    cacheService.invalidateInventory(newItem._id);
 
     // Notify realtime listeners
     try {
@@ -364,6 +566,7 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
       success: true,
       message: "Product added to inventory successfully!",
       item: newItem,
+      purchaseHistory: purchaseHistoryDoc,
     });
   } catch (error) {
     console.error("Create inventory error:", error);
@@ -372,85 +575,42 @@ export const createInventoryItem = asyncHandler(async (req, res) => {
 });
 
 // @desc    Adjust inventory stock level (In / Out)
-// @route   PUT /api/inventory/:id/adjust
+// @route   PUT/POST /api/inventory/:id/adjust
 export const adjustStock = asyncHandler(async (req, res) => {
   try {
-    const { type, units, reason, by } = req.body;
-    const qty = Number(units) || 0;
+    const idempotencyKey = String(
+      req.body.idempotencyKey || req.headers["x-idempotency-key"] || ""
+    ).trim();
 
-    if (qty <= 0) {
-      return res.status(400).json({ success: false, message: "Units must be greater than zero" });
-    }
-
-    const item = await Inventory.findById(req.params.id);
-    if (!item) {
-      return res.status(404).json({ success: false, message: "Inventory item not found" });
-    }
-
-    const newStock = type === "in" ? item.currentStock + qty : Math.max(0, item.currentStock - qty);
-    item.currentStock = newStock;
-    item.status = calculateStatus(newStock, item.reorderPoint);
-
-    // If reason is "Supplier shipment", mark this intake as additional vendor purchase history
-    const isSupplierShipment = type === "in" && String(reason || "").toLowerCase().includes("supplier shipment");
-    if (isSupplierShipment) {
-      item.purchasedStock = (Number(item.purchasedStock) || Number(item.currentStock - qty) || 0) + qty;
-    }
-
-    item.movements.unshift({
-      type,
-      units: qty,
-      reason: reason || "Manual stock adjustment",
-      by: by || "Admin User",
-      date: new Date(),
+    const result = await adjustInventoryStockService({
+      inventoryId: req.params.id,
+      type: req.body.type,
+      units: req.body.units,
+      reason: req.body.reason,
+      notes: req.body.notes,
+      paymentAmount: req.body.paymentAmount,
+      paymentMethod: req.body.paymentMethod,
+      targetWarehouse: req.body.targetWarehouse,
+      variantId: req.body.variantId || null,
+      variantSku: req.body.variantSku || "",
+      idempotencyKey,
+      by: req.body.by || req.user?.name || "Admin User",
+      adminUserId: req.user?._id || null,
     });
-
-    await item.save();
-
-    // If this inventory item is linked to a live store Product, sync the product variant stock as well
-    const productFilter = item.product
-      ? { $or: [{ _id: item.product }, { inventory: item._id }, { "variants.sku": item.sku }] }
-      : { $or: [{ inventory: item._id }, { "variants.sku": item.sku }] };
-
-    const updateFields = { $set: { "variants.0.currentStock": newStock } };
-    if (isSupplierShipment) {
-      updateFields.$inc = { purchasedStock: qty };
-    }
-
-    await Product.updateMany(
-      productFilter,
-      updateFields
-    );
-
-    // Real-time synchronization event for stock adjustment
-    notifyInventoryUpdated({
-      productId: item.product || null,
-      sku: item.sku,
-      currentStock: newStock,
-      reorderPoint: item.reorderPoint || 10,
-      title: item.title,
-    });
-
-    // Sync stock with warehouse
-    if (item.warehouse) {
-      try {
-        const delta = type === "in" ? qty : -qty;
-        await Warehouse.findOneAndUpdate(
-          { $or: [{ name: item.warehouse }, { code: item.warehouse }] },
-          { $inc: { currentOccupancy: delta } }
-        );
-      } catch (whErr) {
-        console.error("Failed to update warehouse occupancy on adjust:", whErr);
-      }
-    }
 
     res.status(200).json({
       success: true,
-      message: "Stock adjusted successfully",
-      item,
+      duplicate: result.duplicate,
+      message: result.duplicate
+        ? "Duplicate stock adjustment ignored; returning current inventory state."
+        : "Stock adjusted successfully",
+      item: result.item,
+      movement: result.movement,
+      purchaseHistory: result.purchaseHistory,
+      payment: result.payment,
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }
 });
 
@@ -459,12 +619,50 @@ export const adjustStock = asyncHandler(async (req, res) => {
 export const getInventoryItem = asyncHandler(async (req, res) => {
   try {
     const item = await Inventory.findById(req.params.id)
-      .populate("category", "name")
-      .populate("product", "title isActive");
+      .populate("category", "name code")
+      .populate(PRODUCT_SYNC_POPULATE);
     if (!item) {
       return res.status(404).json({ success: false, message: "Inventory item not found" });
     }
-    res.status(200).json({ success: true, item });
+    const invObj = item.toObject ? item.toObject() : { ...item };
+    const valuation = computeItemValuation(invObj, invObj.product);
+    applyLinkedProductOverlay(invObj);
+    const skus = [invObj.sku, ...((invObj.product?.variants || []).map((v) => v.sku).filter(Boolean))].filter(Boolean);
+    const payMap = await computeAuthoritativePaymentsMap([
+      {
+        key: String(invObj._id),
+        productId: invObj.product?._id || invObj.product || null,
+        inventoryId: invObj._id,
+        skus,
+        title: invObj.title,
+        payableAmount: valuation.totalPurchasedValue,
+      },
+    ]);
+    const payInfo = payMap.get(String(invObj._id)) || {
+      paidAmount: 0,
+      pendingAmount: valuation.totalPurchasedValue,
+      paymentStatus: "Unpaid",
+      paymentTransactionsCount: 0,
+    };
+
+    res.status(200).json({
+      success: true,
+      item: {
+        ...invObj,
+        legacyPaidAmount: Number(invObj.paidAmount || 0),
+        paidAmount: payInfo.paidAmount,
+        pendingAmount: payInfo.pendingAmount,
+        paymentStatus: payInfo.paymentStatus,
+        paymentTransactionsCount: payInfo.paymentTransactionsCount,
+        valuation,
+        sellingValuation: valuation.sellingValuation,
+        purchaseCostValuation: valuation.purchaseCostValuation,
+        inventoryValuation: valuation.inventoryValuation,
+        priceDisplay: valuation.priceDisplay,
+        weightedAvgSellingPrice: valuation.weightedAvgSellingPrice,
+        variantValuations: valuation.variantValuations,
+      },
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -479,9 +677,14 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
       return res.status(404).json({ success: false, message: "Inventory item not found" });
     }
 
+    const previousTitle = item.title;
+    const previousWarehouse = item.warehouse;
+    const previousVendor = item.vendor;
+
+    // Note: `currentStock` and `paidAmount` are intentionally excluded — stock changes only via Adjust, payments only via VendorPayment ledger.
     const allowed = [
-      "title", "brand", "warehouse", "category", "categoryName", "categoryCode", "subCategory", "subCategoryCode",
-      "price", "paidAmount", "deliveryCharge", "description", "specifications",
+      "title", "brand", "warehouse", "categoryName", "categoryCode", "subCategory", "subCategoryCode",
+      "price", "deliveryCharge", "description", "specifications",
       "faqs", "images", "reorderPoint", "maxCapacity"
     ];
 
@@ -490,6 +693,73 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
         item[field] = req.body[field];
       }
     });
+
+    if (req.body.images !== undefined) {
+      item.images = cleanImageUrls(req.body.images);
+    }
+
+    // Resolve Category ObjectId + Name + Codes cleanly (supports ID or category name string)
+    if (req.body.category !== undefined || req.body.categoryName !== undefined || req.body.subCategory !== undefined) {
+      let resolvedCatObj = null;
+      const rawCat = req.body.category ?? req.body.categoryName;
+      if (rawCat) {
+        if (mongoose.Types.ObjectId.isValid(rawCat)) {
+          resolvedCatObj = await Category.findById(rawCat);
+        } else {
+          const cleanCat = String(rawCat).trim();
+          resolvedCatObj = await Category.findOne({
+            $or: [
+              { name: { $regex: new RegExp(`^${escapeRegex(cleanCat)}$`, "i") } },
+              { slug: { $regex: new RegExp(`^${escapeRegex(cleanCat)}$`, "i") } },
+            ],
+          });
+        }
+      } else if (item.category) {
+        resolvedCatObj = await Category.findById(item.category);
+      }
+
+      if (resolvedCatObj) {
+        item.category = resolvedCatObj._id;
+        item.categoryName = resolvedCatObj.name;
+        item.categoryCode = resolvedCatObj.code || "";
+        const subName = String(item.subCategory || "").trim();
+        if (subName) {
+          const matchedSub = resolvedCatObj.subCategories?.find(
+            (sc) =>
+              (sc.name || "").toLowerCase() === subName.toLowerCase() ||
+              (sc.slug || "").toLowerCase() === subName.toLowerCase()
+          );
+          item.subCategoryCode = matchedSub?.code || "";
+        } else {
+          item.subCategoryCode = "";
+        }
+      }
+    }
+
+    // Keep item.vendor ObjectId synced when brand/vendor is edited
+    if (req.body.brand !== undefined || req.body.vendor !== undefined) {
+      const vendorLookup = (req.body.vendor || req.body.brand || "").toString().trim();
+      if (vendorLookup) {
+        if (mongoose.Types.ObjectId.isValid(vendorLookup)) {
+          item.vendor = new mongoose.Types.ObjectId(vendorLookup);
+          const matchedVendor = await Vendor.findById(item.vendor).select("storeName name");
+          if (matchedVendor && !req.body.brand) {
+            item.brand = matchedVendor.storeName || matchedVendor.name || item.brand;
+          }
+        } else {
+          const matchedVendor = await Vendor.findOne({
+            $or: [
+              { storeName: { $regex: new RegExp(`^${escapeRegex(vendorLookup)}$`, "i") } },
+              { name: { $regex: new RegExp(`^${escapeRegex(vendorLookup)}$`, "i") } },
+            ],
+          });
+          if (matchedVendor) {
+            item.vendor = matchedVendor._id;
+            item.brand = matchedVendor.storeName || matchedVendor.name || vendorLookup;
+          }
+        }
+      }
+    }
 
     if (req.body.faqs !== undefined && Array.isArray(req.body.faqs)) {
       item.faqs = req.body.faqs
@@ -510,32 +780,168 @@ export const updateInventoryItem = asyncHandler(async (req, res) => {
       }
     }
 
-    if (req.body.currentStock !== undefined) {
-      item.currentStock = Number(req.body.currentStock);
-      item.status = calculateStatus(item.currentStock, item.reorderPoint);
-    }
+    // Stock quantity can ONLY be modified through the Adjust Stock endpoint (never via Edit)
+    item.status = calculateStatus(item.currentStock, item.reorderPoint);
 
     await item.save();
 
-    // Also sync linked product if exists
-    const updates = {};
-    if (req.body.title) updates.title = req.body.title;
-    if (req.body.brand) updates.brand = req.body.brand;
-    if (req.body.description) updates.description = req.body.description;
-    if (req.body.faqs !== undefined) updates.faqs = item.faqs;
-    if (req.body.warehouse) {
-      updates.warehouse = req.body.warehouse;
-      updates["variants.0.warehouse"] = req.body.warehouse;
+    // Update warehouse occupancies if warehouse moved
+    if (
+      req.body.warehouse &&
+      previousWarehouse &&
+      item.warehouse !== previousWarehouse &&
+      Number(item.currentStock) > 0
+    ) {
+      try {
+        await Warehouse.findOneAndUpdate(
+          { $or: [{ name: previousWarehouse }, { code: previousWarehouse }] },
+          { $inc: { currentOccupancy: -Number(item.currentStock) } }
+        );
+        await Warehouse.findOneAndUpdate(
+          { $or: [{ name: item.warehouse }, { code: item.warehouse }] },
+          { $inc: { currentOccupancy: Number(item.currentStock) } }
+        );
+      } catch (whErr) {
+        console.error("Failed to sync warehouse occupancy on inventory edit:", whErr);
+      }
     }
-    if (req.body.price !== undefined) updates["variants.0.sellingPrice"] = Number(req.body.price);
-    if (req.body.currentStock !== undefined) updates["variants.0.currentStock"] = Number(req.body.currentStock);
 
-    if (Object.keys(updates).length > 0) {
-      const productFilter = item.product
-        ? { $or: [{ _id: item.product }, { inventory: item._id }, { "variants.sku": item.sku }] }
-        : { $or: [{ inventory: item._id }, { "variants.sku": item.sku }] };
-      await Product.updateMany(productFilter, { $set: updates });
+    // Sync ALL shared Inventory Edit fields bidirectionally to linked Product(s)
+    const productOrConditions = [
+      ...(item.product ? [{ _id: item.product }] : []),
+      { inventory: item._id },
+      ...(item.sku ? [{ "variants.sku": item.sku }] : []),
+      ...(previousTitle
+        ? [{ title: { $regex: new RegExp(`^${escapeRegex(previousTitle.trim())}$`, "i") } }]
+        : []),
+      ...(item.title && item.title !== previousTitle
+        ? [{ title: { $regex: new RegExp(`^${escapeRegex(item.title.trim())}$`, "i") } }]
+        : []),
+    ];
+
+    const matchedProducts = await Product.find({ $or: productOrConditions });
+    if (matchedProducts.length > 0) {
+      const normalizedStatusInput = String(req.body.status || "").trim().toLowerCase();
+      for (const prod of matchedProducts) {
+        let prodChanged = false;
+        if (req.body.title !== undefined && prod.title !== item.title) {
+          prod.title = item.title;
+          prodChanged = true;
+        }
+        if (req.body.brand !== undefined || req.body.vendor !== undefined) {
+          prod.brand = item.brand;
+          if (item.vendor) {
+            prod.vendor = item.vendor;
+            if (Array.isArray(prod.variants)) {
+              prod.variants.forEach((v) => {
+                v.currentVendor = item.vendor;
+              });
+              prod.markModified("variants");
+            }
+          }
+          prodChanged = true;
+        }
+        if (item.category && (req.body.category !== undefined || req.body.categoryName !== undefined)) {
+          prod.category = item.category;
+          prodChanged = true;
+        }
+        if (req.body.subCategory !== undefined) {
+          prod.subCategory = item.subCategory || "";
+          prodChanged = true;
+        }
+        if (req.body.warehouse !== undefined && item.warehouse) {
+          prod.warehouse = item.warehouse;
+          if (Array.isArray(prod.variants)) {
+            prod.variants.forEach((v) => {
+              v.warehouse = item.warehouse;
+            });
+            prod.markModified("variants");
+          }
+          prodChanged = true;
+        }
+        if (req.body.deliveryCharge !== undefined) {
+          prod.deliveryCharge = Number(item.deliveryCharge) || 0;
+          prodChanged = true;
+        }
+        if (req.body.description !== undefined) {
+          prod.description = item.description ?? "";
+          prodChanged = true;
+        }
+        if (req.body.specifications !== undefined) {
+          prod.specifications = item.specifications;
+          prodChanged = true;
+        }
+        if (req.body.faqs !== undefined) {
+          prod.faqs = item.faqs;
+          prodChanged = true;
+        }
+        if (req.body.images !== undefined) {
+          const cleanImgs = cleanImageUrls(item.images);
+          if (cleanImgs.length > 0) {
+            prod.images = cleanImgs;
+          } else {
+            prod.images = ["https://placehold.co/300x300?text=No+Image"];
+          }
+          prodChanged = true;
+        }
+        if (normalizedStatusInput) {
+          if (normalizedStatusInput === "pending") {
+            prod.isActive = false;
+            prodChanged = true;
+          } else if (["approved", "in stock", "in_stock", "low stock", "low_stock"].includes(normalizedStatusInput)) {
+            prod.isActive = true;
+            prodChanged = true;
+          }
+        }
+        // Only sync scalar price from Inventory Edit to single-variant products (never overwrite multi-variant prices!)
+        if (req.body.price !== undefined && (!Array.isArray(prod.variants) || prod.variants.length <= 1)) {
+          const newPrice = Number(req.body.price);
+          if (!isNaN(newPrice) && newPrice >= 0) {
+            if (Array.isArray(prod.variants) && prod.variants.length === 1) {
+              prod.variants[0].sellingPrice = newPrice;
+              if (prod.variants[0].compareAtPrice && prod.variants[0].compareAtPrice > newPrice) {
+                prod.originalPrice = prod.variants[0].compareAtPrice;
+                prod.offerPrice = newPrice;
+              } else {
+                prod.variants[0].compareAtPrice = null;
+                prod.originalPrice = newPrice;
+                prod.offerPrice = null;
+              }
+              prod.markModified("variants");
+            } else {
+              prod.originalPrice = newPrice;
+              prod.offerPrice = null;
+            }
+            prodChanged = true;
+          }
+        }
+        if (!prod.inventory) {
+          prod.inventory = item._id;
+          prodChanged = true;
+        }
+        if (prodChanged) {
+          await prod.save();
+          cacheService.invalidateProduct(prod._id);
+          notifyProductUpdated(prod);
+        }
+      }
+      if (!item.product) {
+        item.product = matchedProducts[0]._id;
+        item.isAddedToProducts = true;
+        await item.save();
+      }
     }
+
+    cacheService.invalidateInventory(item._id);
+    if (previousVendor && String(previousVendor) !== String(item.vendor || "")) {
+      cacheService.invalidateVendor(previousVendor);
+    }
+    if (item.vendor) cacheService.invalidateVendor(item.vendor);
+    notifyInventoryUpdated({
+      inventoryId: item._id,
+      productId: item.product || null,
+      currentStock: item.currentStock,
+    });
 
     res.status(200).json({ success: true, item });
   } catch (error) {
@@ -551,6 +957,8 @@ export const resetInventoryProductStatus = asyncHandler(async (req, res) => {
     if (!item) {
       return res.status(404).json({ success: false, message: "Inventory item not found" });
     }
+
+    const previousTitle = item.title;
 
     // Delete the associated product from the catalog
     if (item.product) {

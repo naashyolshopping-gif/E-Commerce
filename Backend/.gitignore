@@ -1,4 +1,11 @@
 .env
+.env.local
 node_modules/
 dist/
 build/
+backups/
+uploads/*
+*.log
+.DS_Store
+Thumbs.db
+

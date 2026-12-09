@@ -424,10 +424,14 @@ function PromoCarouselSection({ section }: { section: any }) {
   const sectionTitle = section?.heading || section?.title || section?.name;
 
   return (
-    <section className="promo-carousel-container flash-deals-carousel py-6 sm:py-8 md:py-12 bg-transparent w-full overflow-hidden">
+    <section
+      className={`promo-carousel-container flash-deals-carousel py-6 sm:py-8 md:py-10 bg-transparent w-full ${
+        items.length > 3 ? "pb-12 sm:pb-14" : ""
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {sectionTitle && (
-          <div className="mb-3 sm:mb-6 md:mb-8">
+          <div className="mb-4 sm:mb-6">
             <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground">
               {sectionTitle}
             </h2>
@@ -1485,7 +1489,7 @@ function CategoryProductsSection({ section }: { section: any }) {
                     {product.inStock === false ? "Out of Stock" : "Add to Cart"}
                   </Button>
                   <Button
-                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-bold border-0 px-0.5 sm:px-1 shadow-sm truncate rounded-lg"
+                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-bold border-0 px-1.5 shadow-sm rounded-lg inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
                     disabled={product.inStock === false}
                     onClick={async (e) => {
                       e.preventDefault();
@@ -1514,7 +1518,6 @@ function CategoryProductsSection({ section }: { section: any }) {
                       }
                     }}
                   >
-                    <Zap className="size-2.5 sm:size-3 mr-0.5 inline shrink-0 fill-white" />
                     Buy Now
                   </Button>
                 </div>
@@ -1707,7 +1710,7 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                     {product.inStock === false ? "Out of Stock" : "Add to Cart"}
                   </Button>
                   <Button
-                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-bold border-0 px-0.5 sm:px-1 shadow-sm truncate rounded-lg"
+                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-6 xs:h-7 sm:h-8 text-[9px] xs:text-[10px] sm:text-xs font-bold border-0 px-1.5 shadow-sm rounded-lg inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
                     disabled={product.inStock === false}
                     onClick={async (e) => {
                       e.preventDefault();
@@ -1736,7 +1739,6 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                       }
                     }}
                   >
-                    <Zap className="size-2.5 sm:size-3 mr-0.5 inline shrink-0 fill-white" />
                     Buy Now
                   </Button>
                 </div>

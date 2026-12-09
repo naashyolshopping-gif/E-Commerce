@@ -38,12 +38,13 @@
 	}
 
 	.notification-scrollbar {
-		scrollbar-color: rgba(249, 115, 22, 0.4) transparent;
-		scrollbar-width: thin;
+		scrollbar-color: rgba(249, 115, 22, 0.4) transparent !important;
+		scrollbar-width: thin !important;
 	}
 
 	.notification-scrollbar::-webkit-scrollbar {
-		width: 4px;
+		display: block !important;
+		width: 4px !important;
 	}
 
 	.notification-scrollbar::-webkit-scrollbar-track {
@@ -59,6 +60,37 @@
 	.notification-scrollbar::-webkit-scrollbar-thumb:hover {
 		background: rgba(249, 115, 22, 0.7);
 	}
+}
+
+/* Minimal Small Scrollbar for All Admin Dropdown Menus (overrides global scrollbar hiding) */
+.admin-dropdown-scroll {
+	scrollbar-width: thin !important;
+	scrollbar-color: rgba(156, 163, 175, 0.55) transparent !important;
+	-ms-overflow-style: auto !important;
+	overscroll-behavior: contain;
+	overflow-y: auto !important;
+	overflow-x: hidden;
+}
+
+.admin-dropdown-scroll::-webkit-scrollbar {
+	display: block !important;
+	width: 4px !important;
+	height: 4px !important;
+}
+
+.admin-dropdown-scroll::-webkit-scrollbar-track {
+	background: transparent !important;
+	margin: 4px 0;
+}
+
+.admin-dropdown-scroll::-webkit-scrollbar-thumb {
+	background: rgba(156, 163, 175, 0.55) !important;
+	border-radius: 9999px !important;
+	transition: background 0.15s ease;
+}
+
+.admin-dropdown-scroll::-webkit-scrollbar-thumb:hover {
+	background: rgba(249, 115, 22, 0.75) !important;
 }
 
 /* Toast Close Button & Visibility */

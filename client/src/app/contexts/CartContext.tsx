@@ -4,6 +4,14 @@ import { createContext, useContext, useState, useEffect, useCallback, useMemo, u
 import { useAuth } from "./AuthContext";
 import { cartApi } from "@/services/api";
 
+export interface ProductReferralConfig {
+  enabled?: boolean;
+  customerDiscountType?: string;
+  customerDiscountValue?: number;
+  referrerRewardType?: string;
+  referrerRewardValue?: number;
+}
+
 export interface CartItem {
   id: string; // Product ID
   sku: string; // Variant SKU
@@ -14,6 +22,7 @@ export interface CartItem {
   deliveryCharge?: number;
   variant?: any;
   productReferralCode?: string | null;
+  productReferral?: ProductReferralConfig | null;
 }
 
 interface CartContextType {
@@ -55,6 +64,7 @@ function mapApiItemToCartItem(apiItem: any): CartItem {
     deliveryCharge: Number(p.deliveryCharge) || 0,
     variant: v,
     productReferralCode: apiItem.productReferralCode || null,
+    productReferral: p.productReferral || null,
   };
 }
 
@@ -135,8 +145,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       openDrawer: boolean = true
     ) => {
       const attributes = fallbackItem?.variant?.attributes;
+      const isRefEnabled = fallbackItem?.productReferral ? Boolean(fallbackItem.productReferral.enabled) : true;
       const effectivePref =
-        fallbackItem?.productReferralCode && String(fallbackItem.productReferralCode).trim()
+        isRefEnabled && fallbackItem?.productReferralCode && String(fallbackItem.productReferralCode).trim()
           ? String(fallbackItem.productReferralCode).toUpperCase().trim()
           : null;
       const previousItems = itemsRef.current;
@@ -148,7 +159,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
           if (existing) {
             return prev.map((i) =>
               i.id === productId && i.sku === sku
-                ? { ...i, quantity: i.quantity + quantity, productReferralCode: effectivePref }
+                ? {
+                    ...i,
+                    quantity: i.quantity + quantity,
+                    productReferralCode: effectivePref,
+                    productReferral: fallbackItem.productReferral ?? i.productReferral ?? null,
+                  }
                 : i
             );
           }

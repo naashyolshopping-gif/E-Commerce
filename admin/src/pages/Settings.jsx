@@ -43,6 +43,7 @@ function CustomSelect({ label, options, value, onChange, disabled }) {
       </div>
       {open && !disabled && (
         <div
+          className="admin-dropdown-scroll"
           style={{
             position: "absolute",
             top: "calc(100% + 4px)",
@@ -53,7 +54,6 @@ function CustomSelect({ label, options, value, onChange, disabled }) {
             borderRadius: 12,
             boxShadow: "0 8px 24px rgba(0,0,0,0.10)",
             zIndex: 999,
-            overflow: "hidden",
             maxHeight: 240,
             overflowY: "auto",
           }}
@@ -218,6 +218,10 @@ export default function SettingsPage() {
   // Single VAT / Tax Rate Configuration
   const [taxRate, setTaxRate] = useState("5");
 
+  // Rewards Point Conversion Rate (AED value of 1 Reward Point) & Toggle
+  const [rewardPointsEnabled, setRewardPointsEnabled] = useState(true);
+  const [rewardPointValue, setRewardPointValue] = useState("1");
+
   // Cash on Delivery & Shipping Rules
   const [codOn, setCodOn] = useState(true);
   const [codCharge, setCodCharge] = useState("0");
@@ -261,6 +265,12 @@ export default function SettingsPage() {
         if (res.timezone !== undefined) setTimezone(res.timezone);
         if (res.maintenance !== undefined) setMaintenance(Boolean(res.maintenance));
         if (res.taxRate !== undefined) setTaxRate(String(res.taxRate));
+        if (res.rewardPointsEnabled !== undefined) {
+          setRewardPointsEnabled(res.rewardPointsEnabled !== false);
+        }
+        if (res.rewardPointValue !== undefined && Number(res.rewardPointValue) > 0) {
+          setRewardPointValue(String(res.rewardPointValue));
+        }
         if (res.codOn !== undefined) setCodOn(res.codOn !== false);
         if (res.codCharge !== undefined) setCodCharge(String(res.codCharge));
         if (res.shippingOn !== undefined) setShippingOn(res.shippingOn !== false);
@@ -276,6 +286,12 @@ export default function SettingsPage() {
   }, []);
 
   const handleSaveSettings = async () => {
+    const parsedPointRate = Number(rewardPointValue);
+    if (rewardPointsEnabled && (isNaN(parsedPointRate) || parsedPointRate <= 0)) {
+      toast.error("Rewards point conversion rate must be greater than 0 AED");
+      return;
+    }
+    const safePointRate = !isNaN(parsedPointRate) && parsedPointRate > 0 ? parsedPointRate : 1;
     setSaving(true);
     try {
       await settingsAPI.update({
@@ -287,6 +303,8 @@ export default function SettingsPage() {
         timezone,
         maintenance,
         taxRate: Number(taxRate) || 0,
+        rewardPointsEnabled,
+        rewardPointValue: safePointRate,
         codOn,
         codCharge: Number(codCharge) || 0,
         shippingOn,
@@ -435,6 +453,100 @@ export default function SettingsPage() {
               Standard UAE VAT is 5.0%. Orders will calculate tax based on this single percentage.
             </div>
           </div>
+        </Card>
+
+        {/* 2b. Rewards Point Conversion Rate */}
+        <Card>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, marginBottom: rewardPointsEnabled ? 20 : 12 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+                <div style={{ fontWeight: 700, fontSize: 19, color: "#0f172a" }}>
+                  Rewards Point Conversion Rate
+                </div>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "2px 10px",
+                    borderRadius: 999,
+                    background: rewardPointsEnabled ? "#dcfce7" : "#f1f5f9",
+                    color: rewardPointsEnabled ? "#15803d" : "#64748b",
+                  }}
+                >
+                  {rewardPointsEnabled ? "ON" : "OFF"}
+                </span>
+              </div>
+              <p style={{ fontSize: 13, color: "#64748b", margin: 0 }}>
+                Set the AED value of 1 Reward Point when customers redeem points at checkout. Toggle off to disable reward point redemption for customers.
+              </p>
+            </div>
+            <Toggle checked={rewardPointsEnabled} onChange={setRewardPointsEnabled} />
+          </div>
+
+          {rewardPointsEnabled ? (
+            <div style={{ maxWidth: 420 }}>
+              <label style={{ display: "block", fontSize: 14, fontWeight: 500, color: "#374151", marginBottom: 6 }}>
+                1 Reward Point Equals (AED)
+              </label>
+              <div style={{ position: "relative" }}>
+                <input
+                  type="number"
+                  min="0.001"
+                  step="any"
+                  value={rewardPointValue}
+                  onChange={(e) => setRewardPointValue(e.target.value)}
+                  placeholder="1"
+                  className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  style={{
+                    width: "100%",
+                    borderRadius: 10,
+                    border: "1px solid #d1d5db",
+                    padding: "12px 58px 12px 16px",
+                    fontSize: 15,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
+                />
+                <span style={{ position: "absolute", right: 16, top: "50%", transform: "translateY(-50%)", color: "#6b7280", fontWeight: 700, fontSize: 13 }}>
+                  AED
+                </span>
+              </div>
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: "10px 14px",
+                  borderRadius: 10,
+                  background: "#fff7ed",
+                  border: "1px solid #fed7aa",
+                  fontSize: 12.5,
+                  color: "#9a3412",
+                  fontWeight: 500,
+                }}
+              >
+                {Number(rewardPointValue) > 0 ? (
+                  <>
+                    <strong>Preview:</strong> 1 Reward Point = <strong>AED {Number(rewardPointValue)}</strong> · 100 Reward Points ={" "}
+                    <strong>AED {(100 * Number(rewardPointValue)).toFixed(2)}</strong> checkout discount.
+                  </>
+                ) : (
+                  "Enter a value greater than 0 (e.g. 0.5, 1, or 2)."
+                )}
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: "12px 16px",
+                borderRadius: 10,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                fontSize: 13,
+                color: "#64748b",
+              }}
+            >
+              Reward point redemption is currently turned <strong>OFF</strong>. Customers will not be able to apply reward points during checkout until turned back on.
+            </div>
+          )}
         </Card>
 
         {/* 3. Cash on Delivery & Shipping Rules */}

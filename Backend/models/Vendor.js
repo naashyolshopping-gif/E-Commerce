@@ -64,10 +64,22 @@ const vendorSchema = new mongoose.Schema(
 
     approvalStatus: {
       type: String,
-      enum: ["pending", "approved", "rejected"],
+      enum: ["pending", "approved", "rejected", "suspended"],
       default: "pending",
       index: true,
     },
+
+    documents: [
+      {
+        name: { type: String, required: true },
+        category: { type: String, default: "Other" },
+        type: { type: String, default: "FILE" },
+        size: { type: String, default: "" },
+        url: { type: String, required: true },
+        date: { type: String, default: "" },
+        uploadedAt: { type: Date, default: Date.now },
+      },
+    ],
 
     totalRevenue: {
       type: Number,

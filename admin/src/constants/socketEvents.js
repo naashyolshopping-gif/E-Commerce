@@ -18,6 +18,15 @@ export const SOCKET_EVENTS = {
   INVENTORY_LOW_STOCK: "inventory:low-stock",
   INVENTORY_OUT_OF_STOCK: "inventory:out-of-stock",
 
+  // Vendors & Financial Ledger
+  VENDOR_PAYMENT_RECORDED: "vendor:payment-recorded",
+  VENDOR_PAYMENT_REVERSED: "vendor:payment-reversed",
+  VENDOR_PURCHASE_CREATED: "vendor:purchase-created",
+  VENDOR_PURCHASE_UPDATED: "vendor:purchase-updated",
+
+  // Warehouses
+  WAREHOUSE_UPDATED: "warehouse:updated",
+
   // Customers
   CUSTOMER_REGISTERED: "customer:registered",
   CUSTOMER_UPDATED: "customer:updated",
@@ -50,6 +59,7 @@ export const SOCKET_ROOMS = {
   customer: (customerId) => `customer:${customerId}`,
   order: (orderId) => `order:${orderId}`,
   product: (productId) => `product:${productId}`,
+  vendor: (vendorId) => `vendor:${vendorId}`,
 };
 
 export default SOCKET_EVENTS;

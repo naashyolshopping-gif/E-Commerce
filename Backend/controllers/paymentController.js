@@ -117,32 +117,44 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
     throw new Error("Invalid payment status. Allowed: paid, pending, failed, refunded");
   }
 
-  const order = await Order.findById(id).populate("user", "name email");
-  if (!order) {
+  const existingOrder = await Order.findById(id).select("paymentStatus orderStatus user totalAmount paymentMethod");
+  if (!existingOrder) {
     res.status(404);
     throw new Error("Order not found");
   }
 
-  const oldStatus = order.paymentStatus;
-  order.paymentStatus = newStatus;
-  await order.save();
+  const oldStatus = existingOrder.paymentStatus;
+  const order = await Order.findByIdAndUpdate(
+    id,
+    { $set: { paymentStatus: newStatus } },
+    { new: true }
+  ).populate("user", "name email");
 
-  // Log transaction
-  if (order.user?._id) {
-    await logTransaction(
-      order.user._id,
-      order.totalAmount,
-      newStatus === "refunded" ? "refund" : "payment",
-      order.paymentMethod || "card",
-      newStatus === "paid" ? "completed" : newStatus,
-      `Payment status updated to ${newStatus} for order #${order._id}`,
-      order._id
-    );
+  // Log transaction (non-fatal)
+  const orderUserId = order?.user?._id || existingOrder.user;
+  if (orderUserId) {
+    try {
+      await logTransaction(
+        orderUserId,
+        order.totalAmount,
+        newStatus === "refunded" ? "refund" : "payment",
+        order.paymentMethod || "card",
+        newStatus === "paid" ? "completed" : newStatus,
+        `Payment status updated to ${newStatus} for order #${order._id}`,
+        order._id
+      );
+    } catch (txErr) {
+      console.error("Non-fatal transaction log error on payment update:", txErr);
+    }
   }
 
-  // If newly marked as paid and order is delivered, reward referrer if eligible
+  // If newly marked as paid and order is delivered, reward referrer if eligible (non-fatal)
   if (newStatus === "paid" && oldStatus !== "paid" && order.orderStatus === "delivered") {
-    await rewardReferrer(order);
+    try {
+      await rewardReferrer({ ...order.toObject(), user: orderUserId });
+    } catch (refErr) {
+      console.error("Non-fatal referral reward error on payment update:", refErr);
+    }
   }
 
   res.json({
@@ -273,11 +285,14 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
       }
     }
 
-    if (refSettings.productEnabled !== false && Number(refSettings.productCustomerDiscountValue) > 0) {
-      const isProdPercent = String(refSettings.productCustomerDiscountType || "").toLowerCase().includes("percent");
-      const val = Number(refSettings.productCustomerDiscountValue);
+    if (refSettings.productEnabled !== false) {
       for (const line of cart.items) {
         if (!line.product) continue;
+        const prodRef = line.product?.productReferral;
+        if (!prodRef?.enabled) continue;
+        const val = Math.max(0, Number(prodRef.customerDiscountValue) || 0);
+        if (val <= 0) continue;
+
         const prodIdStr = line.product._id.toString();
         const rawRefCode =
           line.productReferralCode ||
@@ -300,6 +315,7 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
         const pr = v?.sellingPrice || line.product?.offerPrice || line.product?.price || 0;
         const qty = line.quantity || 1;
         const itemTotal = pr * qty;
+        const isProdPercent = String(prodRef.customerDiscountType || "Percentage (%)").toLowerCase().includes("percent");
         customerDiscount += isProdPercent ? (itemTotal * val) / 100 : Math.min(val * qty, itemTotal);
       }
     }
@@ -316,17 +332,29 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
   const taxAmount = taxRate > 0 ? Math.round(((productSubtotalAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
   let totalAmount = productSubtotalAfterCoupon + shipping + taxAmount;
 
+  const [rewardPointSetting, rewardPointsEnabledSetting] = await Promise.all([
+    Setting.findOne({ key: "rewardPointValue" }).lean(),
+    Setting.findOne({ key: "rewardPointsEnabled" }).lean(),
+  ]);
+  const rewardPointsEnabled = rewardPointsEnabledSetting ? rewardPointsEnabledSetting.value !== false : true;
+  const pointRate =
+    rewardPointSetting && Number(rewardPointSetting.value) > 0
+      ? Number(rewardPointSetting.value)
+      : 1;
+
   const hasCustomPoints = referralPointsToUse !== undefined && referralPointsToUse !== null;
-  const reqPoints = hasCustomPoints
-    ? Number(referralPointsToUse)
-    : (useReferralPoints ? 999999 : 0);
+  const reqPoints = rewardPointsEnabled
+    ? (hasCustomPoints ? Number(referralPointsToUse) : (useReferralPoints ? 999999 : 0))
+    : 0;
   let referralDiscount = 0;
-  if (reqPoints > 0) {
+  if (rewardPointsEnabled && reqPoints > 0 && pointRate > 0) {
     const userDoc = await User.findById(req.user._id);
-    const availablePoints = Math.max(0, userDoc?.referralPoints || userDoc?.walletBalance || 0);
+    const availablePoints = Math.max(0, Number(userDoc?.referralPoints ?? userDoc?.walletBalance ?? 0));
     if (availablePoints > 0) {
-      referralDiscount = Math.min(reqPoints, availablePoints, totalAmount);
-      totalAmount = Math.max(0, totalAmount - referralDiscount);
+      const maxPointsByOrder = totalAmount / pointRate;
+      const pointsUsed = Math.round(Math.min(reqPoints, availablePoints, maxPointsByOrder) * 100) / 100;
+      referralDiscount = Math.min(totalAmount, Math.round((pointsUsed * pointRate) * 100) / 100);
+      totalAmount = Math.max(0, Math.round((totalAmount - referralDiscount) * 100) / 100);
     }
   }
 

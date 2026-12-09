@@ -6,6 +6,7 @@ import User from "../models/User.js";
 import Product from "../models/Product.js";
 import Inventory from "../models/Inventory.js";
 import { calculateStatus } from "./inventoryController.js";
+import { restoreVariantAndInventoryStock } from "../services/stockService.js";
 import { sendNotification } from "./notificationController.js";
 import { emitToAdmin } from "../utils/socket.js";
 import { notifyReturnRequested, notifyRefundUpdated } from "../services/realtimeService.js";
@@ -166,6 +167,8 @@ export const createReturn = asyncHandler(async (req, res) => {
       if (prodId) {
         processedItems.push({
           productId: prodId,
+          variantId: orderItem?.variantId || retItem.variantId || null,
+          sku: orderItem?.sku || retItem.sku || "",
           quantity: qty,
           reason: retItem.reason || reason || "Return requested",
           condition: retItem.condition || "used",
@@ -178,6 +181,8 @@ export const createReturn = asyncHandler(async (req, res) => {
     for (const oItem of order.items) {
       processedItems.push({
         productId: oItem.productId,
+        variantId: oItem.variantId || null,
+        sku: oItem.sku || "",
         quantity: oItem.quantity,
         reason: reason || "Return requested",
         condition: "used",
@@ -235,36 +240,26 @@ export const createReturn = asyncHandler(async (req, res) => {
     }
     await order.save();
 
-    // Restock returned items to inventory and warehouse
-    if (isForceReturn && Array.isArray(processedItems) && processedItems.length > 0) {
+    // Restock returned items accurately to the exact variant & inventory (and mark isStockRestored to prevent double-restock)
+    if (isForceReturn && Array.isArray(processedItems) && processedItems.length > 0 && !returnReq.isStockRestored) {
       try {
-        const Product = (await import("../models/Product.js")).default;
-        const Inventory = (await import("../models/Inventory.js")).default;
-        const Warehouse = (await import("../models/Warehouse.js")).default;
         for (const item of processedItems) {
           const qty = Number(item.quantity) || 1;
-          const prod = await Product.findById(item.productId);
-          if (prod && prod.variants && prod.variants.length > 0) {
-            prod.variants[0].currentStock = (prod.variants[0].currentStock || 0) + qty;
-            await prod.save();
-          }
-          const inv = await Inventory.findOne({
-            $or: [
-              ...(prod ? [{ product: prod._id }, { title: prod.title }] : []),
-              { _id: item.productId }
-            ]
+          await restoreVariantAndInventoryStock({
+            productId: item.productId,
+            variantId: item.variantId || null,
+            sku: item.sku || "",
+            qty,
+            movementCategory: "customer_return",
+            reason: `Force Return #${returnReq._id.toString().slice(-6).toUpperCase()} - stock returned`,
+            referenceId: String(returnReq._id),
+            adminUserId: req.user?._id || null,
+            by: req.user?.name || "Admin User",
+            isDamagedReturn: item.condition === "damaged",
           });
-          if (inv) {
-            inv.currentStock = (inv.currentStock || 0) + qty;
-            await inv.save();
-            if (inv.warehouse) {
-              await Warehouse.findOneAndUpdate(
-                { $or: [{ name: inv.warehouse }, { code: inv.warehouse }] },
-                { $inc: { currentOccupancy: qty } }
-              );
-            }
-          }
         }
+        returnReq.isStockRestored = true;
+        await returnReq.save();
       } catch (restockErr) {
         console.warn("Restock on force return notice:", restockErr);
       }
@@ -410,42 +405,29 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     } catch (_) {}
   }
 
-  // Restore inventory and product stock when return is approved or refunded
+  // Restore exact variant & inventory stock ONLY ONCE when return is verified (approved or refunded)
   if ((status === "approved" || status === "refunded") && !returnReq.isStockRestored) {
     try {
+      const orderDoc = ordId ? await Order.findById(ordId).lean() : null;
       for (const item of returnReq.items || []) {
         const qty = Number(item.quantity) || 1;
         const prodId = item.productId?._id || item.productId;
         if (prodId) {
-          const prod = await Product.findById(prodId);
-          if (prod && Array.isArray(prod.variants) && prod.variants.length > 0) {
-            prod.variants[0].currentStock = (prod.variants[0].currentStock || 0) + qty;
-            prod.markModified("variants");
-            await prod.save();
-          }
-
-          // Restore inventory stock
-          const invOrConditions = [
-            ...(prod?.inventory ? [{ _id: prod.inventory }] : []),
-            { product: prodId },
-            ...((prod?.variants || []).map((v) => v.sku).filter(Boolean).map((sku) => ({ sku }))),
-            ...(prod?.title ? [{ title: prod.title }] : []),
-          ];
-          if (invOrConditions.length > 0) {
-            const inv = await Inventory.findOne({ $or: invOrConditions });
-            if (inv) {
-              inv.currentStock = (inv.currentStock || 0) + qty;
-              inv.status = calculateStatus(inv.currentStock, inv.reorderPoint);
-              inv.movements.unshift({
-                type: "in",
-                units: qty,
-                reason: `Return #${returnReq._id.toString().slice(-6).toUpperCase()} ${status} - stock returned to inventory`,
-                by: req.user?.name || "Admin User",
-                date: new Date(),
-              });
-              await inv.save();
-            }
-          }
+          const matchedOrderLine = orderDoc?.items?.find(
+            (oi) => String(oi.productId) === String(prodId) && (!item.sku || oi.sku === item.sku)
+          );
+          await restoreVariantAndInventoryStock({
+            productId: prodId,
+            variantId: item.variantId || matchedOrderLine?.variantId || null,
+            sku: item.sku || matchedOrderLine?.sku || "",
+            qty,
+            movementCategory: "customer_return",
+            reason: `Return #${returnReq._id.toString().slice(-6).toUpperCase()} ${status} - stock returned to inventory`,
+            referenceId: String(returnReq._id),
+            adminUserId: req.user?._id || null,
+            by: req.user?.name || "Admin User",
+            isDamagedReturn: item.condition === "damaged",
+          });
         }
       }
       returnReq.isStockRestored = true;

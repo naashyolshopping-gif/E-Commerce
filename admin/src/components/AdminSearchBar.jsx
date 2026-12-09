@@ -269,7 +269,7 @@ export function AdminSearchBar() {
 
       {/* Dropdown Menu */}
       {isOpen && query.trim().length >= 2 && (
-        <div className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[460px] md:left-0 md:right-0 md:w-full top-full mt-2 bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden z-50 max-h-[70vh] sm:max-h-[480px] overflow-y-auto">
+        <div className="admin-dropdown-scroll absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[460px] md:left-0 md:right-0 md:w-full top-full mt-2 bg-white rounded-2xl shadow-2xl border border-gray-200 z-50 max-h-[70vh] sm:max-h-[480px]">
           {loading && totalResultsCount === 0 && (
             <div className="p-6 text-center text-sm text-gray-500 flex items-center justify-center gap-2">
               <Loader2 size={18} className="animate-spin text-[#F7931A]" />

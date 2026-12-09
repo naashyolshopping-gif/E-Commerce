@@ -137,7 +137,7 @@ export async function evaluateCoupon({
       coupon.applicableProducts?.[0]?.name ||
       "Selected Product";
 
-    couponType = "Product-Specific Discount";
+    couponType = isProductRule ? "Referral Discount" : "Specific Product Discount";
     targetName = prodName;
 
     if (enrichedItems.length > 0 && matching.length === 0) {
@@ -217,7 +217,9 @@ export async function evaluateCoupon({
       enrichedItems.length > 0
         ? enrichedItems.reduce((sum, it) => sum + it.price * it.quantity, 0)
         : Math.max(0, Number(subtotal) || 0);
-    couponType = "Store-wide Discount";
+    couponType = String(coupon.type || "").toLowerCase().includes("referral")
+      ? "Referral Discount"
+      : "Store-wide Discount";
     targetName = "Entire Store";
     scopeDescription = "Applied to all products in your cart";
   }

@@ -19,6 +19,14 @@ const returnSchema = new mongoose.Schema(
           ref: "Product",
           required: true,
         },
+        variantId: {
+          type: mongoose.Schema.Types.ObjectId,
+          default: null,
+        },
+        sku: {
+          type: String,
+          default: "",
+        },
         quantity: { type: Number, required: true, min: 1 },
         reason: { type: String, default: "" },
         condition: {

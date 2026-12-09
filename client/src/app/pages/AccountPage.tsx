@@ -12,6 +12,7 @@ import { Badge } from "../components/ui/badge";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import { addressesApi, ordersApi, returnsApi, reviewsApi, referralsApi, couponsApi, uploadApi, paymentsApi, authApi, settingsApi } from "../../services/api";
+import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 import { toast } from "sonner";
 import { OrdersPage } from "./OrdersPage";
 import { WishlistPage } from "./WishlistPage";
@@ -320,12 +321,10 @@ export function AccountPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select a valid image file");
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Image size must be less than 5MB");
+    const validation = validateUserImageFile(file);
+    if (!validation.valid) {
+      toast.error(validation.error || `Image size must be less than ${MAX_USER_IMAGE_SIZE_MB}MB`);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
@@ -463,7 +462,7 @@ export function AccountPage() {
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadingAvatar}
                   className="absolute -bottom-1 -right-1 size-7 md:size-8 bg-[var(--primary-color)] hover:bg-orange-600 text-white rounded-full border-2 border-white dark:border-gray-900 shadow-lg flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer disabled:opacity-50"
-                  title="Upload profile picture"
+                  title={`Upload profile picture (Max ${MAX_USER_IMAGE_SIZE_MB}MB · JPG, PNG, WebP)`}
                 >
                   <Camera className="size-3.5 md:size-4" />
                 </button>
@@ -471,7 +470,7 @@ export function AccountPage() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept={ALLOWED_USER_IMAGE_ACCEPT}
                   onChange={handleAvatarFileChange}
                   className="hidden"
                 />

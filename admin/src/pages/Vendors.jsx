@@ -30,8 +30,10 @@ function Avatar({ name }) {
 }
 
 function StatusBadge({ status }) {
-  const isVerified = status === "verified";
-  const isUnverified = status === "unverified";
+  const s = String(status || "").toLowerCase();
+  const isVerified = s === "verified" || s === "approved" || s === "active";
+  const isSuspended = s === "suspended" || s === "rejected";
+  const isUnverified = s === "unverified" || s === "pending";
 
   const baseStyle = {
     display: "inline-flex",
@@ -89,6 +91,30 @@ function StatusBadge({ status }) {
           ×
         </span>
         Unverified
+      </span>
+    );
+  }
+
+  if (isSuspended) {
+    return (
+      <span style={{
+        ...baseStyle,
+        background: "#ef4444",
+        color: "#fff"
+      }}>
+        <span style={{
+          width: 16,
+          height: 16,
+          borderRadius: "50%",
+          border: "2px solid #fff",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 10
+        }}>
+          !
+        </span>
+        Suspended
       </span>
     );
   }
@@ -206,7 +232,7 @@ export default function VendorDashboard() {
             owner: v.owner?.name || v.ownerName || "Vendor",
             email: v.email || v.owner?.email || "vendor@supplier.com",
             products: v.productCount ?? v.productsCount ?? 0,
-            status: v.approvalStatus === "approved" ? "verified" : (v.approvalStatus === "rejected" ? "suspended" : "unverified"),
+            status: v.approvalStatus === "approved" ? "verified" : (v.approvalStatus === "rejected" || v.approvalStatus === "suspended" ? "suspended" : "unverified"),
             sales: v.totalSales ?? v.totalRevenue ?? 0,
             phone: v.phone || "N/A",
             license: v.license || "",
@@ -231,7 +257,11 @@ export default function VendorDashboard() {
   const filtered = vendors.filter(v => {
     const q = search.toLowerCase();
     const matchSearch = v.name.toLowerCase().includes(q) || v.owner.toLowerCase().includes(q) || v.email.toLowerCase().includes(q);
-    const matchStatus = statusFilter === "All Status" || v.status === statusFilter.toLowerCase();
+    const sf = statusFilter.toLowerCase();
+    const matchStatus =
+      statusFilter === "All Status" ||
+      v.status === sf ||
+      (sf === "pending" && v.status === "unverified");
     return matchSearch && matchStatus;
   });
 
@@ -309,7 +339,7 @@ export default function VendorDashboard() {
       } else if (action === "verify") {
         await vendorsAPI.updateStatus(id, "approved");
       } else if (action === "suspend") {
-        await vendorsAPI.updateStatus(id, "rejected");
+        await vendorsAPI.updateStatus(id, "suspended");
       } else if (action === "delete") {
         if (window.confirm("Are you sure you want to delete this vendor account?")) {
           await vendorsAPI.delete(id);

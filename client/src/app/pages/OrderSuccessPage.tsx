@@ -245,10 +245,11 @@ export function OrderSuccessPage() {
       {/* Additional Info */}
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
-          <div className="p-6 bg-blue-50 dark:bg-blue-950/30 border-2 border-blue-200 dark:border-blue-900 rounded-[20px] backdrop-blur-sm">
-            <p className="text-center text-blue-900 dark:text-blue-300">
-              📧 A confirmation email has been sent to your registered email
-              address with order details and tracking information.
+          <div className="p-6 bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-200 dark:border-emerald-900 rounded-[20px] backdrop-blur-sm">
+            <p className="text-center text-emerald-900 dark:text-emerald-300">
+              💬 A WhatsApp order confirmation message has been sent to your
+              registered WhatsApp number with order details and tracking
+              information.
             </p>
           </div>
         </div>

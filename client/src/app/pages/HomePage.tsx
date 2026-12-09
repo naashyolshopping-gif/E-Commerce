@@ -29,7 +29,7 @@ function mapApiProduct(p: Record<string, unknown>) {
     category: (cat?.name as string) ?? "",
     price: sellingPrice,
     originalPrice,
-    image: (firstVariant.image as string) || images[0] || "",
+    image: images[0] || (Array.isArray(firstVariant.images) ? (firstVariant.images[0] as string) : "") || (firstVariant.image as string) || "",
     badge: originalPrice != null ? "Sale" : undefined,
     rating: typeof p.rating === "number" ? p.rating : 0,
     reviews: typeof p.numReviews === "number" ? p.numReviews : (Array.isArray(p.reviews) ? p.reviews.length : 0),

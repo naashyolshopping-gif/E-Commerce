@@ -153,17 +153,19 @@ export function CartPage() {
   };
 
   const productReferralDiscount = useMemo(() => {
-    if (!referralSettings || referralSettings.productEnabled === false) return 0;
-    const val = Number(referralSettings.productCustomerDiscountValue) || 0;
-    if (val <= 0) return 0;
-    const isPercent = String(referralSettings.productCustomerDiscountType || "Percentage (%)")
-      .toLowerCase()
-      .includes("percent");
+    if (referralSettings && referralSettings.productEnabled === false) return 0;
     const myCode = user?.referralCode?.toUpperCase().trim() || "";
     let sum = 0;
     for (const item of items) {
+      const prodRef = item.productReferral;
+      if (!prodRef?.enabled) continue;
+      const val = Math.max(0, Number(prodRef.customerDiscountValue) || 0);
+      if (val <= 0) continue;
       const clean = (item.productReferralCode || "").toUpperCase().trim();
       if (clean && clean !== myCode) {
+        const isPercent = String(prodRef.customerDiscountType || "Percentage (%)")
+          .toLowerCase()
+          .includes("percent");
         const itemTotal = (Number(item.price) || 0) * (Number(item.quantity) || 1);
         sum += isPercent ? (itemTotal * val) / 100 : Math.min(val * (Number(item.quantity) || 1), itemTotal);
       }

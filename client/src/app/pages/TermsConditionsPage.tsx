@@ -12,6 +12,9 @@ interface CmsPageData {
   content?: string;
   status?: string;
   updatedAt?: string;
+  showNotice?: boolean;
+  noticeTitle?: string;
+  noticeContent?: string;
 }
 
 export function TermsConditionsPage() {
@@ -22,7 +25,7 @@ export function TermsConditionsPage() {
     cmsApi
       .getPage("terms-conditions")
       .then((data) => {
-        if (data && data.status !== "Draft" && data.content?.trim()) {
+        if (data && data.status !== "Draft") {
           setCmsPage(data);
         }
       })
@@ -60,18 +63,36 @@ export function TermsConditionsPage() {
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        {/* Important Notice */}
-        <Card className="p-6 sm:p-8 mb-8 bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800">
-          <div className="flex items-start gap-4">
-            <AlertCircle className="size-6 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-1" />
-            <div>
-              <h3 className="font-bold text-foreground mb-2">Important Notice</h3>
-              <p className="text-muted-foreground leading-relaxed text-sm sm:text-base">
-                These Terms and Conditions constitute a legally binding agreement between you and NAASHYOL. By using our website or placing an order, you acknowledge that you have read, understood, and agree to be bound by these terms.
-              </p>
-            </div>
-          </div>
-        </Card>
+        {/* Editable Important Notice (CMS-managed) */}
+        {(() => {
+          const showNotice = cmsPage ? cmsPage.showNotice !== false : true;
+          const noticeTitle =
+            cmsPage && cmsPage.noticeTitle !== undefined
+              ? cmsPage.noticeTitle.trim()
+              : "Important Notice";
+          const noticeContent =
+            cmsPage && cmsPage.noticeContent !== undefined
+              ? cmsPage.noticeContent.trim()
+              : "These Terms and Conditions constitute a legally binding agreement between you and NAASHYOL. By using our website or placing an order, you acknowledge that you have read, understood, and agree to be bound by these terms.";
+          if (!showNotice || (!noticeTitle && !noticeContent)) return null;
+          return (
+            <Card className="p-6 sm:p-8 mb-8 bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800">
+              <div className="flex items-start gap-4">
+                <AlertCircle className="size-6 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-1" />
+                <div>
+                  {noticeTitle && (
+                    <h3 className="font-bold text-foreground mb-2">{noticeTitle}</h3>
+                  )}
+                  {noticeContent && (
+                    <p className="text-muted-foreground leading-relaxed text-sm sm:text-base whitespace-pre-line">
+                      {noticeContent}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </Card>
+          );
+        })()}
 
         {cmsLoading ? (
           <div className="space-y-4">

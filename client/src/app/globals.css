@@ -71,5 +71,14 @@
   }
 }
 
+/* Flipkart-style Sticky Product Gallery on Desktop */
+@media (min-width: 1024px) {
+  .product-gallery-sticky {
+    position: sticky;
+    top: calc(var(--site-header-height, 168px) + 12px);
+    max-width: min(100%, 38rem, calc(100vh - var(--site-header-height, 168px) - 24px));
+  }
+}
+
 
 

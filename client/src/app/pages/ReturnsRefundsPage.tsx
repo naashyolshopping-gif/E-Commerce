@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/
 import { toast } from "sonner";
 import Link from "next/link";
 import { returnsApi, cmsApi, uploadApi } from "../../services/api";
+import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 import { useSocket } from "../contexts/SocketContext";
 import { SOCKET_EVENTS } from "../../constants/socketEvents";
 import { CmsRichContent } from "../components/CmsRichContent";
@@ -25,7 +26,15 @@ const DEFAULT_DISPUTE_REASONS = [
 
 export function ReturnsRefundsPage() {
   const { socket } = useSocket();
-  const [cmsPage, setCmsPage] = useState<{ title?: string; metaDescription?: string; content?: string; status?: string; updatedAt?: string } | null>(null);
+  const [cmsPage, setCmsPage] = useState<{
+    title?: string;
+    metaDescription?: string;
+    content?: string;
+    status?: string;
+    updatedAt?: string;
+    showFaqs?: boolean;
+    faqs?: Array<{ question: string; answer: string }>;
+  } | null>(null);
   const [trackQuery, setTrackQuery] = useState("");
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackedReturn, setTrackedReturn] = useState<any>(null);
@@ -61,6 +70,11 @@ export function ReturnsRefundsPage() {
     const newImgs: string[] = [];
 
     for (const file of Array.from(files)) {
+      const validation = validateUserImageFile(file);
+      if (!validation.valid) {
+        toast.error(validation.error || `Image exceeds ${MAX_USER_IMAGE_SIZE_MB}MB limit`);
+        continue;
+      }
       try {
         const base64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -89,6 +103,7 @@ export function ReturnsRefundsPage() {
       toast.success(`${newImgs.length} proof image(s) attached`);
     }
     setUploadingDisputeImage(false);
+    e.target.value = "";
   };
 
   const handleSubmitDispute = async () => {
@@ -130,7 +145,7 @@ export function ReturnsRefundsPage() {
     cmsApi
       .getPage("returns-refunds")
       .then((data) => {
-        if (data && data.status !== "Draft" && data.content?.trim()) {
+        if (data && data.status !== "Draft") {
           setCmsPage(data);
         }
       })
@@ -958,73 +973,39 @@ export function ReturnsRefundsPage() {
         </>
         )}
 
-        {/* FAQs */}
-        <Card className="p-8 bg-muted border-0">
-          <h3 className="text-xl font-bold text-foreground mb-6">
-            Frequently Asked Questions
-          </h3>
-          <div className="space-y-6">
-            {faqs.length > 0 ? (
-              faqs.map((faq, idx) => (
-                <div key={idx}>
-                  <h4 className="font-bold text-foreground mb-2">
-                    {faq.question}
-                  </h4>
-                  <p className="text-muted-foreground">
-                    {faq.answer}
-                  </p>
-                  {idx < faqs.length - 1 && <Separator className="mt-6" />}
-                </div>
-              ))
-            ) : (
-              <>
-                <div>
-                  <h4 className="font-bold text-foreground mb-2">
-                    When will I receive my refund?
-                  </h4>
-                  <p className="text-muted-foreground">
-                    Refunds are processed within 2-3 business days after we receive your
-                    return. It may take an additional 5-7 business days for the refund to
-                    appear in your account, depending on your bank.
-                  </p>
-                </div>
-                <Separator />
-                <div>
-                  <h4 className="font-bold text-foreground mb-2">
-                    Can I return sale items?
-                  </h4>
-                  <p className="text-muted-foreground">
-                    Yes, most sale items can be returned within 30 days. However, items marked
-                    as "Final Sale" cannot be returned or exchanged. Check the product page
-                    for specific details.
-                  </p>
-                </div>
-                <Separator />
-                <div>
-                  <h4 className="font-bold text-foreground mb-2">
-                    What if my return is past 30 days?
-                  </h4>
-                  <p className="text-muted-foreground">
-                    Returns must be initiated within 30 days of delivery. Late returns may be
-                    accepted at our discretion for store credit only. Contact customer support
-                    for assistance.
-                  </p>
-                </div>
-                <Separator />
-                <div>
-                  <h4 className="font-bold text-foreground mb-2">
-                    How do I return a gift?
-                  </h4>
-                  <p className="text-muted-foreground">
-                    Gift returns are accepted with proof of purchase. The refund will be
-                    issued to the original purchaser's payment method or as store credit to
-                    the gift recipient.
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-        </Card>
+        {/* Editable FAQs (CMS-managed on Returns & Refunds page; hidden if disabled or empty) */}
+        {(() => {
+          if (cmsPage?.showFaqs === false) return null;
+          const cmsPageFaqs = Array.isArray(cmsPage?.faqs)
+            ? cmsPage.faqs.filter((f) => f?.question?.trim() || f?.answer?.trim())
+            : null;
+          const displayFaqs = cmsPageFaqs !== null ? cmsPageFaqs : faqs;
+          if (!displayFaqs || displayFaqs.length === 0) return null;
+          return (
+            <Card className="p-8 bg-muted border-0">
+              <h3 className="text-xl font-bold text-foreground mb-6">
+                Frequently Asked Questions
+              </h3>
+              <div className="space-y-6">
+                {displayFaqs.map((faq, idx) => (
+                  <div key={idx}>
+                    {faq.question && (
+                      <h4 className="font-bold text-foreground mb-2">
+                        {faq.question}
+                      </h4>
+                    )}
+                    {faq.answer && (
+                      <p className="text-muted-foreground whitespace-pre-line">
+                        {faq.answer}
+                      </p>
+                    )}
+                    {idx < displayFaqs.length - 1 && <Separator className="mt-6" />}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          );
+        })()}
 
         {/* Contact Support */}
         <div className="mt-12 text-center">
@@ -1107,7 +1088,7 @@ export function ReturnsRefundsPage() {
                   <div className="border-2 border-dashed border-border rounded-lg p-4 text-center cursor-pointer hover:border-orange-500 transition-colors">
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={ALLOWED_USER_IMAGE_ACCEPT}
                       multiple
                       disabled={uploadingDisputeImage}
                       onChange={handleDisputeImageUpload}
@@ -1117,7 +1098,9 @@ export function ReturnsRefundsPage() {
                     <label htmlFor="disputeImageUpload" className="cursor-pointer block">
                       <Upload className="size-6 text-muted-foreground mx-auto mb-1" />
                       <p className="text-xs font-medium text-foreground">Click to upload dispute proof photo(s) *</p>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">At least 1 photo showing condition / packaging is required</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">
+                        JPG, PNG, WebP up to {MAX_USER_IMAGE_SIZE_MB}MB each · At least 1 photo required
+                      </p>
                     </label>
                   </div>
 

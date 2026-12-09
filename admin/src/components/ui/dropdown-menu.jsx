@@ -22,7 +22,7 @@ function DropdownMenuContent({ className, sideOffset = 4, ...props }) {
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-[8rem] overflow-hidden rounded-md border bg-white p-1 shadow-md",
+          "admin-dropdown-scroll z-50 min-w-[8rem] max-h-64 rounded-md border bg-white p-1 shadow-md",
           className
         )}
         {...props}
@@ -142,7 +142,7 @@ function DropdownMenuSubContent({ className, ...props }) {
   return (
     <DropdownMenuPrimitive.SubContent
       className={cn(
-        "z-50 min-w-[8rem] rounded-md border bg-white p-1 shadow-lg",
+        "admin-dropdown-scroll z-50 min-w-[8rem] max-h-64 rounded-md border bg-white p-1 shadow-lg",
         className
       )}
       {...props}

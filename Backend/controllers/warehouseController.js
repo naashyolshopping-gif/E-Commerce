@@ -1,6 +1,9 @@
 import Warehouse from "../models/Warehouse.js";
 import Inventory from "../models/Inventory.js";
 import Product from "../models/Product.js";
+import cacheService from "../services/cacheService.js";
+import { buildMovementEntry } from "../services/stockService.js";
+import { notifyWarehouseUpdated, notifyInventoryUpdated } from "../services/realtimeService.js";
 
 /**
  * Dynamically computes and updates the live stock occupancy for a warehouse based on:
@@ -25,11 +28,14 @@ export const calculateWarehouseOccupancy = async (warehouse) => {
     ...(escapedCode ? [{ warehouse: new RegExp(`^${escapedCode}$`, "i") }] : []),
   ];
 
-  // 1. Inventory stock
-  const invItems = await Inventory.find({ $or: whConditions }).select("currentStock sku");
-  const invStock = invItems.reduce((acc, it) => acc + (Number(it.currentStock) || 0), 0);
+  // 1. Inventory stock (deduplicated against linked Product records)
+  const invItems = await Inventory.find({ $or: whConditions }).select("_id currentStock sku product").lean();
+  const invById = new Set(invItems.map((it) => String(it._id)));
+  const invProductIds = new Set(invItems.map((it) => it.product ? String(it.product) : "").filter(Boolean));
+  const invSkus = new Set(invItems.map((it) => (it.sku || "").trim().toLowerCase()).filter(Boolean));
+  const invStock = invItems.reduce((acc, it) => acc + Math.max(0, Number(it.currentStock) || 0), 0);
 
-  // 2. Product variants stock (includes vendor purchased products)
+  // 2. Unlinked Product variants stock at this warehouse (avoid double-counting items already in Inventory)
   const prodConditions = [
     ...whConditions,
     ...(wName ? [{ "variants.warehouse": wName }] : []),
@@ -39,10 +45,17 @@ export const calculateWarehouseOccupancy = async (warehouse) => {
     ...(escapedCode ? [{ "variants.warehouse": new RegExp(`^${escapedCode}$`, "i") }] : []),
   ];
 
-  const prods = await Product.find({ $or: prodConditions }).select("warehouse variants");
-  let prodStock = 0;
+  const prods = await Product.find({ $or: prodConditions }).select("_id inventory warehouse variants").lean();
+  let unlinkedProdStock = 0;
   for (const p of prods) {
+    const isLinkedToCountedInv =
+      (p.inventory && invById.has(String(p.inventory))) ||
+      invProductIds.has(String(p._id));
+    if (isLinkedToCountedInv) continue;
+
     for (const v of (p.variants || [])) {
+      if (v.isActive === false) continue;
+      if (v.sku && invSkus.has(String(v.sku).trim().toLowerCase())) continue;
       const vWh = (v.warehouse || p.warehouse || "").trim();
       const matches =
         vWh === wName ||
@@ -51,13 +64,13 @@ export const calculateWarehouseOccupancy = async (warehouse) => {
         (wName && vWh.toLowerCase() === wName.toLowerCase()) ||
         (wCode && vWh.toLowerCase() === wCode.toLowerCase());
       if (matches) {
-        prodStock += (Number(v.currentStock) || 0);
+        unlinkedProdStock += Math.max(0, Number(v.currentStock) || 0);
       }
     }
   }
 
-  // Live occupancy is the accurate stock held at this warehouse
-  const liveStock = Math.max(invStock, prodStock);
+  // Authoritative warehouse occupancy = deduplicated Inventory stock + unlinked Product variant stock
+  const liveStock = invStock + unlinkedProdStock;
 
   // Synchronize document in MongoDB if it differs
   if (warehouse.currentOccupancy !== liveStock) {
@@ -334,8 +347,38 @@ export const transferWarehouseStockHelper = async (sourceWarehouse, targetWareho
     ...(escapedCode ? [{ warehouse: new RegExp(`^${escapedCode}$`, "i") }] : []),
   ];
 
-  // 1. Transfer Inventory items
-  const invRes = await Inventory.updateMany({ $or: whConditions }, { $set: { warehouse: toName } });
+  // 1. Transfer Inventory items with movement audit logs
+  const invItemsToMove = await Inventory.find({ $or: whConditions });
+  let movedInvCount = 0;
+  for (const inv of invItemsToMove) {
+    const qty = Number(inv.currentStock) || 0;
+    inv.warehouse = toName;
+    inv.movements.unshift(
+      buildMovementEntry({
+        type: "in",
+        movementCategory: "warehouse_transfer_in",
+        units: qty,
+        previousQuantity: qty,
+        newQuantity: qty,
+        sku: inv.sku,
+        warehouse: toName,
+        referenceId: `XFER-${fromCode || fromId.slice(-4)}->${targetWarehouse.code || targetWarehouse._id.toString().slice(-4)}`,
+        reason: `Warehouse transfer from "${fromName}" to "${toName}"`,
+        by: "Admin User",
+      })
+    );
+    await inv.save();
+    movedInvCount++;
+    cacheService.invalidateInventory(inv._id);
+    notifyInventoryUpdated({
+      inventoryId: inv._id,
+      productId: inv.product || null,
+      sku: inv.sku,
+      currentStock: inv.currentStock,
+      warehouse: toName,
+    });
+  }
+  const invRes = { modifiedCount: movedInvCount };
 
   // 2. Transfer Product variants
   const prodConditions = [
@@ -384,6 +427,11 @@ export const transferWarehouseStockHelper = async (sourceWarehouse, targetWareho
   // Recalculate occupancy of both warehouses
   await calculateWarehouseOccupancy(sourceWarehouse);
   await calculateWarehouseOccupancy(targetWarehouse);
+
+  cacheService.invalidateWarehouse(sourceWarehouse._id);
+  cacheService.invalidateWarehouse(targetWarehouse._id);
+  notifyWarehouseUpdated({ warehouseId: sourceWarehouse._id, name: sourceWarehouse.name, currentOccupancy: sourceWarehouse.currentOccupancy });
+  notifyWarehouseUpdated({ warehouseId: targetWarehouse._id, name: targetWarehouse.name, currentOccupancy: targetWarehouse.currentOccupancy });
 
   return {
     inventoryItemsMoved: invRes.modifiedCount || 0,

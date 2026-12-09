@@ -18,6 +18,16 @@ export const getSettings = asyncHandler(async (req, res) => {
     settingsMap.footerEmail = syncedEmail;
   }
 
+  // Ensure rewardPointValue always has a positive numeric default (1 pt = 1 AED)
+  if (settingsMap.rewardPointValue === undefined || !(Number(settingsMap.rewardPointValue) > 0)) {
+    settingsMap.rewardPointValue = 1;
+  } else {
+    settingsMap.rewardPointValue = Number(settingsMap.rewardPointValue);
+  }
+
+  // Default rewardPointsEnabled to true unless explicitly turned off by admin
+  settingsMap.rewardPointsEnabled = settingsMap.rewardPointsEnabled !== false;
+
   res.json(settingsMap);
 });
 
@@ -38,6 +48,19 @@ export const updateSettings = asyncHandler(async (req, res) => {
     const unifiedEmail = settings.supportEmail !== undefined ? settings.supportEmail : settings.footerEmail;
     settings.supportEmail = unifiedEmail;
     settings.footerEmail = unifiedEmail;
+  }
+
+  if (settings.rewardPointValue !== undefined) {
+    const parsedRate = Number(settings.rewardPointValue);
+    if (isNaN(parsedRate) || parsedRate <= 0) {
+      res.status(400);
+      throw new Error("Reward point conversion rate must be a number greater than 0");
+    }
+    settings.rewardPointValue = parsedRate;
+  }
+
+  if (settings.rewardPointsEnabled !== undefined) {
+    settings.rewardPointsEnabled = Boolean(settings.rewardPointsEnabled);
   }
 
   const updated = {};

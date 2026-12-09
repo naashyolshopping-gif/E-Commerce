@@ -12,6 +12,7 @@ const SocketContext = createContext({
 export const SocketProvider = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
   const [socket, setSocket] = useState(null);
+  const seenEventIdsRef = useRef(new Set());
   const activeListenersRef = useRef(new Map());
 
   useEffect(() => {
@@ -45,6 +46,16 @@ export const SocketProvider = ({ children }) => {
 
     const wrappedHandler = (payload) => {
       try {
+        // Deduplicate events by eventId + eventName to prevent duplicate processing
+        if (payload && typeof payload === "object" && payload.eventId) {
+          const dedupeKey = `${eventName}:${payload.eventId}`;
+          if (seenEventIdsRef.current.has(dedupeKey)) return;
+          seenEventIdsRef.current.add(dedupeKey);
+          if (seenEventIdsRef.current.size > 500) {
+            const first = seenEventIdsRef.current.values().next().value;
+            seenEventIdsRef.current.delete(first);
+          }
+        }
         // Unwrap payload if it adheres to standard envelope { eventId, entityId, eventType, data }
         const unwrapped = payload && typeof payload === "object" && "data" in payload && "eventType" in payload
           ? payload.data
@@ -131,13 +142,55 @@ export const useRealtimeProducts = ({ onCreated, onUpdated, onDeleted } = {}) =>
 };
 
 export const useRealtimeInventory = (onInventoryUpdated) => {
-  const { subscribe } = useSocket();
+  const { subscribe, socket } = useSocket();
 
   useEffect(() => {
     if (!onInventoryUpdated) return;
-    const unsub = subscribe(SOCKET_EVENTS.INVENTORY_UPDATED, onInventoryUpdated);
-    return unsub;
-  }, [subscribe, onInventoryUpdated]);
+    const unsubInv = subscribe(SOCKET_EVENTS.INVENTORY_UPDATED, onInventoryUpdated);
+    const unsubWh = subscribe(SOCKET_EVENTS.WAREHOUSE_UPDATED, onInventoryUpdated);
+    const onReconnect = () => onInventoryUpdated({ reconnected: true });
+    socket?.on("connect", onReconnect);
+    return () => {
+      unsubInv();
+      unsubWh();
+      socket?.off("connect", onReconnect);
+    };
+  }, [subscribe, socket, onInventoryUpdated]);
+};
+
+export const useRealtimeVendor = (vendorId, onVendorChange) => {
+  const { subscribe, socket } = useSocket();
+
+  useEffect(() => {
+    if (!onVendorChange) return;
+    if (vendorId && socket) {
+      socket.emit("join:vendor", String(vendorId));
+    }
+    const filterByVendor = (data) => {
+      if (!vendorId || !data?.vendorId || String(data.vendorId) === String(vendorId)) {
+        onVendorChange(data);
+      }
+    };
+    const unsubs = [
+      subscribe(SOCKET_EVENTS.VENDOR_PAYMENT_RECORDED, filterByVendor),
+      subscribe(SOCKET_EVENTS.VENDOR_PAYMENT_REVERSED, filterByVendor),
+      subscribe(SOCKET_EVENTS.VENDOR_PURCHASE_CREATED, filterByVendor),
+      subscribe(SOCKET_EVENTS.VENDOR_PURCHASE_UPDATED, filterByVendor),
+      subscribe(SOCKET_EVENTS.INVENTORY_UPDATED, () => onVendorChange({ type: "inventory" })),
+    ];
+    const onReconnect = () => {
+      if (vendorId && socket) socket.emit("join:vendor", String(vendorId));
+      onVendorChange({ reconnected: true });
+    };
+    socket?.on("connect", onReconnect);
+    return () => {
+      unsubs.forEach((u) => u());
+      socket?.off("connect", onReconnect);
+      if (vendorId && socket) {
+        socket.emit("leave:vendor", String(vendorId));
+      }
+    };
+  }, [vendorId, subscribe, socket, onVendorChange]);
 };
 
 export const useRealtimeCustomers = (onCustomerRegistered) => {

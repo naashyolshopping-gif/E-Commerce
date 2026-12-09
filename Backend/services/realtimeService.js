@@ -414,6 +414,63 @@ export const sendRealtimeNotification = async ({
   }
 };
 
+export const notifyVendorPaymentRecorded = (vendorId, payment) => {
+  const payload = {
+    vendorId: String(vendorId),
+    paymentId: payment?._id ? String(payment._id) : null,
+    transactionId: payment?.transactionId || "",
+    amount: Number(payment?.amount) || 0,
+    paymentMethod: payment?.paymentMethod || "",
+    status: payment?.status || "Paid",
+    paymentDate: payment?.paymentDate || new Date(),
+  };
+  emitToAdmins(EVENTS.VENDOR_PAYMENT_RECORDED, vendorId, payload);
+  emitToRoom(ROOMS.vendor(vendorId), EVENTS.VENDOR_PAYMENT_RECORDED, vendorId, payload);
+};
+
+export const notifyVendorPaymentReversed = (vendorId, payment, reversalReason = "") => {
+  const payload = {
+    vendorId: String(vendorId),
+    paymentId: payment?._id ? String(payment._id) : null,
+    transactionId: payment?.transactionId || "",
+    amount: Number(payment?.amount) || 0,
+    reversalReason,
+    reversedAt: new Date().toISOString(),
+  };
+  emitToAdmins(EVENTS.VENDOR_PAYMENT_REVERSED, vendorId, payload);
+  emitToRoom(ROOMS.vendor(vendorId), EVENTS.VENDOR_PAYMENT_REVERSED, vendorId, payload);
+};
+
+export const notifyVendorPurchaseCreated = (vendorId, purchase) => {
+  const payload = {
+    vendorId: String(vendorId),
+    purchaseId: purchase?._id ? String(purchase._id) : null,
+    referenceNumber: purchase?.referenceNumber || "",
+    productName: purchase?.productName || "",
+    quantity: Number(purchase?.quantity) || 0,
+    source: purchase?.source || "",
+    purchaseStatus: purchase?.purchaseStatus || "received",
+  };
+  emitToAdmins(EVENTS.VENDOR_PURCHASE_CREATED, vendorId, payload);
+  emitToRoom(ROOMS.vendor(vendorId), EVENTS.VENDOR_PURCHASE_CREATED, vendorId, payload);
+};
+
+export const notifyVendorPurchaseUpdated = (vendorId, purchase) => {
+  const payload = {
+    vendorId: String(vendorId),
+    purchaseId: purchase?._id ? String(purchase._id) : null,
+    receivedQuantity: Number(purchase?.receivedQuantity) || 0,
+    purchaseStatus: purchase?.purchaseStatus || "",
+  };
+  emitToAdmins(EVENTS.VENDOR_PURCHASE_UPDATED, vendorId, payload);
+  emitToRoom(ROOMS.vendor(vendorId), EVENTS.VENDOR_PURCHASE_UPDATED, vendorId, payload);
+};
+
+export const notifyWarehouseUpdated = (data) => {
+  const entityId = data?.warehouseId || data?._id || null;
+  emitToAdmins(EVENTS.WAREHOUSE_UPDATED, entityId, data);
+};
+
 export default {
   emitToAdmins,
   emitToCustomer,
@@ -435,5 +492,10 @@ export default {
   notifySupportTicketCreated,
   notifySupportMessage,
   notifySupportTicketUpdated,
+  notifyVendorPaymentRecorded,
+  notifyVendorPaymentReversed,
+  notifyVendorPurchaseCreated,
+  notifyVendorPurchaseUpdated,
+  notifyWarehouseUpdated,
   sendRealtimeNotification,
 };

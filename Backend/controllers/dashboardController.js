@@ -5,6 +5,10 @@ import User from "../models/User.js";
 import Vendor from "../models/Vendor.js";
 import Referral from "../models/Referral.js";
 import Coupon from "../models/Coupon.js";
+import Inventory from "../models/Inventory.js";
+import VendorPayment from "../models/VendorPayment.js";
+import { computeItemValuation, computeInventorySummary } from "../services/valuationService.js";
+import { toFils, fromFils, isValidPaymentTransaction } from "../services/vendorFinancialService.js";
 
 // @desc    Get admin dashboard stats
 // @route   GET /api/dashboard/admin
@@ -129,6 +133,28 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     .sort((a, b) => b.referrals - a.referrals || b.conversions - a.conversions)
     .slice(0, 5);
 
+  // Centralized variant-level Inventory Valuation & Authoritative Vendor Payment Summary
+  const [allInvDocs, allValidVendorPayments] = await Promise.all([
+    Inventory.find()
+      .populate("product", "title variants price purchasedStock soldCount warehouse")
+      .lean(),
+    VendorPayment.find({
+      status: { $nin: ["Cancelled", "Reversed", "Failed"] },
+      isReversal: { $ne: true },
+    })
+      .select("amount status isReversal")
+      .lean(),
+  ]);
+
+  const enrichedInvForSummary = allInvDocs.map((inv) => ({
+    ...inv,
+    valuation: computeItemValuation(inv, inv.product),
+  }));
+  const inventorySummary = computeInventorySummary(enrichedInvForSummary);
+  const totalVendorPaidFils = allValidVendorPayments
+    .filter(isValidPaymentTransaction)
+    .reduce((sum, p) => sum + toFils(p.amount), 0);
+
   // ================= RESPONSE =================
   res.json({
     stats: {
@@ -141,7 +167,12 @@ export const getAdminStats = asyncHandler(async (req, res) => {
       referrals: referralCount,
       referralRevenue: referralRevenue[0]?.total || 0,
       activeCoupons,
+      inventoryValuation: inventorySummary.totalSellingValuation,
+      inventoryPurchaseCostValuation: inventorySummary.totalPurchaseCostValuation,
+      inventoryTotalUnits: inventorySummary.totalUnits,
+      totalVendorPaid: fromFils(totalVendorPaidFils),
     },
+    inventorySummary,
 
     charts: {
       revenue: monthlyRevenue,

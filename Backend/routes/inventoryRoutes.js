@@ -15,19 +15,19 @@ const router = express.Router();
 
 router.route("/")
   .get(getInventory)
-  .post(createInventoryItem);
+  .post(protect, authorize("admin", "superadmin"), createInventoryItem);
 
 router.get("/available", getAvailableInventory);
 
-router.post("/:id/reset-status", resetInventoryProductStatus);
+router.post("/:id/reset-status", protect, authorize("admin", "superadmin"), resetInventoryProductStatus);
 
 router.route("/:id")
   .get(getInventoryItem)
-  .put(updateInventoryItem)
+  .put(protect, authorize("admin", "superadmin"), updateInventoryItem)
   .delete(protect, authorize("superadmin"), deleteInventoryItem);
 
 router.route("/:id/adjust")
-  .put(adjustStock)
-  .post(adjustStock);
+  .put(protect, authorize("admin", "superadmin"), adjustStock)
+  .post(protect, authorize("admin", "superadmin"), adjustStock);
 
 export default router;

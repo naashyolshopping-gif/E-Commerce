@@ -3,6 +3,7 @@ import { Search, Download, DollarSign, CreditCard, Check, TrendingUp, ChevronDow
 import { Link } from "react-router-dom";
 import { paymentsAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
+import { computeDropdownMenuStyle } from "../utils/dropdownPosition";
 import { toast } from "sonner";
 
 const CustomDropdown = ({ options, value, onChange }) => {
@@ -13,19 +14,21 @@ const CustomDropdown = ({ options, value, onChange }) => {
 
   const openMenu = () => {
     if (buttonRef.current) {
-      const rect = buttonRef.current.getBoundingClientRect();
-      setMenuStyle({
-        position: "fixed",
-        top: rect.bottom + 4,
-        left: rect.left,
-        width: rect.width,
-        zIndex: 9999,
-      });
+      setMenuStyle(
+        computeDropdownMenuStyle(buttonRef.current, {
+          minWidth: 160,
+          maxHeight: 260,
+          offset: 4,
+          zIndex: 99999,
+          matchWidth: true,
+        })
+      );
     }
     setIsOpen(true);
   };
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (e) => {
       if (
         buttonRef.current && !buttonRef.current.contains(e.target) &&
@@ -34,14 +37,17 @@ const CustomDropdown = ({ options, value, onChange }) => {
         setIsOpen(false);
       }
     };
-    const handleScroll = () => setIsOpen(false);
+    const handleScroll = (e) => {
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      setIsOpen(false);
+    };
     document.addEventListener("mousedown", handleClickOutside);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
       window.removeEventListener("scroll", handleScroll, true);
     };
-  }, []);
+  }, [isOpen]);
 
   return (
     <div className="relative w-full sm:min-w-[140px]">
@@ -61,7 +67,7 @@ const CustomDropdown = ({ options, value, onChange }) => {
         <div
           ref={menuRef}
           style={menuStyle}
-          className="bg-white border border-gray-200 rounded-lg shadow-xl"
+          className="admin-dropdown-scroll bg-white border border-gray-200 rounded-lg shadow-xl py-1"
         >
           {options.map((option) => (
             <button

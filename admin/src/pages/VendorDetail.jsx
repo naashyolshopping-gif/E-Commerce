@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { vendorsAPI, productsAPI, ordersAPI, categoriesAPI, warehousesAPI, inventoryAPI } from "../services/api";
+import { vendorsAPI, productsAPI, ordersAPI, categoriesAPI, warehousesAPI, inventoryAPI, uploadAPI } from "../services/api";
+import { useRealtimeVendor } from "../context/SocketContext";
 import { toast } from "sonner";
 import { downloadCSV } from "../utils/exportCSV";
 import {
   TrendingUp, Download, Pencil, Star, Package, DollarSign,
   Phone, Calendar, MapPin, Mail, CheckCircle, AlertCircle,
-  Eye, Trash2, Plus, CreditCard, Upload, FileText, Menu, X, ShieldAlert
+  Eye, Trash2, Plus, CreditCard, Upload, FileText, Menu, X, ShieldAlert,
+  History, Lock, RotateCcw, Search, AlertTriangle
 } from "lucide-react";
 
 const initialProducts = [];
@@ -20,9 +22,14 @@ const categoryColors = {
   Banking: { bg: "#fce7f3", color: "#be185d" },
 };
 const statusStyle = {
-  "Paid":           { bg: "#dcfce7", color: "#15803d" },
-  "Partially Paid": { bg: "#ffedd5", color: "#c2410c" },
-  "Pending":        { bg: "#fee2e2", color: "#b91c1c" },
+  "Paid":               { bg: "#dcfce7", color: "#15803d" },
+  "Partially Paid":     { bg: "#ffedd5", color: "#c2410c" },
+  "Pending":            { bg: "#fee2e2", color: "#b91c1c" },
+  "Unpaid":             { bg: "#fee2e2", color: "#b91c1c" },
+  "Overpaid / Advance": { bg: "#dbeafe", color: "#1d4ed8" },
+  "Reversed":           { bg: "#f3f4f6", color: "#6b7280" },
+  "Cancelled":          { bg: "#f3f4f6", color: "#6b7280" },
+  "Failed":             { bg: "#fee2e2", color: "#b91c1c" },
 };
 
 /* ─────────────────────────── Mobile Responsive CSS ─────────────────────────── */
@@ -322,16 +329,22 @@ function EditProductModal({ product, vendorName, categories = [], warehouses = [
               <input value={form.price} onChange={e => set("price", e.target.value)}
                 placeholder="e.g., 89.99" type="number" className="vd2-inp" />
             </FormField>
-            <FormField label="Stock *">
-              <input value={form.stock} onChange={e => set("stock", e.target.value)}
-                placeholder="e.g., 100" type="number" className="vd2-inp" />
+            <FormField label="Current Stock (Read-Only)">
+              <input value={form.stock} disabled readOnly
+                type="number" className="vd2-inp vd2-inp-disabled" />
+              <span style={{ fontSize: 11, color: "#9ca3af", marginTop: 3, display: "block" }}>
+                Use Inventory Adjust to change stock.
+              </span>
             </FormField>
           </div>
 
           <div className="vd2-modal-grid">
-            <FormField label="Paid Amount to Vendor (AED)">
-              <input value={form.paidAmount} onChange={e => set("paidAmount", e.target.value)}
-                placeholder="e.g., 30.00" type="number" className="vd2-inp" />
+            <FormField label="Paid Amount to Vendor (AED) (Read-Only)">
+              <input value={form.paidAmount} disabled readOnly
+                type="number" className="vd2-inp vd2-inp-disabled" />
+              <span style={{ fontSize: 11, color: "#9ca3af", marginTop: 3, display: "block" }}>
+                Managed via Vendor Payments ledger.
+              </span>
             </FormField>
             <FormField label="Payment Method">
               <select value={form.paymentMethod} onChange={e => set("paymentMethod", e.target.value)} className="vd2-select">
@@ -697,9 +710,9 @@ function EditVendorModal({ vendorData, onClose, onSave }) {
 
 /** Add Payment modal for specific product */
 function AddPaymentModal({ product, onClose, onSave }) {
-  const totalAmount = (Number(product.price) || 0) * (Number(product.stock) || 1);
+  const totalAmount = Number(product.totalValue) || ((Number(product.price) || 0) * (Number(product.purchasedQty || product.stock) || 1));
   const currentPaid = Number(product.paidAmount) || 0;
-  const balance = Math.max(0, totalAmount - currentPaid);
+  const balance = product.pendingAmount != null ? Math.max(0, Number(product.pendingAmount)) : Math.max(0, totalAmount - currentPaid);
   const [payAmt, setPayAmt] = useState(balance > 0 ? String(balance) : "");
   const [payMethod, setPayMethod] = useState(product.paymentMethod || "Bank Transfer");
   const [refNo, setRefNo] = useState("");
@@ -717,7 +730,8 @@ function AddPaymentModal({ product, onClose, onSave }) {
         paymentMethod: payMethod,
         referenceNumber: refNo || `VP-${Date.now().toString().slice(-6)}`,
         paymentDate: payDate,
-        notes: notes || `Payment for ${product.name}`,
+        notes: notes.trim() || `Payment for ${product.name}`,
+        idempotencyKey: `VPAY-${product._id || product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       });
       onClose();
     } catch (_) {
@@ -783,6 +797,17 @@ function AddPaymentModal({ product, onClose, onSave }) {
           <FormField label="Reference / Cheque #">
             <input value={refNo} onChange={e => setRefNo(e.target.value)} placeholder="e.g. UTR-0987654321" className="vd2-inp" />
           </FormField>
+
+          <FormField label="Transaction Notes (Optional)">
+            <textarea
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              placeholder="Add transaction note, receipt details, or remarks..."
+              rows={2}
+              className="vd2-inp"
+              style={{ resize: "none" }}
+            />
+          </FormField>
         </div>
 
         <div className="vd2-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 24 }}>
@@ -808,7 +833,7 @@ function RecordPaymentModal({ vendorName, products = [], pendingAmount = 0, onCl
 
   const selectedProd = products.find(p => String(p.id || p._id) === String(selectedProductId));
   const prodPending = selectedProd
-    ? Math.max(0, ((Number(selectedProd.price) || 0) * (Number(selectedProd.stock) || 0)) - (Number(selectedProd.paidAmount) || 0))
+    ? Math.max(0, Number(selectedProd.pendingAmount ?? ((Number(selectedProd.totalValue) || 0) - (Number(selectedProd.paidAmount) || 0))))
     : pendingAmount;
 
   const valid = amount && parseFloat(amount) > 0;
@@ -823,7 +848,8 @@ function RecordPaymentModal({ vendorName, products = [], pendingAmount = 0, onCl
         paymentMethod,
         referenceNumber: referenceNumber || `VP-${Date.now().toString().slice(-6)}`,
         paymentDate,
-        notes,
+        notes: notes.trim(),
+        idempotencyKey: `VPAY-GEN-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       });
       onClose();
     } catch (_) {
@@ -954,6 +980,14 @@ export default function VendorDetail({ initialTab }) {
   const [vendorData, setVendorData] = useState(location.state?.vendor || null);
   const [products, setProducts] = useState([]);
   const [paymentHistory, setPaymentHistory] = useState([]);
+  const [purchaseHistory, setPurchaseHistory] = useState([]);
+  const [purchaseSummary, setPurchaseSummary] = useState({ totalEntries: 0, totalUnits: 0, totalReceivedUnits: 0, totalCost: 0, totalPaid: 0 });
+  const [reconciliation, setReconciliation] = useState(null);
+  const [paySearch, setPaySearch] = useState("");
+  const [payMethodFilter, setPayMethodFilter] = useState("All");
+  const [payStatusFilter, setPayStatusFilter] = useState("All");
+  const [payStartDate, setPayStartDate] = useState("");
+  const [payEndDate, setPayEndDate] = useState("");
   const [vendorStatus, setVendorStatus] = useState("active");
   const [categories, setCategories] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -963,10 +997,13 @@ export default function VendorDetail({ initialTab }) {
     totalRevenue: 0,
     paidAmount: 0,
     pendingAmount: 0,
+    unallocatedAdvance: 0,
     partiallyPaidAmount: 0,
     salesCount: 0,
     paidPaymentsCount: 0,
     pendingPaymentsCount: 0,
+    lastPaymentDate: null,
+    lastPurchaseDate: null,
   });
 
   const isMountedRef = useRef(true);
@@ -987,32 +1024,26 @@ export default function VendorDetail({ initialTab }) {
           currentVendor = res;
           if (isMountedRef.current) {
             setVendorData(res);
-            setVendorStatus(res.approvalStatus || res.status || "active");
+            const normalizedVendorStatus =
+              res.approvalStatus === "rejected" || res.approvalStatus === "suspended"
+                ? "suspended"
+                : res.approvalStatus === "approved"
+                  ? "active"
+                  : (res.approvalStatus || res.status || "active");
+            setVendorStatus(normalizedVendorStatus);
+            setDocs(Array.isArray(res.documents) ? res.documents : []);
           }
         }
       }
 
-      // 1. Fetch vendor payments & financial overview from backend
-      const paymentsRes = targetVendorId ? await vendorsAPI.getPayments(targetVendorId).catch(() => null) : null;
-
-      // 2. Fetch products, orders & inventory to calculate real stats & list
-      const [allProdsRes, allOrdersRes, allInvsRes] = await Promise.allSettled([
-        productsAPI.getAll({ limit: 1000 }),
-        ordersAPI.getAll(),
-        inventoryAPI.getAll({ limit: 1000 }),
+      // 1. Fetch authoritative vendor financials, payment ledger, and immutable purchase history from backend
+      const [paymentsRes, purchaseHistRes, allOrdersRes] = await Promise.all([
+        targetVendorId ? vendorsAPI.getPayments(targetVendorId).catch(() => null) : Promise.resolve(null),
+        targetVendorId ? vendorsAPI.getPurchaseHistory(targetVendorId).catch(() => null) : Promise.resolve(null),
+        ordersAPI.getAll().catch(() => []),
       ]);
 
-      const rawProducts = allProdsRes.status === "fulfilled"
-        ? (Array.isArray(allProdsRes.value) ? allProdsRes.value : allProdsRes.value?.products || [])
-        : [];
-
-      const rawOrders = allOrdersRes.status === "fulfilled"
-        ? (Array.isArray(allOrdersRes.value) ? allOrdersRes.value : allOrdersRes.value?.orders || [])
-        : [];
-
-      const rawInvs = allInvsRes.status === "fulfilled"
-        ? (Array.isArray(allInvsRes.value) ? allInvsRes.value : allInvsRes.value?.inventory || allInvsRes.value?.items || allInvsRes.value?.data || [])
-        : [];
+      const rawOrders = Array.isArray(allOrdersRes) ? allOrdersRes : allOrdersRes?.orders || [];
 
       const getStrId = (val) => {
         if (!val) return "";
@@ -1024,188 +1055,21 @@ export default function VendorDetail({ initialTab }) {
       const vendorIdStr = getStrId(targetVendorId).toLowerCase();
       const vendorNameStr = getStrId(currentVendor?.storeName || currentVendor?.name).toLowerCase();
 
-      // Filter products for this vendor
-      const vendorProds = (rawProducts || []).filter((p) => {
-        if (!p) return false;
-        const pVendorStr = getStrId(p.vendor).toLowerCase();
-        const pBrandStr = getStrId(p.brand).toLowerCase();
-        const pVendorIdStr = getStrId(p.vendorId || p.vendor?._id).toLowerCase();
-
-        const hasMatchingVariant = (p.variants || []).some((v) => {
-          const vVendorId = getStrId(v?.currentVendor).toLowerCase();
-          const vVendorName = getStrId(v?.vendorName || v?.vendor).toLowerCase();
-          return (
-            (vendorIdStr && vVendorId === vendorIdStr) ||
-            (vendorNameStr && (vVendorId === vendorNameStr || vVendorName === vendorNameStr))
-          );
-        });
-
-        return (
-          hasMatchingVariant ||
-          (vendorIdStr && (pVendorIdStr === vendorIdStr || pVendorStr === vendorIdStr)) ||
-          (vendorNameStr && (pVendorStr === vendorNameStr || pBrandStr === vendorNameStr))
-        );
-      }).map((p, idx) => {
-        const variants = Array.isArray(p?.variants) && p.variants.length > 0 ? p.variants : [];
-        let totalStock = 0;
-        let totalPurchaseValue = 0;
-        let minPrice = Infinity;
-        let maxPrice = -Infinity;
-
-        if (variants.length > 0) {
-          variants.forEach((v) => {
-            const vStock = Number(v.currentStock || 0);
-            const vPrice = Number(v.sellingPrice != null ? v.sellingPrice : p?.price || 0);
-            totalStock += vStock;
-            totalPurchaseValue += vPrice * vStock;
-            if (vPrice < minPrice) minPrice = vPrice;
-            if (vPrice > maxPrice) maxPrice = vPrice;
-          });
-        } else {
-          const pPrice = Number(p?.price || 0);
-          const pStock = Number(p?.stock ?? p?.currentStock ?? 0);
-          totalStock = pStock;
-          totalPurchaseValue = pPrice * pStock;
-          minPrice = pPrice;
-          maxPrice = pPrice;
-        }
-
-        if (minPrice === Infinity) {
-          minPrice = Number(p?.price || 0);
-          maxPrice = Number(p?.price || 0);
-        }
-
-        const priceDisplay = minPrice === maxPrice
-          ? `AED ${minPrice.toFixed(2)}`
-          : `AED ${minPrice.toFixed(2)} - ${maxPrice.toFixed(2)}`;
-
-        const purchasedQty = Number(
-          p?.purchasedStock != null && p?.purchasedStock > 0
-            ? p.purchasedStock
-            : (p?.initialStock != null && p?.initialStock > 0
-                ? p.initialStock
-                : (p?.maxStock != null && p?.maxStock > 0
-                    ? p.maxStock
-                    : totalStock))
-        );
-
-        if (purchasedQty > 0 && totalStock > 0 && purchasedQty !== totalStock) {
-          const avgPrice = totalPurchaseValue / totalStock;
-          totalPurchaseValue = Math.round(avgPrice * purchasedQty * 100) / 100;
-        } else if (purchasedQty > 0 && totalStock === 0 && minPrice > 0) {
-          totalPurchaseValue = Math.round(minPrice * purchasedQty * 100) / 100;
-        }
-
-        const sold = Number(p?.soldCount || 0) || 0;
-        const paidAmount = Number(p?.paidAmount || 0) || 0;
-        const pendingAmount = Math.max(0, totalPurchaseValue - paidAmount);
-        const paymentStatus = paidAmount >= totalPurchaseValue && totalPurchaseValue > 0
-          ? "Paid"
-          : paidAmount > 0
-            ? "Partially Paid"
-            : "Pending";
-        const categoryStr = typeof p?.category === "object" && p?.category !== null
-          ? (p?.category?.name || p?.category?.title || "General")
-          : String(p?.category || "General");
-
-        return {
-          id: p?._id || p?.id || `p-${idx}`,
-          _id: p?._id || p?.id,
-          name: typeof p?.title === "object" ? (p?.title?.name || "Product") : String(p?.title || p?.name || "Product"),
-          sku: String(variants[0]?.sku || p?.sku || `SKU-${String(p?._id || "").slice(-4)}`),
-          category: categoryStr,
-          subCategory: p?.subCategory || "",
-          warehouse: p?.warehouse || variants[0]?.warehouse || "Central Warehouse",
-          price: minPrice,
-          priceDisplay,
-          minPrice,
-          maxPrice,
-          stock: totalStock,
-          purchasedQty,
-          purchasedStock: purchasedQty,
-          sold: sold,
-          total: `AED ${totalPurchaseValue.toFixed(2)}`,
-          totalValue: totalPurchaseValue,
-          hasPay: true,
-          paidAmount: paidAmount,
-          pendingAmount: pendingAmount,
-          paymentStatus: paymentStatus,
-          paymentMethod: p?.paymentMethod || "Bank Transfer",
-          description: p?.description || "",
-          variants,
-          attributes: Array.isArray(p?.attributes) ? p.attributes : [],
-          images: Array.isArray(p?.images) ? p.images : [],
-          movements: (Array.isArray(p?.movements) && p.movements.length > 0)
-            ? p.movements
-            : ((rawInvs || []).find(i => getStrId(i._id) === getStrId(p?.inventory) || (i.sku && i.sku === p?.sku))?.movements || []),
-        };
-      });
-
-      // Also include inventory-only items created for this vendor (e.g. through Inventory + Add Product)
-      const invOnlyItems = (rawInvs || []).filter((inv) => {
-        if (!inv) return false;
-        const invVendorStr = getStrId(inv.vendor || inv.vendorId).toLowerCase();
-        const invBrandStr = getStrId(inv.brand).toLowerCase();
-        const matchesVendor = (vendorIdStr && (invVendorStr === vendorIdStr || invBrandStr === vendorIdStr)) ||
-                              (vendorNameStr && (invVendorStr === vendorNameStr || invBrandStr === vendorNameStr));
-        if (!matchesVendor) return false;
-        const alreadyInProds = (rawProducts || []).some((p) => {
-          const pInvId = getStrId(p?.inventory || p?.inventoryId);
-          const invId = getStrId(inv._id || inv.id);
-          const pSku = String(p?.sku || p?.variants?.[0]?.sku || "");
-          const invSku = String(inv.sku || "");
-          return (pInvId && invId && pInvId === invId) || (pSku && invSku && pSku === invSku);
-        });
-        return !alreadyInProds;
-      }).map((inv, idx) => {
-        const initialIntake = inv.movements?.find(m => m.type === "in" && (m.reason?.toLowerCase().includes("initial") || m.reason?.toLowerCase().includes("intake") || m.reason?.toLowerCase().includes("supplier shipment")));
-        const purchasedQty = Number(inv.purchasedStock || initialIntake?.units || inv.currentStock || 0);
-        const invPrice = Number(inv.price || 0);
-        const totalPurchaseValue = invPrice * purchasedQty;
-        const paidAmount = Number(inv.paidAmount || 0);
-        const pendingAmount = Math.max(0, totalPurchaseValue - paidAmount);
-        const paymentStatus = paidAmount >= totalPurchaseValue && totalPurchaseValue > 0
-          ? "Paid"
-          : paidAmount > 0
-            ? "Partially Paid"
-            : "Pending";
-        const categoryStr = typeof inv.category === "object" && inv.category !== null
-          ? (inv.category?.name || "General")
-          : String(inv.categoryName || inv.category || "General");
-
-        return {
-          id: inv._id || inv.id || `inv-${idx}`,
-          _id: inv._id || inv.id,
-          name: inv.title || inv.name || "Product",
-          sku: inv.sku || `SKU-${String(inv._id || "").slice(-4)}`,
-          category: categoryStr,
-          subCategory: inv.subCategory || "",
-          warehouse: inv.warehouse || "Central Warehouse",
-          price: invPrice,
-          priceDisplay: `AED ${invPrice.toFixed(2)}`,
-          minPrice: invPrice,
-          maxPrice: invPrice,
-          stock: Number(inv.currentStock || 0),
-          purchasedQty,
-          purchasedStock: purchasedQty,
-          sold: 0,
-          total: `AED ${totalPurchaseValue.toFixed(2)}`,
-          totalValue: totalPurchaseValue,
-          hasPay: true,
-          paidAmount,
-          pendingAmount,
-          paymentStatus,
-          paymentMethod: "Bank Transfer",
-          description: inv.description || "",
-          variants: [],
-          attributes: [],
-          images: Array.isArray(inv.images) ? inv.images : [],
-          movements: Array.isArray(inv.movements) ? inv.movements : [],
-          isInventoryItem: true,
-        };
-      });
-
-      const allCombinedVendorProducts = [...vendorProds, ...invOnlyItems];
+      // Use authoritative products & financial allocations directly from centralized backend service
+      const allCombinedVendorProducts = Array.isArray(paymentsRes?.products)
+        ? paymentsRes.products.map((p, idx) => ({
+            ...p,
+            id: p._id || p.id || `p-${idx}`,
+            _id: p._id || p.id,
+            total: `AED ${(Number(p.totalValue ?? p.total ?? 0)).toFixed(2)}`,
+            totalValue: Number(p.totalValue ?? p.total ?? 0),
+            paidAmount: Number(p.paidAmount || 0),
+            pendingAmount: Number(p.pendingAmount || 0),
+            receivedQty: Number(p.receivedQty ?? p.purchasedQty ?? p.stock ?? 0),
+            stockStatus: p.stockStatus || (Number(p.stock || 0) <= 0 ? "Out of Stock" : Number(p.stock || 0) <= 10 ? "Low Stock" : "In Stock"),
+            hasPay: true,
+          }))
+        : [];
 
       if (isMountedRef.current) setProducts(allCombinedVendorProducts);
 
@@ -1213,7 +1077,7 @@ export default function VendorDetail({ initialTab }) {
       let totRev = 0;
       let totSalesCount = 0;
       (rawOrders || []).forEach((o) => {
-        if (!o) return;
+        if (!o || o.orderStatus === "cancelled") return;
         (o.items || []).forEach((it) => {
           if (!it) return;
           const itemVendorId = getStrId(it.vendorId || it.vendorId?._id).toLowerCase();
@@ -1227,15 +1091,13 @@ export default function VendorDetail({ initialTab }) {
         });
       });
 
-      // Financial balance calculations across all products & inventory items
-      const totalPurchases = allCombinedVendorProducts.reduce((sum, p) => sum + (p.totalValue || 0), 0);
-      const productPaidSum = allCombinedVendorProducts.reduce((sum, p) => sum + (p.paidAmount || 0), 0);
-
       let paymentsList = [];
       if (paymentsRes?.payments && Array.isArray(paymentsRes.payments)) {
         paymentsList = paymentsRes.payments.map((pm, pmIdx) => ({
-          id: pm.referenceNumber || `VP-${String(pm._id || pmIdx).slice(-6).toUpperCase()}`,
+          id: pm.referenceNumber || pm.transactionId || `VP-${String(pm._id || pmIdx).slice(-6).toUpperCase()}`,
+          transactionId: pm.transactionId || "",
           _id: pm._id,
+          rawDate: pm.paymentDate || pm.createdAt,
           date: pm.paymentDate ? new Date(pm.paymentDate).toLocaleDateString() : new Date().toLocaleDateString(),
           total: `AED ${(Number(pm.amount) || 0).toFixed(2)}`,
           paid: `AED ${(Number(pm.amount) || 0).toFixed(2)}`,
@@ -1245,26 +1107,40 @@ export default function VendorDetail({ initialTab }) {
           sku: pm.sku || "—",
           orders: pm.productName ? `${pm.productName} (${pm.sku || "SKU"})` : "General Stock Payout",
           status: pm.status || "Paid",
+          isReversal: Boolean(pm.isReversal),
+          reversalReason: pm.reversalReason || "",
+          reversedAt: pm.reversedAt || null,
+          allocations: Array.isArray(pm.allocations) ? pm.allocations : [],
           notes: pm.notes || "",
         }));
       }
 
-      const totalRecordedPayments = paymentsList.reduce((sum, pm) => sum + pm.amount, 0);
-      const totalPaid = Math.max(totalRecordedPayments, productPaidSum);
-      const totalPending = Math.max(0, totalPurchases - totalPaid);
+      // Authoritative financial totals strictly from backend vendorFinancialService (never divergent frontend sums)
+      const totalPurchases = Number(paymentsRes?.totalPurchases ?? 0);
+      const totalPaid = Number(paymentsRes?.totalPaid ?? 0);
+      const totalPending = Number(paymentsRes?.totalPending ?? 0);
+      const unallocatedAdvance = Number(paymentsRes?.unallocatedAdvance ?? 0);
 
       if (isMountedRef.current) {
         setStats({
-          totalPurchases: totalPurchases,
+          totalPurchases,
           totalRevenue: totRev || currentVendor?.totalSales || currentVendor?.totalRevenue || 0,
           paidAmount: totalPaid,
           pendingAmount: totalPending,
+          unallocatedAdvance,
           partiallyPaidAmount: totalPending,
           salesCount: totSalesCount || currentVendor?.salesCount || 0,
-          paidPaymentsCount: paymentsList.length || (totalPaid > 0 ? 1 : 0),
+          paidPaymentsCount: Number(paymentsRes?.validPaymentsCount ?? paymentsList.filter(p => !p.isReversal && p.status !== "Reversed" && p.status !== "Cancelled" && p.status !== "Failed").length),
           pendingPaymentsCount: totalPending > 0 ? 1 : 0,
+          lastPaymentDate: paymentsRes?.lastPaymentDate || null,
+          lastPurchaseDate: paymentsRes?.lastPurchaseDate || null,
         });
         setPaymentHistory(paymentsList);
+        setReconciliation(paymentsRes?.reconciliation || null);
+        setPurchaseHistory(Array.isArray(purchaseHistRes?.history) ? purchaseHistRes.history : []);
+        setPurchaseSummary(
+          purchaseHistRes?.summary || { totalEntries: 0, totalUnits: 0, totalReceivedUnits: 0, totalCost: 0, totalPaid: 0 }
+        );
       }
     } catch (err) {
       console.error("Vendor details fetch error:", err);
@@ -1286,6 +1162,9 @@ export default function VendorDetail({ initialTab }) {
 
     loadVendorDetails();
   }, [loadVendorDetails]);
+
+  // Real-time Socket.IO synchronization (auto-refreshes financials, purchase history & stock)
+  useRealtimeVendor(id || vendorData?._id || vendorData?.id, loadVendorDetails);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -1322,14 +1201,15 @@ export default function VendorDetail({ initialTab }) {
   const [selectedStatus,   setSelectedStatus]   = useState(vendorStatus);
   const [uploadFile,       setUploadFile]       = useState(null);
   const [uploadCategory,   setUploadCategory]   = useState("");
+  const [uploadingDoc,     setUploadingDoc]     = useState(false);
   const [newProduct,       setNewProduct]       = useState({
-    name: "", sku: "", category: "", subCategory: "", warehouse: "", price: "", stock: "", paidAmount: "", paymentMethod: "Bank Transfer", description: ""
+    name: "", sku: "", category: "", subCategory: "", warehouse: "", price: "", stock: "", paidAmount: "", paymentMethod: "Bank Transfer", description: "", notes: ""
   });
 
   // handlers
   const handleUpdateStatus = async () => {
     try {
-      const backendStatus = selectedStatus === "verified" || selectedStatus === "active" ? "approved" : (selectedStatus === "suspended" ? "rejected" : "pending");
+      const backendStatus = selectedStatus === "verified" || selectedStatus === "active" ? "approved" : (selectedStatus === "suspended" ? "suspended" : "pending");
       await vendorsAPI.updateStatus(id || vendorData?.id || vendorData?._id, backendStatus);
       setVendorStatus(selectedStatus);
       setShowStatusModal(false);
@@ -1371,7 +1251,7 @@ export default function VendorDetail({ initialTab }) {
 
     setSavingProduct(true);
     try {
-      // 1. Create in Inventory (User requirement: purchased vendor products must appear in Inventory first, and only be available on client side after manually added to Products catalog)
+      // 1. Create in Inventory with source="vendor_purchase" so an immutable VendorPurchaseHistory record is logged
       const invRes = await inventoryAPI.create({
         title: newProduct.name,
         sku: newProduct.sku,
@@ -1383,45 +1263,41 @@ export default function VendorDetail({ initialTab }) {
         warehouse: selectedWh,
         currentStock: pStock,
         purchasedStock: pStock,
+        purchasedQuantity: pStock,
+        receivedQuantity: pStock,
         price: pPrice,
-        paidAmount: pPaid,
+        // Let VendorPayment ledger be the single source of truth for paid amounts
+        paidAmount: 0,
+        initialPaidAmount: pPaid,
+        paymentMethod: newProduct.paymentMethod || "Bank Transfer",
         description: newProduct.description || "",
+        notes: (newProduct.notes || "").trim(),
+        source: "vendor_purchase",
         reason: `Supplier shipment from ${vendorName}`,
       });
       const invId = invRes?.item?._id || invRes?._id || null;
+      const purchaseHistId = invRes?.purchaseHistory?._id || null;
 
-      // 2. Record initial advance payment to vendor if paidAmount > 0
+      // 2. Record initial advance payment to vendor in authoritative VendorPayment ledger if paidAmount > 0
       if (pPaid > 0 && vendorId) {
         try {
           await vendorsAPI.recordPayment(vendorId, {
             amount: pPaid,
             productId: invId,
+            purchaseId: purchaseHistId,
             paymentMethod: newProduct.paymentMethod || "Bank Transfer",
             referenceNumber: `INIT-VP-${Date.now().toString().slice(-6)}`,
-            notes: `Initial advance payment on purchase of ${newProduct.name}`,
+            notes: (newProduct.notes || "").trim() || `Initial advance payment on purchase of ${newProduct.name}`,
+            idempotencyKey: `INIT-VP-${invId || Date.now()}-${pPaid}`,
           }).catch(() => {});
         } catch (_) {}
       }
 
-      // 3. Update warehouse occupancy automatically
-      if (selectedWh) {
-        try {
-          const whObj = warehouses.find(w => w.name === selectedWh || w._id === selectedWh);
-          if (whObj) {
-            await warehousesAPI.update(whObj._id, {
-              currentOccupancy: (whObj.currentOccupancy || 0) + pStock
-            }).catch(() => {});
-          }
-        } catch (whErr) {
-          console.warn("Failed to sync warehouse occupancy:", whErr);
-        }
-      }
-
-      toast.success("Purchased product recorded to Inventory successfully! Go to Products page to add it to catalog.");
-      setNewProduct({ name:"", sku:"", category:"", subCategory:"", warehouse:"", price:"", stock:"", paidAmount:"", paymentMethod:"Bank Transfer", description:"" });
+      toast.success("Purchased product recorded to Inventory & Purchase History!");
+      setNewProduct({ name:"", sku:"", category:"", subCategory:"", warehouse:"", price:"", stock:"", paidAmount:"", paymentMethod:"Bank Transfer", description:"", notes:"" });
       setShowAddProduct(false);
 
-      // 4. Reload from database so state is permanently synchronized
+      // 3. Reload from database so state is permanently synchronized
       await loadVendorDetails();
     } catch (err) {
       toast.error("Failed to save purchased product: " + (err.message || "Unknown error"));
@@ -1527,15 +1403,19 @@ export default function VendorDetail({ initialTab }) {
     }
   };
 
-  const handleDeletePayment = async (paymentId) => {
-    if (!window.confirm("Are you sure you want to delete this payment record? This will adjust vendor and product balances.")) return;
+  const handleReversePayment = async (paymentRecord) => {
+    const reason = window.prompt(
+      `Enter reason for reversing payment ${paymentRecord.id} (${paymentRecord.total}).\n\nThe original transaction will be preserved in the audit log and marked Reversed:`,
+      "Duplicate or incorrect payment entry"
+    );
+    if (reason === null) return;
     const vendorId = id || vendorData?._id || vendorData?.id;
     try {
-      await vendorsAPI.deletePayment(vendorId, paymentId);
-      toast.success("Payment record deleted and balances adjusted.");
+      await vendorsAPI.reversePayment(vendorId, paymentRecord._id, reason.trim() || "Reversed by administrator");
+      toast.success("Payment reversed. Original transaction preserved in audit log.");
       await loadVendorDetails();
     } catch (err) {
-      toast.error("Failed to delete payment: " + (err.message || "Unknown error"));
+      toast.error("Failed to reverse payment: " + (err.message || "Unknown error"));
     }
   };
 
@@ -1557,14 +1437,92 @@ export default function VendorDetail({ initialTab }) {
     }
   };
 
-  const handleUpload = () => {
+  const handleUpload = async () => {
     if (!uploadFile || !uploadCategory) return;
-    setDocs(prev => [...prev, {
-      name: uploadFile.name, category: uploadCategory, type: "PDF",
-      size: `${(uploadFile.size/1024/1024).toFixed(1)} MB`,
-      date: new Date().toISOString().slice(0,10),
-    }]);
-    setUploadFile(null); setUploadCategory(""); setShowUploadDoc(false);
+    const targetVendorId = id || vendorData?._id || vendorData?.id;
+    if (!targetVendorId) {
+      toast.error("Vendor ID not found");
+      return;
+    }
+    setUploadingDoc(true);
+    try {
+      const uploadRes = await uploadAPI.uploadFile(uploadFile);
+      const fileUrl = uploadRes?.url;
+      if (!fileUrl) {
+        throw new Error("Upload did not return a file URL");
+      }
+      const ext = (uploadFile.name.split(".").pop() || "FILE").toUpperCase();
+      const sizeStr =
+        uploadFile.size >= 1024 * 1024
+          ? `${(uploadFile.size / (1024 * 1024)).toFixed(2)} MB`
+          : `${Math.max(1, Math.round(uploadFile.size / 1024))} KB`;
+      const newDoc = {
+        name: uploadFile.name,
+        category: uploadCategory,
+        type: ext,
+        size: sizeStr,
+        url: fileUrl,
+        date: new Date().toISOString().slice(0, 10),
+      };
+      const nextDocs = [...docs, newDoc];
+      await vendorsAPI.update(targetVendorId, { documents: nextDocs });
+      setDocs(nextDocs);
+      toast.success("Document uploaded and saved");
+      setUploadFile(null);
+      setUploadCategory("");
+      setShowUploadDoc(false);
+    } catch (err) {
+      toast.error("Failed to upload document: " + (err.message || "Unknown error"));
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const resolveDocUrl = (url) => {
+    if (!url) return "";
+    const backendBase = (import.meta.env.VITE_BACKEND_URL || import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
+    if (url.includes("localhost:5000") || url.includes("127.0.0.1:5000")) {
+      return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
+    }
+    if (url.startsWith("/")) return `${backendBase}${url}`;
+    return url;
+  };
+
+  const handleDownloadDoc = async (doc) => {
+    const fileUrl = resolveDocUrl(doc?.url);
+    if (!fileUrl) {
+      toast.error("Document file URL is unavailable. Please re-upload this document.");
+      return;
+    }
+    try {
+      const res = await fetch(fileUrl);
+      if (!res.ok) throw new Error("Failed to fetch document");
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = doc.name || "vendor-document";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+    } catch {
+      window.open(fileUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const handleDeleteDoc = async (idx) => {
+    const targetVendorId = id || vendorData?._id || vendorData?.id;
+    const nextDocs = docs.filter((_, i) => i !== idx);
+    try {
+      if (targetVendorId) {
+        await vendorsAPI.update(targetVendorId, { documents: nextDocs });
+      }
+      setDocs(nextDocs);
+      toast.success("Document removed");
+    } catch (err) {
+      toast.error("Failed to remove document: " + (err.message || "Unknown error"));
+    }
   };
 
   const activeCount   = products.filter(p => p.stock > 0).length;
@@ -1592,7 +1550,7 @@ export default function VendorDetail({ initialTab }) {
     downloadCSV(
       `vendor-payments-${new Date().toISOString().slice(0, 10)}.csv`,
       ["Transaction / Ref", "Date", "Allocated To", "Method", "Amount Paid", "Status", "Notes"],
-      paymentHistory.map((p) => [
+      filteredPaymentHistory.map((p) => [
         p.id,
         p.date,
         p.productName || p.orders || "General Stock Payout",
@@ -1603,6 +1561,52 @@ export default function VendorDetail({ initialTab }) {
       ])
     );
   };
+
+  const exportPurchaseHistory = () => {
+    downloadCSV(
+      `vendor-purchase-history-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Reference #", "Date", "Product", "SKU", "Source", "Purchased Qty", "Received Qty", "Unit Price (AED)", "Total Cost (AED)", "Payment Amount (AED)", "Payment Method", "Status", "Notes"],
+      purchaseHistory.map((h) => [
+        h.purchaseId || h.referenceNumber || "",
+        h.purchaseDate ? new Date(h.purchaseDate).toLocaleString() : "",
+        h.productName || "",
+        h.sku || "",
+        h.source === "inventory_adjust" ? "Inventory Adjust (Supplier Shipment)" : "Vendor Purchase",
+        h.purchasedQuantity || h.quantity || 0,
+        h.receivedQuantity ?? h.quantity ?? 0,
+        Number(h.unitPrice || 0).toFixed(2),
+        Number(h.totalCost || 0).toFixed(2),
+        Number(h.paymentAmount || 0).toFixed(2),
+        h.paymentMethod || "Bank Transfer",
+        h.purchaseStatus || "received",
+        h.notes || "",
+      ])
+    );
+  };
+
+  const filteredPaymentHistory = paymentHistory.filter((t) => {
+    if (payMethodFilter !== "All" && (t.method || "").toLowerCase() !== payMethodFilter.toLowerCase()) return false;
+    if (payStatusFilter !== "All" && (t.status || "").toLowerCase() !== payStatusFilter.toLowerCase()) return false;
+    if (paySearch.trim()) {
+      const q = paySearch.trim().toLowerCase();
+      const match =
+        (t.id || "").toLowerCase().includes(q) ||
+        (t.transactionId || "").toLowerCase().includes(q) ||
+        (t.productName || "").toLowerCase().includes(q) ||
+        (t.sku || "").toLowerCase().includes(q) ||
+        (t.notes || "").toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    if (payStartDate && t.rawDate) {
+      if (new Date(t.rawDate) < new Date(payStartDate)) return false;
+    }
+    if (payEndDate && t.rawDate) {
+      const end = new Date(payEndDate);
+      end.setHours(23, 59, 59, 999);
+      if (new Date(t.rawDate) > end) return false;
+    }
+    return true;
+  });
 
   const statusBadgeStyle = {
     verified:  { bg:"#10b981", color:"#fff" },
@@ -1632,7 +1636,16 @@ export default function VendorDetail({ initialTab }) {
           <button className="vd2-btn-ghost" onClick={() => { setSelectedStatus(vendorStatus); setShowStatusModal(true); }}>
             <TrendingUp size={15} /> Change Status
           </button>
-          <button className="vd2-btn-ghost" onClick={activeTab === "payments" ? exportPayments : exportVendorProducts}>
+          <button
+            className="vd2-btn-ghost"
+            onClick={
+              activeTab === "payments"
+                ? exportPayments
+                : activeTab === "purchase-history"
+                  ? exportPurchaseHistory
+                  : exportVendorProducts
+            }
+          >
             <Download size={15} /> Export
           </button>
           <button className="vd2-btn-primary" onClick={() => setShowEditVendor(true)}><Pencil size={15} /> Edit Vendor</button>
@@ -1763,7 +1776,8 @@ export default function VendorDetail({ initialTab }) {
         <div className="vd2-tabs">
           {[
             { key:"products", label:`Purchased Products (${products.length})` },
-            { key:"payments", label:`Amount Paid & Pending (${paymentHistory.length})` },
+            { key:"purchase-history", label:`Purchase History (${purchaseHistory.length})` },
+            { key:"payments", label:`Amount Paid & Pending (${stats.paidPaymentsCount})` },
             { key:"business", label:"Business Info" },
             { key:"documents", label:`Documents (${docs.length})` },
           ].map(t => (
@@ -1885,9 +1899,152 @@ export default function VendorDetail({ initialTab }) {
           </div>
         )}
 
+        {/* ══════════ IMMUTABLE PURCHASE HISTORY TAB (READ-ONLY) ══════════ */}
+        {activeTab === "purchase-history" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* Summary Strip */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+              {[
+                { label: "Purchase Entries", value: String(purchaseSummary.totalEntries || 0), color: "#0f172a", bg: "#fff" },
+                { label: "Total Units Added", value: `+${purchaseSummary.totalUnits || 0} units`, color: "#15803d", bg: "#f0fdf4" },
+                { label: "Total Purchase Value", value: `AED ${Number(purchaseSummary.totalCost || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: "#1d4ed8", bg: "#eff6ff" },
+                { label: "Paid at Purchase", value: `AED ${Number(purchaseSummary.totalPaid || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: "#c2410c", bg: "#fff7ed" },
+              ].map((kpi) => (
+                <div key={kpi.label} style={{ background: kpi.bg, borderRadius: 14, padding: "14px 16px", border: "1px solid #e5e7eb" }}>
+                  <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>{kpi.label}</p>
+                  <p style={{ margin: 0, fontSize: 20, fontWeight: 800, color: kpi.color }}>{kpi.value}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Immutable Purchase History Table */}
+            <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #f0f0f0", boxShadow: "0 1px 6px rgba(0,0,0,0.06)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #f3f4f6", flexWrap: "wrap", gap: 10 }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <History size={17} color="#f97316" />
+                    <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#111" }}>Vendor Purchase History</h2>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, background: "#f3f4f6", color: "#4b5563", padding: "3px 10px", borderRadius: 999 }}>
+                      <Lock size={11} /> Read-Only Audit Log
+                    </span>
+                  </div>
+                  <p style={{ margin: "4px 0 0", fontSize: 12, color: "#6b7280" }}>
+                    Permanent record of products purchased from this vendor and Supplier Shipment additions via Inventory Adjust. Records cannot be edited or deleted.
+                  </p>
+                </div>
+                <button className="vd2-btn-ghost" onClick={exportPurchaseHistory}>
+                  <Download size={14} /> Export CSV
+                </button>
+              </div>
+
+              <div className="vd2-tbl-wrap">
+                <table className="vd2-tbl">
+                  <thead>
+                    <tr>
+                      {["Date & Ref #", "Product & SKU", "Source", "Qty (Purchased / Recv)", "Total Cost", "Payment Amount", "Payment Method", "Notes"].map((h) => (
+                        <th key={h} className="vd2-th">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {purchaseHistory.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ textAlign: "center", padding: "36px", color: "#9ca3af" }}>
+                          No purchase history recorded yet. Entries are automatically created when a product is purchased from this vendor page or added via Inventory Adjust → Supplier shipment.
+                        </td>
+                      </tr>
+                    ) : (
+                      purchaseHistory.map((h) => (
+                        <tr key={h._id} className="vd2-tr" style={h.purchaseStatus === "cancelled" ? { opacity: 0.6 } : {}}>
+                          <td className="vd2-td">
+                            <div style={{ fontWeight: 600, color: "#111", fontSize: 12 }}>
+                              {h.purchaseDate ? new Date(h.purchaseDate).toLocaleDateString() : "—"}
+                            </div>
+                            <div style={{ fontSize: 11, color: "#9ca3af", fontFamily: "monospace" }}>
+                              {h.purchaseId || h.referenceNumber || "—"}
+                            </div>
+                          </td>
+                          <td className="vd2-td">
+                            <div style={{ fontWeight: 600, color: "#111" }}>{h.productName}</div>
+                            <div style={{ fontSize: 11, color: "#9ca3af" }}>
+                              {h.parentSku && h.parentSku !== h.sku ? `Parent SKU: ${h.parentSku} • ` : ""}
+                              SKU: {h.sku || "—"} {h.warehouse ? `• ${h.warehouse}` : ""}
+                            </div>
+                            {Array.isArray(h.lineItems) && h.lineItems.length > 0 && (
+                              <div style={{ fontSize: 11, color: "#6b7280", marginTop: 2 }}>
+                                {h.lineItems.length === 1
+                                  ? (h.lineItems[0].attributes?.length > 0
+                                      ? `Variant: ${h.lineItems[0].attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")}`
+                                      : "")
+                                  : `${h.lineItems.length} variant line items`}
+                              </div>
+                            )}
+                          </td>
+                          <td className="vd2-td">
+                            <Badge
+                              label={h.source === "inventory_adjust" ? "Inventory Adjust" : "Vendor Purchase"}
+                              bg={h.source === "inventory_adjust" ? "#fff7ed" : "#eff6ff"}
+                              color={h.source === "inventory_adjust" ? "#c2410c" : "#1d4ed8"}
+                            />
+                          </td>
+                          <td className="vd2-td">
+                            <span style={{ fontWeight: 700, color: "#16a34a" }}>
+                              +{h.purchasedQuantity || h.quantity} units
+                            </span>
+                            {h.receivedQuantity != null && h.receivedQuantity !== (h.purchasedQuantity || h.quantity) && (
+                              <div style={{ fontSize: 11, color: "#6b7280" }}>
+                                Received: {h.receivedQuantity}
+                              </div>
+                            )}
+                          </td>
+                          <td className="vd2-td">
+                            <div style={{ fontWeight: 700, color: "#111" }}>
+                              AED {Number(h.totalCost || 0).toFixed(2)}
+                            </div>
+                            <div style={{ fontSize: 11, color: "#9ca3af" }}>
+                              @ AED {Number(h.unitPrice || 0).toFixed(2)}/unit
+                            </div>
+                          </td>
+                          <td className="vd2-td" style={{ fontWeight: 700, color: Number(h.paymentAmount) > 0 ? "#16a34a" : "#6b7280" }}>
+                            AED {Number(h.paymentAmount || 0).toFixed(2)}
+                          </td>
+                          <td className="vd2-td">
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#374151", fontSize: 12 }}>
+                              <CreditCard size={13} color="#9ca3af" />
+                              {h.paymentMethod || "Bank Transfer"}
+                            </div>
+                          </td>
+                          <td className="vd2-td" style={{ color: "#4b5563", fontSize: 12, maxWidth: 240, whiteSpace: "normal", wordBreak: "break-word" }}>
+                            {h.notes || h.reason || "—"}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ══════════ AMOUNT PAID & PENDING TAB (NEW PAGE/VIEW) ══════════ */}
         {activeTab === "payments" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            {/* Manual Reconciliation Alert Banner (when legacy paidAmount fields differ from verified VendorPayment ledger) */}
+            {reconciliation?.needsManualReconciliation && (
+              <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 14, padding: "14px 18px", display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <AlertTriangle size={20} color="#d97706" style={{ flexShrink: 0, marginTop: 2 }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#92400e" }}>
+                    Manual Reconciliation Notice — Legacy Field Discrepancy Detected (AED {Math.abs(Number(reconciliation.difference || 0)).toFixed(2)})
+                  </div>
+                  <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#78350f", lineHeight: 1.5 }}>
+                    Verified <strong>VendorPayment</strong> transactions total <strong>AED {Number(reconciliation.authoritativeLedgerPaid || 0).toFixed(2)}</strong>, whereas legacy product/inventory fields previously recorded <strong>AED {Number(reconciliation.legacyFieldPaidSum || 0).toFixed(2)}</strong>.
+                    Totals below strictly reflect verified payment transactions. Legacy records were preserved untouched for manual reconciliation.
+                  </p>
+                </div>
+              </div>
+            )}
             {/* Financial Overview Card */}
             <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #f0f0f0", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", padding: "24px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16, marginBottom: 20 }}>
@@ -1947,7 +2104,28 @@ export default function VendorDetail({ initialTab }) {
                     {stats.pendingAmount > 0 ? "Outstanding balance due" : "All purchases fully settled"}
                   </p>
                 </div>
+
+                {stats.unallocatedAdvance > 0 && (
+                  <div style={{ background: "#eff6ff", borderRadius: 14, padding: "16px", border: "1px solid #bfdbfe" }}>
+                    <p style={{ margin: "0 0 4px", fontSize: 12, color: "#1d4ed8", fontWeight: 600 }}>UNALLOCATED ADVANCE</p>
+                    <p style={{ margin: "0 0 6px", fontSize: 24, fontWeight: 800, color: "#1e40af" }}>
+                      AED {stats.unallocatedAdvance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                    <p style={{ margin: 0, fontSize: 12, color: "#1d4ed8" }}>Credit balance available</p>
+                  </div>
+                )}
               </div>
+
+              {(stats.lastPaymentDate || stats.lastPurchaseDate) && (
+                <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 14, fontSize: 12, color: "#64748b" }}>
+                  {stats.lastPaymentDate && (
+                    <span><strong>Last Payment:</strong> {new Date(stats.lastPaymentDate).toLocaleDateString()}</span>
+                  )}
+                  {stats.lastPurchaseDate && (
+                    <span><strong>Last Purchase:</strong> {new Date(stats.lastPurchaseDate).toLocaleDateString()}</span>
+                  )}
+                </div>
+              )}
 
               {/* Settlement Progress Bar */}
               {stats.totalPurchases > 0 && (
@@ -2047,10 +2225,44 @@ export default function VendorDetail({ initialTab }) {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #f3f4f6", flexWrap: "wrap", gap: 10 }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#111" }}>Payment History Log</h3>
-                  <p style={{ margin: "4px 0 0", fontSize: 12, color: "#9ca3af" }}>Historical record of payments made to vendor</p>
+                  <p style={{ margin: "4px 0 0", fontSize: 12, color: "#9ca3af" }}>Auditable ledger of payments & reversals (transactions are never permanently deleted)</p>
                 </div>
-                <Badge label={`${paymentHistory.length} Records`} bg="#f3f4f6" color="#374151" />
+                <Badge label={`${filteredPaymentHistory.length} / ${paymentHistory.length} Records`} bg="#f3f4f6" color="#374151" />
               </div>
+
+              {/* Filter Bar */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "12px 20px", borderBottom: "1px solid #f3f4f6", background: "#fafafa" }}>
+                <div style={{ position: "relative", flex: "1 1 200px", minWidth: 180 }}>
+                  <Search size={14} color="#9ca3af" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }} />
+                  <input
+                    value={paySearch}
+                    onChange={(e) => setPaySearch(e.target.value)}
+                    placeholder="Search ref #, product, notes..."
+                    className="vd2-inp"
+                    style={{ padding: "8px 10px 8px 30px", fontSize: 12 }}
+                  />
+                </div>
+                <select value={payMethodFilter} onChange={(e) => setPayMethodFilter(e.target.value)} className="vd2-select" style={{ width: "auto", minWidth: 130, padding: "8px 10px", fontSize: 12 }}>
+                  <option value="All">All Methods</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="In Hand">In Hand</option>
+                  <option value="Cash & Cheques">Cash & Cheques</option>
+                  <option value="Credit">Credit</option>
+                  <option value="Card">Card</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Other">Other</option>
+                </select>
+                <select value={payStatusFilter} onChange={(e) => setPayStatusFilter(e.target.value)} className="vd2-select" style={{ width: "auto", minWidth: 120, padding: "8px 10px", fontSize: 12 }}>
+                  <option value="All">All Status</option>
+                  <option value="Paid">Paid</option>
+                  <option value="Reversed">Reversed</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+                <input type="date" value={payStartDate} onChange={(e) => setPayStartDate(e.target.value)} className="vd2-inp" style={{ width: "auto", padding: "7px 10px", fontSize: 12 }} title="Start Date" />
+                <input type="date" value={payEndDate} onChange={(e) => setPayEndDate(e.target.value)} className="vd2-inp" style={{ width: "auto", padding: "7px 10px", fontSize: 12 }} title="End Date" />
+              </div>
+
               <div className="vd2-tbl-wrap">
                 <table className="vd2-tbl">
                   <thead>
@@ -2061,17 +2273,20 @@ export default function VendorDetail({ initialTab }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {paymentHistory.length === 0 ? (
+                    {filteredPaymentHistory.length === 0 ? (
                       <tr>
                         <td colSpan={8} style={{ textAlign: "center", padding: "36px", color: "#9ca3af" }}>
-                          No payment records found. Click <strong>Record Payment</strong> to record payments made to this vendor.
+                          No payment records match the current filter.
                         </td>
                       </tr>
                     ) : (
-                      paymentHistory.map(t => (
-                        <tr key={t.id} className="vd2-tr">
+                      filteredPaymentHistory.map(t => (
+                        <tr key={t._id || t.id} className="vd2-tr" style={t.status === "Reversed" || t.isReversal ? { background: "#f9fafb", opacity: 0.78 } : {}}>
                           <td className="vd2-td" style={{ color: "#4b5563", fontFamily: "monospace", fontSize: 12, fontWeight: 600 }}>
-                            {t.id}
+                            <div>{t.id}</div>
+                            {t.transactionId && t.transactionId !== t.id && (
+                              <div style={{ fontSize: 10, color: "#9ca3af" }}>{t.transactionId}</div>
+                            )}
                           </td>
                           <td className="vd2-td">{t.date}</td>
                           <td className="vd2-td" style={{ fontWeight: 500, color: "#111" }}>
@@ -2083,27 +2298,34 @@ export default function VendorDetail({ initialTab }) {
                               {t.method}
                             </div>
                           </td>
-                          <td className="vd2-td" style={{ fontWeight: 700, color: "#16a34a" }}>
-                            {t.total || t.paid}
+                          <td className="vd2-td" style={{ fontWeight: 700, color: t.status === "Reversed" || t.isReversal ? "#9ca3af" : "#16a34a", textDecoration: t.status === "Reversed" && !t.isReversal ? "line-through" : "none" }}>
+                            {t.isReversal ? `-${t.total}` : (t.total || t.paid)}
                           </td>
                           <td className="vd2-td">
                             <Badge
-                              label={t.status}
+                              label={t.isReversal ? "Reversal Entry" : t.status}
                               bg={statusStyle[t.status]?.bg || "#dcfce7"}
                               color={statusStyle[t.status]?.color || "#15803d"}
                             />
                           </td>
-                          <td className="vd2-td" style={{ color: "#6b7280", fontSize: 12, maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {t.notes || "—"}
+                          <td className="vd2-td" style={{ color: "#4b5563", fontSize: 12, maxWidth: 260, whiteSpace: "normal", wordBreak: "break-word" }} title={t.notes || ""}>
+                            <div>{t.notes || "—"}</div>
+                            {t.reversalReason && !t.isReversal && (
+                              <div style={{ fontSize: 11, color: "#b91c1c", marginTop: 2 }}>
+                                Reversed: {t.reversalReason}
+                              </div>
+                            )}
                           </td>
                           <td className="vd2-td">
-                            {t._id && (
+                            {t._id && !t.isReversal && t.status !== "Reversed" && t.status !== "Cancelled" ? (
                               <IconBtn
-                                icon={<Trash2 size={15} />}
-                                color="#ef4444"
-                                title="Delete / Reverse Payment"
-                                onClick={() => handleDeletePayment(t._id)}
+                                icon={<RotateCcw size={15} />}
+                                color="#ea580c"
+                                title="Reverse Payment (Non-Destructive)"
+                                onClick={() => handleReversePayment(t)}
                               />
+                            ) : (
+                              <span style={{ fontSize: 11, color: "#9ca3af" }}>—</span>
                             )}
                           </td>
                         </tr>
@@ -2205,8 +2427,8 @@ export default function VendorDetail({ initialTab }) {
                       <td className="vd2-td" style={{ color:"#6b7280" }}>{d.date}</td>
                       <td className="vd2-td">
                         <div style={{ display:"flex", gap:4 }}>
-                          <IconBtn icon={<Download size={15}/>}/>
-                          <IconBtn icon={<Trash2 size={15}/>} color="#ef4444"/>
+                          <IconBtn icon={<Download size={15}/>} title="Download document" onClick={() => handleDownloadDoc(d)} />
+                          <IconBtn icon={<Trash2 size={15}/>} color="#ef4444" title="Delete document" onClick={() => handleDeleteDoc(i)} />
                         </div>
                       </td>
                     </tr>
@@ -2377,7 +2599,12 @@ export default function VendorDetail({ initialTab }) {
               </div>
               <FormField label="Description">
                 <textarea value={newProduct.description} onChange={e=>setNewProduct({...newProduct,description:e.target.value})}
-                  placeholder="Enter product description (optional)" rows={3}
+                  placeholder="Enter product description (optional)" rows={2}
+                  className="vd2-inp" style={{ resize:"none" }} />
+              </FormField>
+              <FormField label="Purchase / Transaction Note (Optional)">
+                <textarea value={newProduct.notes} onChange={e=>setNewProduct({...newProduct,notes:e.target.value})}
+                  placeholder="Add invoice #, batch note, or payment remarks..." rows={2}
                   className="vd2-inp" style={{ resize:"none" }} />
               </FormField>
             </div>
@@ -2421,8 +2648,8 @@ export default function VendorDetail({ initialTab }) {
               </FormField>
             </div>
             <div className="vd2-modal-footer" style={{ display:"flex", justifyContent:"flex-end", gap:12, marginTop:24 }}>
-              <button className="vd2-btn-cancel" onClick={() => setShowUploadDoc(false)}>Cancel</button>
-              <button className="vd2-btn-save" disabled={!uploadFile||!uploadCategory} onClick={handleUpload}>Upload</button>
+              <button className="vd2-btn-cancel" onClick={() => setShowUploadDoc(false)} disabled={uploadingDoc}>Cancel</button>
+              <button className="vd2-btn-save" disabled={!uploadFile||!uploadCategory||uploadingDoc} onClick={handleUpload}>{uploadingDoc ? "Uploading..." : "Upload"}</button>
             </div>
           </div>
         </div>

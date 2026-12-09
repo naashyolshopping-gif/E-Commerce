@@ -48,7 +48,7 @@ function CustomDropdown({ value, onChange, options }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden min-w-max">
+        <div className="admin-dropdown-scroll absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg z-50 max-h-60 min-w-max py-1">
           {options.map((opt) => {
             const sel = value === opt.value;
             return (
@@ -515,7 +515,7 @@ function ParentCategoryDropdown({ categories, value, onChange }) {
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 max-h-60 overflow-y-auto">
+        <div className="admin-dropdown-scroll absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 max-h-60">
           <button
             type="button"
             onClick={() => {
@@ -651,7 +651,7 @@ function StatusDropdown({ value, onChange }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+        <div className="admin-dropdown-scroll absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg z-50 max-h-56 py-1">
           {options.map((opt) => {
             const sel = value === opt;
             return (

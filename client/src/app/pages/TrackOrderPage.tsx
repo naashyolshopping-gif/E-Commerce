@@ -346,7 +346,7 @@ export function TrackOrderPage() {
             </Button>
           </div>
           <p className="text-sm text-muted-foreground mt-3">
-            You can find your order number in the confirmation email or on the My Orders page
+            You can find your order number in your WhatsApp order confirmation message or on the My Orders page
           </p>
         </Card>
 

@@ -206,9 +206,19 @@ export const vendorsAPI = {
   update: (id, data) => request("PUT", `/vendor/${id}`, data),
   updateStatus: (id, approvalStatus) => request("PUT", `/vendor/${id}/status`, { approvalStatus }),
   delete: (id) => request("DELETE", `/vendor/${id}`),
-  getPayments: (id) => request("GET", `/vendor/${id}/payments`),
+  getPayments: (id, params = {}) => {
+    const qs = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v !== "" && v !== undefined && v !== null))
+    ).toString();
+    return request("GET", `/vendor/${id}/payments${qs ? `?${qs}` : ""}`);
+  },
   recordPayment: (id, data) => request("POST", `/vendor/${id}/payments`, data),
-  deletePayment: (id, paymentId) => request("DELETE", `/vendor/${id}/payments/${paymentId}`),
+  reversePayment: (id, paymentId, reason = "") => request("POST", `/vendor/${id}/payments/${paymentId}/reverse`, { reason }),
+  deletePayment: (id, paymentId, reason = "") => request("POST", `/vendor/${id}/payments/${paymentId}/reverse`, { reason }),
+  getReconciliation: (id) => request("GET", `/vendor/${id}/reconciliation`),
+  getPurchaseHistory: (id) => request("GET", `/vendor/${id}/purchase-history`),
+  receivePurchase: (id, purchaseId, data) => request("POST", `/vendor/${id}/purchases/${purchaseId}/receive`, data),
+  cancelPurchase: (id, purchaseId, reason = "") => request("POST", `/vendor/${id}/purchases/${purchaseId}/cancel`, { reason }),
 };
 
 // ─────────────────────────────────────────────
@@ -245,11 +255,45 @@ export const couponsAPI = {
 };
 
 // ─────────────────────────────────────────────
-//  Uploads
+//  Uploads (5MB max for all image uploads)
 // ─────────────────────────────────────────────
+const MAX_IMAGE_UPLOAD_MB = 5;
+const MAX_IMAGE_UPLOAD_BYTES = MAX_IMAGE_UPLOAD_MB * 1024 * 1024;
+
+const estimateBase64Bytes = (dataUri) => {
+  if (typeof dataUri !== "string" || !dataUri.startsWith("data:image/")) return 0;
+  const idx = dataUri.indexOf("base64,");
+  if (idx === -1) return 0;
+  const b64 = dataUri.slice(idx + 7).replace(/\s/g, "");
+  const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+  return Math.floor((b64.length * 3) / 4) - padding;
+};
+
+const assertImageSizeWithinLimit = (fileOrBase64) => {
+  if (fileOrBase64 instanceof File) {
+    if (fileOrBase64.type && !fileOrBase64.type.startsWith("image/")) {
+      throw new Error(`"${fileOrBase64.name}" is not a valid image file.`);
+    }
+    if (fileOrBase64.size > MAX_IMAGE_UPLOAD_BYTES) {
+      const sizeMb = (fileOrBase64.size / (1024 * 1024)).toFixed(2);
+      throw new Error(`Image "${fileOrBase64.name}" (${sizeMb}MB) exceeds the ${MAX_IMAGE_UPLOAD_MB}MB limit. Please upload an image of ${MAX_IMAGE_UPLOAD_MB}MB or less.`);
+    }
+  } else if (typeof fileOrBase64 === "string" && fileOrBase64.startsWith("data:image/")) {
+    const bytes = estimateBase64Bytes(fileOrBase64);
+    if (bytes > MAX_IMAGE_UPLOAD_BYTES) {
+      const sizeMb = (bytes / (1024 * 1024)).toFixed(2);
+      throw new Error(`Image (${sizeMb}MB) exceeds the ${MAX_IMAGE_UPLOAD_MB}MB limit. Please upload an image of ${MAX_IMAGE_UPLOAD_MB}MB or less.`);
+    }
+  }
+};
+
 export const uploadAPI = {
-  upload: (image) => request("POST", "/upload", { image }),
+  upload: async (image) => {
+    assertImageSizeWithinLimit(image);
+    return request("POST", "/upload", { image });
+  },
   uploadImage: async (fileOrBase64) => {
+    assertImageSizeWithinLimit(fileOrBase64);
     let base64 = fileOrBase64;
     if (fileOrBase64 instanceof File) {
       base64 = await new Promise((resolve, reject) => {
@@ -260,6 +304,23 @@ export const uploadAPI = {
       });
     }
     return request("POST", "/upload", { image: base64 });
+  },
+  uploadFile: async (file) => {
+    if (file instanceof File && file.type && file.type.startsWith("image/") && file.size > MAX_IMAGE_UPLOAD_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      throw new Error(`Image "${file.name}" (${sizeMb}MB) exceeds the ${MAX_IMAGE_UPLOAD_MB}MB limit. Please upload an image of ${MAX_IMAGE_UPLOAD_MB}MB or less.`);
+    }
+    const formData = new FormData();
+    formData.append("image", file);
+    const token = getToken();
+    const res = await fetch(`${BASE_URL}/upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || "File upload failed");
+    return data;
   },
 };
 

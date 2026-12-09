@@ -74,6 +74,10 @@ export const PriceCardSelector: React.FC<VariantSelectorProps> = ({
                   <span className="text-[10px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                     Unavailable
                   </span>
+                ) : status.count > 0 && status.count < 10 ? (
+                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded">
+                    Limited Stock
+                  </span>
                 ) : (
                   <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">
                     In Stock

@@ -142,9 +142,10 @@ export function getCountryFromPhoneNumber(phone, fallback = "United Arab Emirate
 
 import { useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
-import { MoreVertical, Edit, Trash2, Ban, Eye, CheckCircle } from "lucide-react";
+import { MoreVertical, Edit, Trash2, Ban, Eye, CheckCircle, Download, FileSpreadsheet, FileText, ChevronDown } from "lucide-react";
 import { customersAPI, ordersAPI } from "../services/api";
 import { useRealtimeCustomers } from "../context/SocketContext";
+import { downloadCSV, downloadExcel } from "../utils/exportCSV";
 
 
 const orderStatusColors = { Delivered: "bg-green-500", "In Transit": "bg-orange-400", Pending: "bg-yellow-400" };
@@ -431,9 +432,11 @@ export default function CustomersPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [viewCustomer, setViewCustomer] = useState(null);
   const [editCustomer, setEditCustomer] = useState(null);
   const dropdownRef = useRef(null);
+  const exportDropdownRef = useRef(null);
 
   useEffect(() => {
     const loadCustomers = async () => {
@@ -574,7 +577,10 @@ export default function CustomersPage() {
   });
 
   useEffect(() => {
-    const h = (e) => { if (dropdownRef.current && !dropdownRef.current.contains(e.target)) setDropdownOpen(false); };
+    const h = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) setDropdownOpen(false);
+      if (exportDropdownRef.current && !exportDropdownRef.current.contains(e.target)) setExportDropdownOpen(false);
+    };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
@@ -646,6 +652,53 @@ export default function CustomersPage() {
 
   const filterOptions = ["All Status", "Active", "Disabled", "Banned"];
 
+  const getCustomerExportPayload = () => {
+    const columns = [
+      "Customer ID",
+      "Name",
+      "Email",
+      "Phone",
+      "Status",
+      "Verified",
+      "Joined Date",
+      "Orders",
+      "Last Order",
+      "Total Spent (AED)",
+      "Country",
+    ];
+    const rows = filtered.map((c) => [
+      c.id || "",
+      c.name || "Customer",
+      c.email || "",
+      c.phone || "N/A",
+      c.status === "enabled" ? "Active" : c.status === "disabled" ? "Disabled" : c.status === "banned" ? "Banned" : (c.status || ""),
+      c.verified ? "Yes" : "No",
+      c.joined || c.joinedDate || "N/A",
+      Number(c.orders ?? c.totalOrders ?? 0),
+      c.lastOrder || "N/A",
+      Number((Number(c.totalSpent) || 0).toFixed(2)),
+      c.country || "—",
+    ]);
+    return { columns, rows };
+  };
+
+  const handleExportCustomers = (format) => {
+    setExportDropdownOpen(false);
+    if (!filtered.length) {
+      toast.info("No customer records available to export.");
+      return;
+    }
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const { columns, rows } = getCustomerExportPayload();
+    if (format === "excel") {
+      downloadExcel(`customers-${dateStamp}.xls`, columns, rows, "Customers");
+      toast.success(`Exported ${rows.length} customer${rows.length === 1 ? "" : "s"} to Excel`);
+    } else {
+      downloadCSV(`customers-${dateStamp}.csv`, columns, rows);
+      toast.success(`Exported ${rows.length} customer${rows.length === 1 ? "" : "s"} to CSV`);
+    }
+  };
+
   return (
     <>
       {/* ── inject the three-dots hover CSS ── */}
@@ -653,9 +706,48 @@ export default function CustomersPage() {
 
       <div className="min-h-screen p-4 sm:p-6 lg:p-8" style={{ background: "#f3f4f6" }}>
         <div className="max-w-7xl mx-auto">
-          <div className="mb-5">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Customers</h1>
-            <p className="text-gray-500 text-sm mt-1">Manage customer accounts and activity</p>
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Customers</h1>
+              <p className="text-gray-500 text-sm mt-1">Manage customer accounts and activity</p>
+            </div>
+            <div className="relative self-start sm:self-auto" ref={exportDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setExportDropdownOpen((prev) => !prev)}
+                className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 hover:border-orange-400 hover:text-orange-600 hover:bg-orange-50/50 rounded-xl text-sm font-semibold text-gray-700 shadow-sm transition-all duration-150 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Export Data</span>
+                <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform duration-150 ${exportDropdownOpen ? "rotate-180" : ""}`} />
+              </button>
+              {exportDropdownOpen && (
+                <div className="admin-dropdown-scroll absolute right-0 top-full mt-1.5 z-30 bg-white rounded-xl shadow-xl border border-gray-100 w-52 py-1.5 max-h-60">
+                  <button
+                    type="button"
+                    onClick={() => handleExportCustomers("csv")}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-orange-50 hover:text-orange-600 transition-colors text-left"
+                  >
+                    <FileText className="w-4 h-4 text-orange-500 shrink-0" />
+                    <div>
+                      <div className="font-semibold leading-tight">Download CSV</div>
+                      <div className="text-[11px] text-gray-400">Comma-separated (.csv)</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportCustomers("excel")}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-orange-50 hover:text-orange-600 transition-colors text-left"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <div className="font-semibold leading-tight">Download Excel</div>
+                      <div className="text-[11px] text-gray-400">Excel workbook (.xls)</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3 mb-5">
@@ -677,7 +769,7 @@ export default function CustomersPage() {
                     <svg className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${dropdownOpen ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                   </button>
                   {dropdownOpen && (
-                    <div className="absolute right-0 top-full mt-1.5 z-20 bg-white rounded-xl shadow-xl border border-gray-100 w-44 py-1.5 overflow-hidden">
+                    <div className="admin-dropdown-scroll absolute right-0 top-full mt-1.5 z-20 bg-white rounded-xl shadow-xl border border-gray-100 w-44 py-1.5 max-h-60">
                       {filterOptions.map((opt) => (
                         <button key={opt} onClick={() => { setStatusFilter(opt); setDropdownOpen(false); }} className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors hover:bg-orange-50 hover:text-orange-600 ${statusFilter === opt ? "bg-orange-50 text-orange-600" : "text-gray-700"}`}>
                           {opt}

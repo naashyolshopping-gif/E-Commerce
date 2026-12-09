@@ -51,8 +51,10 @@ function App() {
            <Route path="/settings" element={<Settings/>}/>
            <Route path="/vendors"  element={<VendorDashboard/>}/>
            <Route path="/vendors/:id" element={<VendorDetail />} />
+           <Route path="/vendors/:id/purchase-history" element={<VendorDetail initialTab="purchase-history" />} />
            <Route path="/vendorsdetails/:id" element={<VendorDetail />} />
            <Route path="/vendorsdetails/:id/payments" element={<VendorDetail initialTab="payments" />} />
+           <Route path="/vendorsdetails/:id/purchase-history" element={<VendorDetail initialTab="purchase-history" />} />
            <Route path="/warehouses" element={<Warehouses />} />
            <Route path="/admin-users"  element={<AdminUsers/>}/>
            <Route path="/cms"  element={<Cms/>}/>

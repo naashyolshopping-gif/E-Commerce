@@ -68,8 +68,9 @@ export const addToCart = asyncHandler(async (req, res) => {
 
   const cartSku = variant.sku;
   const variantAttrs = attributes || variant.attributes || [];
+  const isProductRefEnabled = Boolean(product.productReferral?.enabled);
   const cleanPref =
-    typeof productReferralCode === "string" && productReferralCode.trim()
+    isProductRefEnabled && typeof productReferralCode === "string" && productReferralCode.trim()
       ? productReferralCode.toUpperCase().trim()
       : null;
   const existing = cart.items.find((i) => i.product.toString() === productId && i.sku === cartSku);

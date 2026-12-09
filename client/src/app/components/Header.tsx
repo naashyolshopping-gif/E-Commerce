@@ -44,6 +44,26 @@ export function Header() {
   const [mobileExpandedCat, setMobileExpandedCat] = useState<string | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
   const exploreRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof window === "undefined") return;
+    const updateHeaderHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty("--site-header-height", `${h}px`);
+      }
+    };
+    updateHeaderHeight();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(updateHeaderHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", updateHeaderHeight);
+    return () => window.removeEventListener("resize", updateHeaderHeight);
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -224,12 +244,17 @@ export function Header() {
   }, [topBarOffers, rotationSpeed]);
 
   const cartItemsCount = items.length;
+  const isCheckoutPage = pathname?.startsWith("/checkout") ?? false;
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b glass-navbar shadow-lg">
-      {/* Top Bar */}
+    <header ref={headerRef} className="sticky top-0 z-50 w-full border-b glass-navbar shadow-lg">
+      {/* Top Bar (hidden on mobile checkout to keep checkout header compact) */}
       {isTopBarActive && (
-        <div className="bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden">
+        <div
+          className={`bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden ${
+            isCheckoutPage ? "hidden md:block" : ""
+          }`}
+        >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex items-center justify-between h-8 sm:h-9 md:h-10 text-xs sm:text-sm font-medium">
 
@@ -710,25 +735,27 @@ export function Header() {
           </div>
         </div>
 
-        {/* Mobile Search Bar - Below logo on mobile only */}
-        <div className="md:hidden pb-3 pt-1">
-          <form onSubmit={handleSearchSubmit} className="relative mb-2">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-5 text-muted-foreground pointer-events-none" />
-            <Input
-              type="search"
-              placeholder="Search products, brands..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-11 pr-4 h-10 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground rounded-full touch-manipulation text-xs"
-              style={{
-                WebkitUserSelect: 'text',
-                userSelect: 'text',
-                touchAction: 'manipulation',
-              }}
-              autoComplete="off"
-            />
-          </form>
-        </div>
+        {/* Mobile Search Bar - Below logo on mobile only (hidden on checkout for focused UX) */}
+        {!isCheckoutPage && (
+          <div className="md:hidden pb-3 pt-1">
+            <form onSubmit={handleSearchSubmit} className="relative mb-2">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-5 text-muted-foreground pointer-events-none" />
+              <Input
+                type="search"
+                placeholder="Search products, brands..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-11 pr-4 h-10 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground rounded-full touch-manipulation text-xs"
+                style={{
+                  WebkitUserSelect: 'text',
+                  userSelect: 'text',
+                  touchAction: 'manipulation',
+                }}
+                autoComplete="off"
+              />
+            </form>
+          </div>
+        )}
       </div>
 
       {/* Categories Navigation */}

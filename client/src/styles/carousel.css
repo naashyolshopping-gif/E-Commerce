@@ -15,8 +15,7 @@
 /* Flash Deals Carousel Custom Styles */
 .flash-deals-carousel {
   width: 100%;
-  overflow: hidden;
-  padding: 0;
+  overflow-x: clip;
 }
 
 .flash-deals-carousel .slick-slider {

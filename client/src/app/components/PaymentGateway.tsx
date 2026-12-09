@@ -1,11 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, MutableRefObject } from "react";
 import Link from "next/link";
-import { Card } from "./ui/card";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
-import { Separator } from "./ui/separator";
 import { Badge } from "./ui/badge";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -29,6 +26,9 @@ interface PaymentGatewayProps {
   disabled?: boolean;
   termsAccepted?: boolean;
   onTermsChange?: (accepted: boolean) => void;
+  hideSubmitOnMobile?: boolean;
+  paymentTriggerRef?: MutableRefObject<(() => void) | null>;
+  onProcessingChange?: (processing: boolean) => void;
 }
 
 export function PaymentGateway({
@@ -42,6 +42,9 @@ export function PaymentGateway({
   disabled = false,
   termsAccepted = false,
   onTermsChange,
+  hideSubmitOnMobile = false,
+  paymentTriggerRef,
+  onProcessingChange,
 }: PaymentGatewayProps) {
   const [paymentMethod, setPaymentMethod] = useState("card");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -116,241 +119,223 @@ export function PaymentGateway({
     processPayment();
   };
 
-  const selectedMethod = paymentMethods.find((m) => m.id === paymentMethod);
+  useEffect(() => {
+    if (paymentTriggerRef) {
+      paymentTriggerRef.current = handlePayment;
+    }
+    return () => {
+      if (paymentTriggerRef) {
+        paymentTriggerRef.current = null;
+      }
+    };
+  });
+
+  useEffect(() => {
+    onProcessingChange?.(isProcessing);
+  }, [isProcessing, onProcessingChange]);
 
   return (
-    <Card className="p-1 sm:p-2 bg-card border-none shadow-none">
+    <div className="space-y-4">
       {showTitle && (
-        <>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-bold text-foreground">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-border/80">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="size-8 rounded-lg bg-[var(--primary-color)]/12 text-[var(--primary-color)] flex items-center justify-center shrink-0">
+              <CreditCard className="size-4" />
+            </div>
+            <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
               Payment Gateway
             </h2>
-            <Badge
-              variant="outline"
-              className="bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800 text-[11px]"
-            >
-              <Shield className="size-3 mr-1" />
-              Secure
-            </Badge>
           </div>
-          <Separator className="mb-3" />
-        </>
+          <Badge
+            variant="outline"
+            className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[11px] font-semibold px-2.5 py-0.5 shrink-0"
+          >
+            <Shield className="size-3 mr-1" />
+            Secure
+          </Badge>
+        </div>
       )}
 
-      {/* Amount Display */}
-      <div className="mb-3.5 p-2.5 sm:p-3 bg-gradient-to-r from-[var(--primary-color)]/10 to-orange-500/10 dark:from-[var(--primary-color)]/20 dark:to-orange-500/20 rounded-xl border border-[var(--primary-color)]/30">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-muted-foreground">
-            Total Amount
+      {/* Prominent Total Amount Display */}
+      <div className="px-4 py-3 bg-[var(--primary-color)]/10 dark:bg-[var(--primary-color)]/12 rounded-xl border border-[var(--primary-color)]/30">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs sm:text-sm font-medium text-muted-foreground">
+            Total Payable Amount
           </span>
-          <span className="text-lg sm:text-xl font-bold text-[var(--primary-color)]">
+          <span className="text-lg sm:text-xl font-extrabold text-[var(--primary-color)] tabular-nums">
             AED {amount.toFixed(2)}
           </span>
         </div>
       </div>
 
-      {/* Payment Method Selection - Larger, touch-friendly cards Per Issue 30 */}
-      <div className="mb-4">
-        <Label className="text-xs font-bold uppercase tracking-wider mb-2.5 block text-foreground">
+      {/* Payment Method Selection */}
+      <div className="space-y-2.5">
+        <Label className="text-[11px] font-bold uppercase tracking-wider block text-muted-foreground">
           Select Payment Method
         </Label>
-        <RadioGroup value={paymentMethod} onValueChange={handleMethodSelect}>
-          <div className="grid grid-cols-1 gap-2.5">
-            {paymentMethods.map((method) => {
-              const Icon = method.icon;
-              const isSelected = paymentMethod === method.id;
+        <RadioGroup value={paymentMethod} onValueChange={handleMethodSelect} className="gap-2.5">
+          {paymentMethods.map((method) => {
+            const Icon = method.icon;
+            const isSelected = paymentMethod === method.id;
 
-              return (
+            return (
+              <div
+                key={method.id}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleMethodSelect(method.id);
+                  }
+                }}
+                className={`relative flex items-start sm:items-center gap-3 sm:gap-3.5 border rounded-xl p-3.5 sm:p-4 cursor-pointer transition-all duration-150 select-none ${
+                  isSelected
+                    ? "border-[var(--primary-color)] bg-[var(--primary-color)]/8 dark:bg-[var(--primary-color)]/12 ring-1 ring-[var(--primary-color)]/40 shadow-xs"
+                    : "border-border/80 bg-background/40 dark:bg-muted/20 hover:border-[var(--primary-color)]/40 hover:bg-muted/40"
+                }`}
+                onClick={() => handleMethodSelect(method.id)}
+              >
+                <RadioGroupItem
+                  value={method.id}
+                  id={method.id}
+                  className="size-4.5 shrink-0 mt-1 sm:mt-0 border-muted-foreground/50 text-[var(--primary-color)]"
+                />
                 <div
-                  key={method.id}
-                  className={`relative flex items-center gap-3.5 border-2 rounded-2xl p-4 sm:p-4.5 cursor-pointer transition-all duration-200 select-none ${
+                  className={`size-10 rounded-lg flex items-center justify-center shrink-0 transition-colors duration-150 ${
                     isSelected
-                      ? "border-[var(--primary-color)] bg-[var(--primary-color)]/5 dark:bg-[var(--primary-color)]/10 shadow-sm ring-1 ring-[var(--primary-color)]"
-                      : "border-border bg-card hover:border-[var(--primary-color)]/40 hover:bg-muted/40"
+                      ? "bg-[var(--primary-color)] text-white shadow-sm shadow-[var(--primary-color)]/25"
+                      : "bg-muted text-muted-foreground"
                   }`}
-                  onClick={() => handleMethodSelect(method.id)}
                 >
-                  <RadioGroupItem value={method.id} id={method.id} className="size-5 shrink-0" />
-                  <Label
-                    htmlFor={method.id}
-                    className="flex-1 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`p-2.5 rounded-xl flex-shrink-0 transition-colors ${
-                          isSelected
-                            ? "bg-[var(--primary-color)] text-white shadow-md shadow-[var(--primary-color)]/25"
-                            : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        <Icon className="size-5" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm sm:text-base text-foreground">
-                            {method.name}
-                          </span>
-                          {method.logos.map((logo, idx) => (
-                            <span key={idx} className="text-base shrink-0">
-                              {logo}
-                            </span>
-                          ))}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
-                          {method.description}
-                        </p>
-                      </div>
-                      <Badge
-                        variant="secondary"
-                        className="text-[10px] bg-muted flex-shrink-0 hidden sm:flex py-1 px-2 font-medium"
-                      >
-                        {method.badge}
-                      </Badge>
-                    </div>
-                  </Label>
-                  {isSelected && (
-                    <CheckCircle2 className="absolute top-3 right-3 size-4 text-[var(--primary-color)]" />
-                  )}
+                  <Icon className="size-5" />
                 </div>
-              );
-            })}
-          </div>
+                <div className="flex-1 min-w-0 pr-5 sm:pr-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-sm sm:text-[15px] text-foreground leading-snug">
+                      {method.name}
+                    </span>
+                    <Badge
+                      variant="secondary"
+                      className={`text-[10px] py-0.5 px-2 font-semibold border ${
+                        isSelected
+                          ? "bg-[var(--primary-color)]/15 text-[var(--primary-color)] border-[var(--primary-color)]/30"
+                          : "bg-muted text-muted-foreground border-border/60"
+                      }`}
+                    >
+                      {method.badge}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed break-words">
+                    {method.description}
+                  </p>
+                </div>
+                {isSelected && (
+                  <CheckCircle2 className="size-4.5 text-[var(--primary-color)] shrink-0 absolute top-3.5 right-3.5 sm:static" />
+                )}
+              </div>
+            );
+          })}
         </RadioGroup>
       </div>
 
-      <Separator className="my-3" />
-
-      {/* Payment Details Based on Selected Method */}
-      <div className="space-y-3">
-        {paymentMethod === "card" && (
-          <div className="space-y-2 animate-in fade-in slide-in-from-top-3 duration-300">
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-xl">
-              <div className="flex items-start gap-3">
-                <CreditCard className="size-5 text-blue-600 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-semibold text-xs text-foreground mb-1">
-                    Pay via Stripe
-                  </h3>
-                  <p className="text-xs text-muted-foreground mb-1.5">
-                    You will be securely redirected to Stripe or a secure modal will appear to complete your card payment.
-                  </p>
-                  <div className="flex gap-2 text-[11px] text-muted-foreground">
-                    <span>💳 Visa</span>
-                    <span>💳 Mastercard</span>
-                    <span>💳 Amex</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+      {/* COD Processing Notice (shown only when Cash on Delivery is selected) */}
+      {paymentMethod === "cod" && (
+        <div className="px-3.5 py-2.5 bg-amber-500/8 dark:bg-amber-950/25 border border-amber-500/25 rounded-xl">
+          <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+            <AlertCircle className="size-4 shrink-0 mt-0.5" />
+            <span className="leading-snug">
+              COD orders may take 1–2 additional business days for processing.
+            </span>
           </div>
-        )}
+        </div>
+      )}
 
-        {paymentMethod === "cod" && (
-          <div className="space-y-2 animate-in fade-in slide-in-from-top-3 duration-300">
-            <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl">
-              <div className="flex items-start gap-3">
-                <Banknote className="size-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-semibold text-xs text-foreground mb-1">
-                    Cash on Delivery
-                  </h3>
-                  <p className="text-xs text-muted-foreground mb-1.5">
-                    Pay with cash when your order is delivered to your doorstep.
-                  </p>
-                  <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-                    <AlertCircle className="size-3.5 flex-shrink-0 mt-0.5" />
-                    <span>
-                      COD orders may take 1-2 additional days for processing
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <Separator className="my-3" />
-
-      {/* Security Info */}
-      <div className="mb-4 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl">
+      {/* Security Info Panel */}
+      <div className="p-3.5 bg-emerald-500/8 dark:bg-emerald-950/25 border border-emerald-500/25 rounded-xl">
         <div className="flex items-start gap-2.5">
-          <Shield className="size-4 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
-          <div className="text-xs">
-            <p className="font-semibold text-green-900 dark:text-green-300 mb-0.5">
+          <Shield className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
               Secure Payment
             </p>
-            <p className="text-[11px] text-green-700 dark:text-green-400 leading-tight">
+            <p className="text-[11px] text-emerald-700/85 dark:text-emerald-400/90 leading-relaxed mt-0.5">
               All transactions are encrypted and secure. Your payment information is never stored on our servers.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Terms and Conditions Checkbox Directly Above Place Order Button Per Issue 23 */}
+      {/* Terms and Conditions Checkbox */}
       {onTermsChange && (
-        <div className="mb-4 p-3.5 rounded-xl bg-muted/60 border border-border flex items-start gap-3">
+        <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/25 border border-border/80 flex items-start gap-3 transition-colors duration-150">
           <Checkbox
             id="terms-gateway"
             checked={termsAccepted}
             onCheckedChange={(checked) => onTermsChange(!!checked)}
-            className="mt-0.5"
+            className="mt-0.5 shrink-0"
           />
-          <Label htmlFor="terms-gateway" className="text-xs text-muted-foreground cursor-pointer leading-relaxed">
+          <Label
+            htmlFor="terms-gateway"
+            className="block flex-1 text-xs sm:text-[13px] font-normal text-muted-foreground cursor-pointer leading-relaxed"
+          >
             I agree to the{" "}
             <Link href="/terms" className="text-[var(--primary-color)] font-semibold hover:underline">
-              Terms & Conditions
+              Terms &amp; Conditions
             </Link>{" "}
             and{" "}
             <Link href="/privacy" className="text-[var(--primary-color)] font-semibold hover:underline">
               Privacy Policy
             </Link>
+            .
           </Label>
         </div>
       )}
 
-      {/* Pay / Place Order Button */}
-      <Button
-        size="lg"
-        onClick={handlePayment}
-        className={`w-full bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white h-12 text-base font-bold shadow-md hover:shadow-lg transition-all border-none rounded-xl ${disabled || isProcessing ? "opacity-50 cursor-not-allowed" : ""
+      {/* Pay / Place Order Button (desktop inline; mobile uses sticky bottom bar when hideSubmitOnMobile is set) */}
+      <div className={hideSubmitOnMobile ? "hidden lg:block pt-1" : "pt-1"}>
+        <Button
+          size="lg"
+          onClick={handlePayment}
+          className={`w-full bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white h-12 text-sm sm:text-base font-bold shadow-md hover:shadow-lg transition-all duration-150 border-none rounded-xl cursor-pointer ${
+            disabled || isProcessing ? "opacity-55 cursor-not-allowed" : ""
           }`}
-      >
-        {isProcessing ? (
-          <>
-            <div className="size-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-            {paymentMethod === "cod" ? "Placing Order..." : "Processing Payment..."}
-          </>
-        ) : paymentMethod === "cod" ? (
-          <>
-            <CheckCircle2 className="size-4 mr-2" />
-            Place Order (AED {amount.toFixed(2)})
-          </>
-        ) : (
-          <>
-            <Lock className="size-4 mr-2" />
-            Pay Now (AED {amount.toFixed(2)})
-          </>
-        )}
-      </Button>
+        >
+          {isProcessing ? (
+            <>
+              <div className="size-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+              {paymentMethod === "cod" ? "Placing Order..." : "Processing Payment..."}
+            </>
+          ) : paymentMethod === "cod" ? (
+            <>
+              <CheckCircle2 className="size-4 mr-2" />
+              Place Order · AED {amount.toFixed(2)}
+            </>
+          ) : (
+            <>
+              <Lock className="size-4 mr-2" />
+              Pay Now · AED {amount.toFixed(2)}
+            </>
+          )}
+        </Button>
+      </div>
 
       {/* Trust Badges */}
-      <div className="mt-3 flex items-center justify-center gap-3 text-[11px] text-muted-foreground">
-        <div className="flex items-center gap-1">
-          <Shield className="size-3" />
+      <div className="pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-1.5">
+          <Shield className="size-3.5 text-muted-foreground/80" />
           <span>SSL Encrypted</span>
         </div>
-        <div className="flex items-center gap-1">
-          <Lock className="size-3" />
+        <div className="flex items-center gap-1.5">
+          <Lock className="size-3.5 text-muted-foreground/80" />
           <span>PCI DSS Compliant</span>
         </div>
-        <div className="flex items-center gap-1">
-          <CheckCircle2 className="size-3" />
+        <div className="flex items-center gap-1.5">
+          <CheckCircle2 className="size-3.5 text-muted-foreground/80" />
           <span>Verified Merchant</span>
         </div>
       </div>
-    </Card>
+    </div>
   );
 }
 

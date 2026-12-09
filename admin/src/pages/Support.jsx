@@ -89,7 +89,7 @@ function CustomDropdown({ value, onChange, options }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 top-10 z-30 bg-white border border-gray-100 rounded-xl shadow-xl py-1.5 min-w-[140px]">
+        <div className="admin-dropdown-scroll absolute right-0 top-10 z-30 bg-white border border-gray-100 rounded-xl shadow-xl py-1.5 min-w-[140px] max-h-60">
           {options.map((opt) => {
             const isSelected = value === opt;
             return (

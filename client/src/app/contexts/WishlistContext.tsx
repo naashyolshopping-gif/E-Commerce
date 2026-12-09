@@ -38,7 +38,7 @@ function mapWishlistItem(item: any): WishlistItem {
     name: item.title || item.name || "Product",
     price: sellingPrice,
     originalPrice: rawOrig > sellingPrice ? rawOrig : undefined,
-    image: v.image || (Array.isArray(item.images) ? item.images[0] : item.image) || "https://placehold.co/400x400?text=No+Image",
+    image: (Array.isArray(item.images) ? item.images[0] : item.image) || v.images?.[0] || v.image || "https://placehold.co/400x400?text=No+Image",
     category: typeof item.category === "object" ? item.category?.name : (typeof item.category === "string" && !item.category.match(/^[0-9a-fA-F]{24}$/) ? item.category : ""),
     rating: Number(item.rating) || 0,
     reviews: Number(item.numReviews || item.reviewsCount || (Array.isArray(item.reviews) ? item.reviews.length : item.reviews) || 0),

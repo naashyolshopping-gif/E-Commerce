@@ -19,7 +19,7 @@ export function FeaturedProductsSection() {
           return {
             id: p._id,
             name: p.title || p.name,
-            image: v.image || p.images?.[0] || "https://placehold.co/300x300?text=No+Image",
+            image: p.images?.[0] || v.images?.[0] || v.image || "https://placehold.co/300x300?text=No+Image",
             price: sellingPrice,
             originalPrice,
             category: p.category?.name || "Product",

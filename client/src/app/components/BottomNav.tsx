@@ -13,8 +13,8 @@ export function BottomNav() {
   const navigate = useRouter();
   const currentTab = searchParams?.get("tab");
   
-  // Per issue 54: product detail page has its own dedicated fixed bottom Add to Cart / Buy Now bar
-  if (pathname.startsWith("/products/")) {
+  // Product detail page and checkout page have their own dedicated fixed bottom action bars
+  if (pathname.startsWith("/products/") || pathname.startsWith("/checkout")) {
     return null;
   }
 

@@ -24,7 +24,10 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { toast } from "sonner";
-import { jsPDF } from "jspdf";
+import {
+  normalizeClientOrderForInvoice,
+  downloadTaxInvoicePdf,
+} from "../../utils/invoiceTemplate";
 
 interface OrderPlacedModalProps {
   isOpen: boolean;
@@ -68,87 +71,15 @@ export function OrderPlacedModal({
     }
   }, [isOpen, orderData]);
 
-  const handleDownloadReceipt = () => {
+  const handleDownloadReceipt = async () => {
     if (!orderData) return;
 
     try {
-      const pdf = new jsPDF({ unit: "mm", format: "a5" });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const margin = 12;
-      let y = 18;
-
-      pdf.setTextColor(249, 115, 22);
-      pdf.setFontSize(18);
-      pdf.setFont("helvetica", "bold");
-      pdf.text("Global Premium", margin, y);
-      pdf.setTextColor(40, 40, 40);
-      pdf.setFontSize(10);
-      pdf.setFont("helvetica", "normal");
-      pdf.text("Order Receipt", margin, y + 7);
-      pdf.text(`Order: ${String(orderData.orderNumber || "")}`, pageWidth - margin, y, { align: "right" });
-      pdf.text(`Delivery: ${String(orderData.estimatedDelivery || "")}`, pageWidth - margin, y + 6, { align: "right" });
-
-      y += 22;
-      pdf.setDrawColor(249, 115, 22);
-      pdf.line(margin, y, pageWidth - margin, y);
-      y += 10;
-      pdf.setFont("helvetica", "bold");
-      pdf.text("Shipping Address", margin, y);
-      pdf.setFont("helvetica", "normal");
-      y += 6;
-      pdf.text(String(orderData.shippingAddress?.name || ""), margin, y);
-      pdf.text(String(orderData.shippingAddress?.address || ""), margin, y + 5);
-      pdf.text(
-        `${orderData.shippingAddress?.city || ""}${orderData.shippingAddress?.state ? `, ${orderData.shippingAddress.state}` : ""} ${orderData.shippingAddress?.zip || ""}`.trim(),
-        margin,
-        y + 10
-      );
-      pdf.text(`Payment: ${String(orderData.paymentMethod || "Not specified")}`, pageWidth - margin, y, { align: "right" });
-
-      y += 22;
-      pdf.setFillColor(255, 247, 237);
-      pdf.rect(margin, y - 5, pageWidth - margin * 2, 9, "F");
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(9);
-      pdf.text("Product", margin + 2, y);
-      pdf.text("Qty", pageWidth - margin - 44, y, { align: "center" });
-      pdf.text("Unit", pageWidth - margin - 26, y, { align: "right" });
-      pdf.text("Amount", pageWidth - margin - 2, y, { align: "right" });
-      y += 9;
-      pdf.setFont("helvetica", "normal");
-
-      (orderData.items || []).forEach((item) => {
-        if (y > 185) {
-          pdf.addPage();
-          y = 18;
-        }
-        const nameLines = pdf.splitTextToSize(String(item.name || "Product"), pageWidth - margin * 2 - 54);
-        pdf.text(nameLines[0] || "Product", margin + 2, y);
-        pdf.text(String(item.quantity || 1), pageWidth - margin - 44, y, { align: "center" });
-        pdf.text(`AED ${Number(item.price || 0).toFixed(2)}`, pageWidth - margin - 26, y, { align: "right" });
-        pdf.text(`AED ${(Number(item.price || 0) * Number(item.quantity || 1)).toFixed(2)}`, pageWidth - margin - 2, y, { align: "right" });
-        y += 7;
+      const inv = normalizeClientOrderForInvoice(orderData);
+      await downloadTaxInvoicePdf(inv);
+      toast.success("Tax Invoice PDF downloaded (10×15 cm)", {
+        description: `${inv.invoiceNumber} (${inv.orderNumber})`,
       });
-
-      pdf.setDrawColor(210, 210, 210);
-      pdf.line(margin, y, pageWidth - margin, y);
-      y += 10;
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(9.5);
-      pdf.text(`Products: AED ${Number(orderData.productAmount ?? orderData.amount ?? 0).toFixed(2)}`, pageWidth - margin - 2, y, { align: "right" });
-      if (orderData.shippingCharge) {
-        y += 6;
-        pdf.text(`Shipping: AED ${Number(orderData.shippingCharge).toFixed(2)}`, pageWidth - margin - 2, y, { align: "right" });
-      }
-      if (orderData.codCharge) {
-        y += 6;
-        pdf.text(`COD charge: AED ${Number(orderData.codCharge).toFixed(2)}`, pageWidth - margin - 2, y, { align: "right" });
-      }
-      y += 8;
-      pdf.setFontSize(12);
-      pdf.text(`Total: AED ${Number(orderData.amount || 0).toFixed(2)}`, pageWidth - margin - 2, y, { align: "right" });
-      pdf.save(`receipt-${String(orderData.orderNumber || "order").replace(/[^a-z0-9_-]/gi, "-")}.pdf`);
-      toast.success("Receipt PDF downloaded", { description: `Order ${orderData.orderNumber}` });
     } catch (err) {
       console.error("Receipt PDF download error:", err);
       toast.error("Unable to generate PDF receipt. Please try again.");
@@ -397,10 +328,11 @@ export function OrderPlacedModal({
           </div>
 
           {/* Info Message */}
-          <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-            <p className="text-sm text-blue-900 dark:text-blue-300">
-              📧 A confirmation email has been sent to your registered email
-              address with order details and tracking information.
+          <div className="p-4 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg">
+            <p className="text-sm text-emerald-900 dark:text-emerald-300">
+              💬 A WhatsApp order confirmation message has been sent to your
+              registered WhatsApp number with order details and tracking
+              information.
             </p>
           </div>
         </div>

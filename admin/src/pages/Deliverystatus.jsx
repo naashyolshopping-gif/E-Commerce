@@ -250,17 +250,18 @@ function DeliveryModal({ order, onClose }) {
   );
 }
 
-function UpdateModal({ order, onClose }) {
+function UpdateModal({ order, onClose, onSaved }) {
   const [formData, setFormData] = useState({
     status: order.status,
     carrier: order.carrier === "Not Assigned" ? "" : order.carrier,
     tracking: order.tracking || "",
-    eta: order.eta,
+    eta: order.rawEta ? String(order.rawEta).slice(0, 10) : "",
     location: "",
     notes: "",
   });
+  const [saving, setSaving] = useState(false);
 
-  const statusOptions = ["Pending", "Out for Delivery", "Delivered"];
+  const statusOptions = ["Pending", "Processing", "Picked Up", "In Transit", "Out for Delivery", "Delivered", "Failed", "Cancelled"];
   const carrierOptions = ["FedEx", "UPS", "DHL", "USPS", "BlueDart", "Other"];
 
   return (
@@ -383,23 +384,45 @@ function UpdateModal({ order, onClose }) {
             Cancel
           </button>
           <button
+            disabled={saving}
             onClick={async () => {
+              setSaving(true);
               try {
+                const statusKeyMap = {
+                  "Pending": "pending",
+                  "Processing": "processing",
+                  "Picked Up": "picked_up",
+                  "In Transit": "in_transit",
+                  "Out for Delivery": "out_for_delivery",
+                  "Delivered": "delivered",
+                  "Failed": "failed",
+                  "Cancelled": "cancelled",
+                };
+                const backendStatus = statusKeyMap[formData.status] || formData.status.toLowerCase();
                 if (order._id) {
-                  await ordersAPI.updateStatus(order._id, formData.status.toLowerCase());
+                  await ordersAPI.updateStatus(order._id, {
+                    orderStatus: backendStatus,
+                    status: backendStatus,
+                    carrier: formData.carrier || undefined,
+                    trackingNumber: formData.tracking || undefined,
+                    estimatedDelivery: formData.eta || undefined,
+                  });
                 }
+                if (onSaved) onSaved();
                 toast.success("Delivery status updated successfully");
                 onClose();
               } catch (err) {
-                toast.error("Failed to update status: " + err.message);
+                toast.error("Failed to update status: " + (err.message || "Update failed"));
+              } finally {
+                setSaving(false);
               }
             }}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
-            Update Status
+            {saving ? "Updating..." : "Update Status"}
           </button>
         </div>
       </div>
@@ -518,7 +541,19 @@ export default function DeliveryStatus() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [updateOrder, setUpdateOrder] = useState(null);
 
-  useEffect(() => {
+  const mapBackendDeliveryStatus = (raw) => {
+    const s = String(raw || "pending").toLowerCase().trim();
+    if (s === "delivered") return "Delivered";
+    if (s === "out_for_delivery" || s === "out for delivery") return "Out for Delivery";
+    if (s === "shipped" || s === "in_transit" || s === "in transit") return "In Transit";
+    if (s === "picked_up" || s === "picked up") return "Picked Up";
+    if (s === "processing" || s === "confirmed") return "Processing";
+    if (s === "failed") return "Failed";
+    if (s === "cancelled") return "Cancelled";
+    return "Pending";
+  };
+
+  const fetchOrders = () => {
     ordersAPI.getAll()
       .then((res) => {
         const data = res.orders || res || [];
@@ -526,32 +561,39 @@ export default function DeliveryStatus() {
           const mapped = data.map((o) => ({
             id: o.orderNumber || `ORD-${(o._id || "101").slice(-6).toUpperCase()}`,
             _id: o._id,
-            status: o.orderStatus === "delivered" ? "Delivered" : o.orderStatus === "shipped" ? "In Transit" : "Pending",
+            status: mapBackendDeliveryStatus(o.orderStatus),
             customer: o.user?.name || o.address?.fullName || "Customer",
             email: o.user?.email || "customer@example.com",
             phone: o.address?.phone || o.user?.phone || "+1 (555) 019-2834",
             address: o.address?.street || o.shippingAddress?.address || "123 Main Street, Suite 100",
             orderDate: new Date(o.createdAt || Date.now()).toLocaleDateString(),
-            eta: new Date(new Date(o.createdAt || Date.now()).getTime() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString(),
+            rawEta: o.estimatedDelivery || "",
+            eta: o.estimatedDelivery
+              ? new Date(o.estimatedDelivery).toLocaleDateString()
+              : new Date(new Date(o.createdAt || Date.now()).getTime() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString(),
             items: o.items?.length || 1,
             orderItems: (o.items || []).map((it) => ({
               name: it.title || it.name || "Product Item",
               qty: it.quantity || it.qty || 1,
             })),
             amount: `AED ${(o.totalAmount || 0).toFixed(2)}`,
-            carrier: "FedEx",
-            tracking: o.paymentId ? `TRK-${o.paymentId.slice(-6).toUpperCase()}` : `TRK-${(o._id || "").slice(-6).toUpperCase()}`,
+            carrier: o.carrier || "FedEx",
+            tracking: o.trackingNumber || (o.paymentId ? `TRK-${o.paymentId.slice(-6).toUpperCase()}` : `TRK-${(o._id || "").slice(-6).toUpperCase()}`),
             trackingColor: "text-orange-500",
           }));
           setOrdersList(mapped);
         }
       })
       .catch((err) => console.error("Orders fetch error:", err));
+  };
+
+  useEffect(() => {
+    fetchOrders();
   }, []);
 
   const statusOptions = [
-    "All Status", "Pending", "In Transit", "Out for Delivery",
-    "Picked Up", "Delivered", "Failed", "Cancelled",
+    "All Status", "Pending", "Processing", "Picked Up", "In Transit",
+    "Out for Delivery", "Delivered", "Failed", "Cancelled",
   ];
 
   const filtered = ordersList.filter((o) => {
@@ -580,7 +622,7 @@ export default function DeliveryStatus() {
   return (
     <div className="min-h-screen bg-gray-50">
       {selectedOrder && <DeliveryModal order={selectedOrder} onClose={() => setSelectedOrder(null)} />}
-      {updateOrder && <UpdateModal order={updateOrder} onClose={() => setUpdateOrder(null)} />}
+      {updateOrder && <UpdateModal order={updateOrder} onClose={() => setUpdateOrder(null)} onSaved={fetchOrders} />}
 
       <div className="pb-4 px-3 sm:px-6">
 

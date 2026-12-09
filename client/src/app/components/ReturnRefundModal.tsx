@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { returnsApi, uploadApi } from "../../services/api";
+import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 
 interface ReturnRefundModalProps {
   isOpen: boolean;
@@ -82,6 +83,11 @@ export function ReturnRefundModal({
     const newImgs: string[] = [];
 
     for (const file of Array.from(files)) {
+      const validation = validateUserImageFile(file);
+      if (!validation.valid) {
+        toast.error(validation.error || `Image exceeds ${MAX_USER_IMAGE_SIZE_MB}MB limit`);
+        continue;
+      }
       try {
         const base64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -110,6 +116,7 @@ export function ReturnRefundModal({
       toast.success(`${newImgs.length} proof image(s) attached`);
     }
     setUploadingImage(false);
+    e.target.value = "";
   };
 
   const handleRemoveImage = (index: number) => {
@@ -338,7 +345,7 @@ export function ReturnRefundModal({
               <div className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-6 text-center hover:border-[var(--primary-color)] transition-colors cursor-pointer">
                 <input
                   type="file"
-                  accept="image/*"
+                  accept={ALLOWED_USER_IMAGE_ACCEPT}
                   multiple
                   disabled={uploadingImage}
                   onChange={handleImageUpload}
@@ -351,7 +358,7 @@ export function ReturnRefundModal({
                     {uploadingImage ? "Processing image..." : "Click to upload product / defect images *"}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    PNG, JPG, WebP up to 10MB each (At least 1 photo required)
+                    PNG, JPG, WebP up to {MAX_USER_IMAGE_SIZE_MB}MB each (At least 1 photo required)
                   </p>
                 </label>
               </div>

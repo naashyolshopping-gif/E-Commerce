@@ -14,6 +14,9 @@ interface CmsPageData {
   content?: string;
   status?: string;
   updatedAt?: string;
+  showBanner?: boolean;
+  bannerTitle?: string;
+  bannerSubtitle?: string;
 }
 
 export function ShippingInfoPage() {
@@ -24,7 +27,7 @@ export function ShippingInfoPage() {
     cmsApi
       .getPage("shipping-info")
       .then((data) => {
-        if (data && data.status !== "Draft" && data.content?.trim()) {
+        if (data && data.status !== "Draft") {
           setCmsPage(data);
         }
       })
@@ -117,18 +120,34 @@ export function ShippingInfoPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        {/* Free Shipping Banner */}
-        <Card className="mb-12 p-8 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-white border-0">
-          <div className="flex items-center justify-center gap-4 flex-wrap">
-            <DollarSign className="size-8 text-white" />
-            <div className="text-center sm:text-left">
-              <h2 className="text-2xl font-bold text-white mb-1">Free Standard Shipping</h2>
-              <p className="text-lg text-white/90">
-                On all eligible orders over AED 100 across the UAE
-              </p>
-            </div>
-          </div>
-        </Card>
+        {/* Editable Highlight Banner (CMS-managed) */}
+        {(() => {
+          const showBanner = cmsPage ? cmsPage.showBanner !== false : true;
+          const bannerTitle =
+            cmsPage && cmsPage.bannerTitle !== undefined
+              ? cmsPage.bannerTitle.trim()
+              : "Free Standard Shipping";
+          const bannerSubtitle =
+            cmsPage && cmsPage.bannerSubtitle !== undefined
+              ? cmsPage.bannerSubtitle.trim()
+              : "On all eligible orders over AED 100 across the UAE";
+          if (!showBanner || (!bannerTitle && !bannerSubtitle)) return null;
+          return (
+            <Card className="mb-12 p-8 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-white border-0">
+              <div className="flex items-center justify-center gap-4 flex-wrap">
+                <DollarSign className="size-8 text-white shrink-0" />
+                <div className="text-center sm:text-left">
+                  {bannerTitle && (
+                    <h2 className="text-2xl font-bold text-white mb-1">{bannerTitle}</h2>
+                  )}
+                  {bannerSubtitle && (
+                    <p className="text-lg text-white/90">{bannerSubtitle}</p>
+                  )}
+                </div>
+              </div>
+            </Card>
+          );
+        })()}
 
         {cmsLoading ? (
           <div className="space-y-4">

@@ -5,7 +5,12 @@ import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 import Inventory from "../models/Inventory.js";
+import Vendor from "../models/Vendor.js";
+import Warehouse from "../models/Warehouse.js";
 import { calculateStatus, syncFaqsToCms } from "./inventoryController.js";
+import cacheService from "../services/cacheService.js";
+import { getAllocatableStockCap, assertValidVariantAllocation } from "../services/stockService.js";
+import { computeItemValuation, computeAuthoritativePaymentsMap } from "../services/valuationService.js";
 import {
   notifyProductCreated,
   notifyProductUpdated,
@@ -14,6 +19,44 @@ import {
 } from "../services/realtimeService.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
+
+const normalizeProductReferral = (raw) => {
+  if (!raw || typeof raw !== "object") {
+    return {
+      enabled: false,
+      customerDiscountType: "Percentage (%)",
+      customerDiscountValue: 0,
+      referrerRewardType: "Percentage (%)",
+      referrerRewardValue: 5,
+    };
+  }
+  const enabled = Boolean(raw.enabled);
+  const rawCustType = String(raw.customerDiscountType || "Percentage (%)");
+  const customerDiscountType = rawCustType.toLowerCase().includes("fix")
+    ? "Fixed Amount (AED)"
+    : "Percentage (%)";
+  let customerDiscountValue = Math.max(0, Number(raw.customerDiscountValue) || 0);
+  if (customerDiscountType === "Percentage (%)" && customerDiscountValue > 100) {
+    customerDiscountValue = 100;
+  }
+
+  const rawRefType = String(raw.referrerRewardType || "Percentage (%)");
+  const referrerRewardType = rawRefType.toLowerCase().includes("fix")
+    ? "Fixed Amount (AED)"
+    : "Percentage (%)";
+  let referrerRewardValue = Math.max(0, Number(raw.referrerRewardValue) || 0);
+  if (referrerRewardType === "Percentage (%)" && referrerRewardValue > 100) {
+    referrerRewardValue = 100;
+  }
+
+  return {
+    enabled,
+    customerDiscountType,
+    customerDiscountValue,
+    referrerRewardType,
+    referrerRewardValue,
+  };
+};
 
 export const calculateModeRating = (reviews = []) => {
   if (!Array.isArray(reviews) || reviews.length === 0) {
@@ -530,15 +573,70 @@ export const getProducts = asyncHandler(async (req, res) => {
     }
   });
 
-  const enrichedProducts = products.map((doc) => {
+  // Batch-load linked inventories and authoritative VendorPayment totals (zero N+1 queries)
+  const productIds = products.map((doc) => doc._id);
+  const invIds = products.map((doc) => doc.inventory).filter(Boolean);
+  const linkedInventories = await Inventory.find({
+    $or: [
+      ...(invIds.length > 0 ? [{ _id: { $in: invIds } }] : []),
+      ...(productIds.length > 0 ? [{ product: { $in: productIds } }] : []),
+    ],
+  }).lean();
+  const invById = new Map(linkedInventories.map((i) => [String(i._id), i]));
+  const invByProductId = new Map(linkedInventories.filter((i) => i.product).map((i) => [String(i.product), i]));
+
+  const payDescriptors = [];
+  const productWithVal = products.map((doc) => {
     const p = doc.toObject ? doc.toObject() : { ...doc };
+    const linkedInv = (p.inventory && invById.get(String(p.inventory))) || invByProductId.get(String(p._id)) || null;
+    const valuation = computeItemValuation(linkedInv, p);
+    const skus = [
+      p.sku,
+      linkedInv?.sku,
+      ...((p.variants || []).map((v) => v.sku).filter(Boolean)),
+    ].filter(Boolean);
+
+    payDescriptors.push({
+      key: String(p._id),
+      productId: p._id,
+      inventoryId: linkedInv?._id || p.inventory || null,
+      skus,
+      title: p.title,
+      payableAmount: valuation.totalPurchasedValue,
+    });
+    return { p, valuation, linkedInv };
+  });
+
+  const paymentsMap = await computeAuthoritativePaymentsMap(payDescriptors);
+
+  const enrichedProducts = productWithVal.map(({ p, valuation, linkedInv }) => {
     const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
     const { rating, count } = calculateModeRating(revs);
+    const payInfo = paymentsMap.get(String(p._id)) || {
+      paidAmount: 0,
+      pendingAmount: valuation.totalPurchasedValue,
+      paymentStatus: "Unpaid",
+      paymentTransactionsCount: 0,
+    };
     p.rating = rating;
     p.numReviews = count;
     p.reviewsCount = count;
     p.salesCount = purchaseCountMap.get(String(p._id)) || 0;
     p.purchasesCount = p.salesCount;
+    p.legacyPaidAmount = Number(p.paidAmount || 0);
+    p.paidAmount = payInfo.paidAmount;
+    p.pendingAmount = payInfo.pendingAmount;
+    p.paymentStatus = payInfo.paymentStatus;
+    p.paymentTransactionsCount = payInfo.paymentTransactionsCount;
+    p.valuation = valuation;
+    p.sellingValuation = valuation.sellingValuation;
+    p.purchaseCostValuation = valuation.purchaseCostValuation;
+    p.inventoryValuation = valuation.inventoryValuation;
+    p.priceDisplay = valuation.priceDisplay;
+    p.stock = valuation.currentAvailableStock;
+    if (!p.warehouse && (linkedInv?.warehouse || p.variants?.[0]?.warehouse)) {
+      p.warehouse = linkedInv?.warehouse || p.variants?.[0]?.warehouse || "";
+    }
     return p;
   });
 
@@ -719,6 +817,47 @@ export const getProductById = asyncHandler(async (req, res) => {
     })),
     recentOrders,
   };
+
+  // Attach centralized variant-level valuation & authoritative VendorPayment ledger totals
+  const linkedInvSingle = (pObj.inventory
+    ? await Inventory.findById(pObj.inventory).lean()
+    : await Inventory.findOne({ product: pObj._id }).lean());
+  const singleValuation = computeItemValuation(linkedInvSingle, pObj);
+  const singleSkus = [
+    pObj.sku,
+    linkedInvSingle?.sku,
+    ...((pObj.variants || []).map((v) => v.sku).filter(Boolean)),
+  ].filter(Boolean);
+  const singlePayMap = await computeAuthoritativePaymentsMap([
+    {
+      key: String(pObj._id),
+      productId: pObj._id,
+      inventoryId: linkedInvSingle?._id || pObj.inventory || null,
+      skus: singleSkus,
+      title: pObj.title,
+      payableAmount: singleValuation.totalPurchasedValue,
+    },
+  ]);
+  const singlePayInfo = singlePayMap.get(String(pObj._id)) || {
+    paidAmount: 0,
+    pendingAmount: singleValuation.totalPurchasedValue,
+    paymentStatus: "Unpaid",
+    paymentTransactionsCount: 0,
+  };
+  pObj.legacyPaidAmount = Number(pObj.paidAmount || 0);
+  pObj.paidAmount = singlePayInfo.paidAmount;
+  pObj.pendingAmount = singlePayInfo.pendingAmount;
+  pObj.paymentStatus = singlePayInfo.paymentStatus;
+  pObj.paymentTransactionsCount = singlePayInfo.paymentTransactionsCount;
+  pObj.valuation = singleValuation;
+  pObj.sellingValuation = singleValuation.sellingValuation;
+  pObj.purchaseCostValuation = singleValuation.purchaseCostValuation;
+  pObj.inventoryValuation = singleValuation.inventoryValuation;
+  pObj.priceDisplay = singleValuation.priceDisplay;
+  pObj.stock = singleValuation.currentAvailableStock;
+  if (!pObj.warehouse && (linkedInvSingle?.warehouse || pObj.variants?.[0]?.warehouse)) {
+    pObj.warehouse = linkedInvSingle?.warehouse || pObj.variants?.[0]?.warehouse || "";
+  }
 
   res.json(pObj);
 });
@@ -952,18 +1091,19 @@ export const createProduct = asyncHandler(async (req, res) => {
       ? primaryVariantForPrice.sellingPrice
       : null;
 
-  let maxPurchasedStock = Number(req.body.purchasedStock || 0);
-  if (!maxPurchasedStock && inventoryDoc) {
-    const initIn = inventoryDoc.movements?.find(m => m.type === "in" && (m.reason?.toLowerCase().includes("initial") || m.reason?.toLowerCase().includes("intake")));
-    maxPurchasedStock = Number(inventoryDoc.purchasedStock || initIn?.units || inventoryDoc.currentStock || 0);
-  }
-  if (!maxPurchasedStock) {
-    maxPurchasedStock = Number(req.body.stock ?? 0);
-  }
-  const totalAllocatedVariantStock = variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
-  if (maxPurchasedStock > 0 && totalAllocatedVariantStock > maxPurchasedStock) {
-    res.status(400);
-    throw new Error(`Total variant stock (${totalAllocatedVariantStock}) exceeds purchased vendor stock (${maxPurchasedStock}). Maximum allowed is ${maxPurchasedStock} units.`);
+  const maxPurchasedStock = await getAllocatableStockCap(
+    { purchasedStock: Number(req.body.purchasedStock || 0) },
+    inventoryDoc,
+    Number(req.body.stock ?? 0)
+  );
+  let totalAllocatedVariantStock = 0;
+  try {
+    totalAllocatedVariantStock = assertValidVariantAllocation(variants, maxPurchasedStock, {
+      enforceWhenZeroCap: Boolean(inventoryDoc),
+    });
+  } catch (allocErr) {
+    res.status(allocErr.statusCode || 400);
+    throw allocErr;
   }
 
   const rawSubCategory = req.body.subCategory || req.body.subcategory || "";
@@ -1035,6 +1175,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     stock: totalAllocatedVariantStock,
     specifications,
     faqs: faqs.length > 0 ? faqs : (inventoryDoc?.faqs || []),
+    productReferral: normalizeProductReferral(req.body.productReferral),
     inventory: finalInventoryId,
     createdBy: req.user?._id || new mongoose.Types.ObjectId(),
   };
@@ -1056,12 +1197,47 @@ export const createProduct = asyncHandler(async (req, res) => {
     try {
       inventoryDoc.isAddedToProducts = true;
       inventoryDoc.product = createdProduct._id;
-      const totalVarStock = createdProduct.variants && createdProduct.variants.length > 0
-        ? createdProduct.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
-        : (createdProduct.stock || 0);
-      inventoryDoc.currentStock = totalVarStock;
-      inventoryDoc.status = calculateStatus(totalVarStock, inventoryDoc.reorderPoint);
+      if (createdProduct.title) inventoryDoc.title = createdProduct.title;
+      if (createdProduct.brand) inventoryDoc.brand = createdProduct.brand;
+      if (createdProduct.vendor) inventoryDoc.vendor = createdProduct.vendor;
+      if (createdProduct.category) {
+        inventoryDoc.category = createdProduct.category;
+        const catDoc = await Category.findById(createdProduct.category).lean();
+        if (catDoc) {
+          inventoryDoc.categoryName = catDoc.name || inventoryDoc.categoryName;
+          inventoryDoc.categoryCode = catDoc.code || "";
+          const matchedSub = catDoc.subCategories?.find(
+            (sc) => (sc.name || "").toLowerCase() === String(createdProduct.subCategory || "").toLowerCase()
+          );
+          inventoryDoc.subCategoryCode = matchedSub?.code || "";
+        }
+      }
+      if (createdProduct.subCategory !== undefined) {
+        inventoryDoc.subCategory = createdProduct.subCategory || "";
+      }
+      if (createdProduct.warehouse) {
+        inventoryDoc.warehouse = createdProduct.warehouse;
+      }
+      if (createdProduct.deliveryCharge !== undefined) {
+        inventoryDoc.deliveryCharge = Number(createdProduct.deliveryCharge) || 0;
+      }
+      if (createdProduct.description !== undefined) {
+        inventoryDoc.description = createdProduct.description;
+      }
+      if (Array.isArray(createdProduct.specifications)) {
+        inventoryDoc.specifications = createdProduct.specifications;
+      }
+      if (Array.isArray(createdProduct.faqs)) {
+        inventoryDoc.faqs = createdProduct.faqs;
+      }
+      const cleanProdImgs = (createdProduct.images || []).filter(
+        (img) => typeof img === "string" && img.trim() && !img.includes("placehold.co")
+      );
+      if (cleanProdImgs.length > 0) {
+        inventoryDoc.images = cleanProdImgs;
+      }
       await inventoryDoc.save();
+      cacheService.invalidateInventory(inventoryDoc._id);
     } catch (invErr) {
       console.error("Error linking inventory item:", invErr);
     }
@@ -1071,11 +1247,13 @@ export const createProduct = asyncHandler(async (req, res) => {
         isAddedToProducts: true,
         product: createdProduct._id,
       });
+      cacheService.invalidateInventory(finalInventoryId);
     } catch (invErr) {
       console.error("Error linking inventory item:", invErr);
     }
   }
 
+  cacheService.invalidateProduct(createdProduct._id);
   // Real-time synchronization event for product creation
   notifyProductCreated(createdProduct);
 
@@ -1154,7 +1332,10 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
     updateData.variants.forEach((v, idx) => {
       const combKey = normalizeCombinationKey(v.attributes);
-      const existing = (v._id && existingById.get(v._id.toString())) || (combKey && existingByKey.get(combKey));
+      const existing =
+        (v._id && existingById.get(v._id.toString())) ||
+        (combKey && existingByKey.get(combKey)) ||
+        (v.sku && existingVariants.find((ev) => ev.sku === v.sku.trim()));
 
       let sku = v.sku?.trim() || existing?.sku || `${baseSku}-VAR-${idx + 1}`;
       if (seenSkus.has(sku)) {
@@ -1183,14 +1364,20 @@ export const updateProduct = asyncHandler(async (req, res) => {
         vCompare = vRawCompare != null && !isNaN(vRawCompare) && vRawCompare > vSell ? vRawCompare : null;
       }
 
+      // Preserve existing variant stock when stock is not explicitly provided
+      const parsedStock =
+        v.currentStock !== undefined && v.currentStock !== "" && v.currentStock !== null
+          ? Number(v.currentStock)
+          : (existing ? Number(existing.currentStock || 0) : 0);
+
       reconciledVariants.push({
-        _id: existing?._id || v._id || new mongoose.Types.ObjectId(),
+        _id: existing?._id || (v._id && mongoose.Types.ObjectId.isValid(v._id) ? v._id : new mongoose.Types.ObjectId()),
         sku,
         attributes: Array.isArray(v.attributes) ? v.attributes : [],
         combinationKey: combKey,
         sellingPrice: vSell,
         compareAtPrice: vCompare,
-        currentStock: Number(v.currentStock) >= 0 ? Number(v.currentStock) : (existing?.currentStock || 0),
+        currentStock: parsedStock,
         image: v.image || (Array.isArray(v.images) && v.images[0]) || existing?.image || "",
         images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : (existing?.images || [])),
         warehouse: v.warehouse || existing?.warehouse || product.warehouse || "",
@@ -1199,26 +1386,38 @@ export const updateProduct = asyncHandler(async (req, res) => {
       });
     });
 
-    let maxCap = Number(product.purchasedStock || req.body.purchasedStock || 0);
-    if (!maxCap && product.inventory) {
-      const invDoc = await Inventory.findById(product.inventory);
-      if (invDoc) {
-        const initIn = invDoc.movements?.find(m => m.type === "in" && (m.reason?.toLowerCase().includes("initial") || m.reason?.toLowerCase().includes("intake")));
-        maxCap = Number(invDoc.purchasedStock || initIn?.units || invDoc.currentStock || invDoc.maxCapacity || 0);
+    // Guard against accidentally deleting a variant that still holds stock (> 0)
+    if (!req.body.forceDeleteWithStock) {
+      const retainedIds = new Set(reconciledVariants.map((v) => String(v._id)));
+      const retainedSkus = new Set(reconciledVariants.map((v) => v.sku));
+      const deletedWithStock = existingVariants.filter(
+        (ev) => !retainedIds.has(String(ev._id)) && !retainedSkus.has(ev.sku) && Number(ev.currentStock || 0) > 0
+      );
+      if (deletedWithStock.length > 0) {
+        const names = deletedWithStock.map((v) => `${v.sku} (${v.currentStock} units)`).join(", ");
+        res.status(400);
+        throw new Error(
+          `Cannot delete variant(s) with remaining stock: ${names}. Set their stock to 0 or reallocate before deleting.`
+        );
       }
     }
-    if (!maxCap && req.body.stock !== undefined) {
-      maxCap = Number(req.body.stock);
-    }
 
-    const totalAllocatedVariantStock = reconciledVariants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
-    if (maxCap > 0 && totalAllocatedVariantStock > maxCap) {
-      res.status(400);
-      throw new Error(`Total variant stock (${totalAllocatedVariantStock}) exceeds purchased vendor stock (${maxCap}). Maximum allowed is ${maxCap} units.`);
+    const linkedInvDoc = product.inventory
+      ? await Inventory.findById(product.inventory).lean()
+      : await Inventory.findOne({ product: product._id }).lean();
+
+    const maxCap = await getAllocatableStockCap(product, linkedInvDoc, Number(req.body.stock ?? 0));
+    try {
+      assertValidVariantAllocation(reconciledVariants, maxCap, {
+        enforceWhenZeroCap: Boolean(linkedInvDoc),
+      });
+    } catch (allocErr) {
+      res.status(allocErr.statusCode || 400);
+      throw allocErr;
     }
 
     if (maxCap > 0) {
-      updateData.purchasedStock = maxCap;
+      updateData.purchasedStock = Math.max(Number(product.purchasedStock) || 0, Number(linkedInvDoc?.purchasedStock) || maxCap);
     }
     updateData.variants = reconciledVariants;
 
@@ -1363,8 +1562,63 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   delete updateData.price;
   delete updateData.stock;
+  // Never allow product edits to independently overwrite vendor payment ledger totals
+  delete updateData.paidAmount;
+
+  if (updateData.productReferral !== undefined) {
+    const existingRef = product.productReferral?.toObject
+      ? product.productReferral.toObject()
+      : (product.productReferral || {});
+    updateData.productReferral = normalizeProductReferral({
+      ...existingRef,
+      ...(updateData.productReferral && typeof updateData.productReferral === "object" ? updateData.productReferral : {}),
+    });
+  }
+
+  const previousTitle = product.title;
+  const previousVendorId = product.vendor;
+
+  // Keep product.vendor ObjectId & variant currentVendor synced when brand/vendor is edited
+  if (req.body.brand !== undefined || req.body.vendor !== undefined) {
+    const vendorLookup = String(req.body.vendor || req.body.brand || "").trim();
+    if (vendorLookup) {
+      if (mongoose.Types.ObjectId.isValid(vendorLookup)) {
+        updateData.vendor = new mongoose.Types.ObjectId(vendorLookup);
+        const foundVendor = await Vendor.findById(updateData.vendor).select("storeName name");
+        if (foundVendor && !req.body.brand) {
+          updateData.brand = foundVendor.storeName || foundVendor.name || updateData.brand;
+        }
+      } else {
+        const foundVendor = await Vendor.findOne({
+          $or: [
+            { storeName: { $regex: new RegExp(`^${escapeRegex(vendorLookup)}$`, "i") } },
+            { name: { $regex: new RegExp(`^${escapeRegex(vendorLookup)}$`, "i") } },
+          ],
+        });
+        if (foundVendor) {
+          updateData.vendor = foundVendor._id;
+          updateData.brand = foundVendor.storeName || foundVendor.name || vendorLookup;
+        }
+      }
+    }
+  }
 
   Object.assign(product, updateData);
+  if (updateData.vendor && Array.isArray(product.variants)) {
+    product.variants.forEach((v) => {
+      v.currentVendor = updateData.vendor;
+    });
+    product.markModified("variants");
+  }
+  if (req.body.warehouse !== undefined && product.warehouse && Array.isArray(product.variants)) {
+    product.variants.forEach((v) => {
+      v.warehouse = product.warehouse;
+    });
+    product.markModified("variants");
+  }
+  if (updateData.productReferral !== undefined && typeof product.markModified === "function") {
+    product.markModified("productReferral");
+  }
 
   const totalVariantStock = product.variants && product.variants.length > 0
     ? product.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
@@ -1373,44 +1627,44 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   const updatedProduct = await product.save();
 
-  // Sync changes (stock, price, title) to linked inventory item
+  // Sync ALL shared Product Edit fields bidirectionally to linked inventory item(s)
   try {
-    const newStock = totalVariantStock;
     const newPrice = req.body.price !== undefined ? Number(req.body.price) : product.variants?.[0]?.sellingPrice;
     const newTitle = req.body.title || product.title;
+
+    // Resolve Category name & codes once if category or subCategory was updated
+    let resolvedCatDoc = null;
+    if (product.category && (req.body.category !== undefined || req.body.subCategory !== undefined || req.body.subcategory !== undefined)) {
+      resolvedCatDoc = await Category.findById(product.category).lean();
+    }
 
     const invOrConditions = [
       ...(product.inventory ? [{ _id: product.inventory }] : []),
       { product: product._id },
       ...((product.variants || []).map((v) => v.sku).filter(Boolean).map((sku) => ({ sku }))),
-      ...(product.title ? [{ title: product.title }] : []),
+      ...(product.title ? [{ title: { $regex: new RegExp(`^${escapeRegex(product.title.trim())}$`, "i") } }] : []),
+      ...(previousTitle && previousTitle !== product.title
+        ? [{ title: { $regex: new RegExp(`^${escapeRegex(previousTitle.trim())}$`, "i") } }]
+        : []),
     ];
 
     if (invOrConditions.length > 0) {
       const invItems = await Inventory.find({ $or: invOrConditions });
       for (const inv of invItems) {
         let changed = false;
+        const oldInvWarehouse = inv.warehouse;
+
         if (!inv.product) {
           inv.product = product._id;
+          inv.isAddedToProducts = true;
           changed = true;
         }
         if (product.purchasedStock && (!inv.purchasedStock || inv.purchasedStock < product.purchasedStock)) {
           inv.purchasedStock = product.purchasedStock;
           changed = true;
         }
-        if (newStock !== undefined && !isNaN(newStock) && inv.currentStock !== newStock) {
-          const diff = newStock - inv.currentStock;
-          inv.currentStock = newStock;
-          inv.status = calculateStatus(newStock, inv.reorderPoint);
-          inv.movements.unshift({
-            type: diff >= 0 ? "in" : "out",
-            units: Math.abs(diff),
-            reason: "Product page variant stock update sync",
-            by: req.user?.name || "Admin User",
-            date: new Date(),
-          });
-          changed = true;
-        }
+        // NOTE: Do NOT inflate inv.currentStock upward from product edits — physical inventory is authoritative and only changes via Inventory Adjust / Purchase Receipt.
+        // NOTE: On single-variant products, keep inv.price in sync; on multi-variant products, keep inv.price aligned with primary variant sellingPrice while valuationService strictly computes per-variant totals.
         if (newPrice !== undefined && !isNaN(newPrice) && inv.price !== newPrice) {
           inv.price = newPrice;
           changed = true;
@@ -1419,12 +1673,101 @@ export const updateProduct = asyncHandler(async (req, res) => {
           inv.title = newTitle;
           changed = true;
         }
+        if ((req.body.brand !== undefined || req.body.vendor !== undefined) && product.brand && inv.brand !== product.brand) {
+          inv.brand = product.brand;
+          changed = true;
+        }
+        if (product.vendor && String(inv.vendor || "") !== String(product.vendor)) {
+          inv.vendor = product.vendor;
+          changed = true;
+        }
+        if (req.body.category !== undefined && product.category) {
+          if (String(inv.category || "") !== String(product.category)) {
+            inv.category = product.category;
+            changed = true;
+          }
+          if (resolvedCatDoc) {
+            if (inv.categoryName !== resolvedCatDoc.name) {
+              inv.categoryName = resolvedCatDoc.name;
+              changed = true;
+            }
+            if (inv.categoryCode !== (resolvedCatDoc.code || "")) {
+              inv.categoryCode = resolvedCatDoc.code || "";
+              changed = true;
+            }
+          }
+        }
+        if (req.body.subCategory !== undefined || req.body.subcategory !== undefined) {
+          const nextSub = product.subCategory || "";
+          if (inv.subCategory !== nextSub) {
+            inv.subCategory = nextSub;
+            changed = true;
+          }
+          if (resolvedCatDoc) {
+            const matchedSub = resolvedCatDoc.subCategories?.find(
+              (sc) =>
+                (sc.name || "").toLowerCase() === nextSub.toLowerCase() ||
+                (sc.slug || "").toLowerCase() === nextSub.toLowerCase()
+            );
+            const nextSubCode = matchedSub?.code || "";
+            if (inv.subCategoryCode !== nextSubCode) {
+              inv.subCategoryCode = nextSubCode;
+              changed = true;
+            }
+          }
+        }
+        if (req.body.warehouse !== undefined && product.warehouse && inv.warehouse !== product.warehouse) {
+          inv.warehouse = product.warehouse;
+          changed = true;
+        }
+        if (req.body.deliveryCharge !== undefined) {
+          const nextCharge = Number(product.deliveryCharge) || 0;
+          if (Number(inv.deliveryCharge || 0) !== nextCharge) {
+            inv.deliveryCharge = nextCharge;
+            changed = true;
+          }
+        }
+        if (req.body.description !== undefined && inv.description !== (product.description ?? "")) {
+          inv.description = product.description ?? "";
+          changed = true;
+        }
+        if (updateData.specifications !== undefined) {
+          inv.specifications = product.specifications;
+          changed = true;
+        }
         if (updateData.faqs !== undefined) {
           inv.faqs = updateData.faqs;
           changed = true;
         }
+        if (req.body.images !== undefined) {
+          const cleanImgs = (product.images || []).filter(
+            (img) => typeof img === "string" && img.trim() && !img.includes("placehold.co")
+          );
+          inv.images = cleanImgs;
+          changed = true;
+        }
         if (changed) {
           await inv.save();
+          if (oldInvWarehouse && inv.warehouse && oldInvWarehouse !== inv.warehouse && Number(inv.currentStock) > 0) {
+            try {
+              await Warehouse.findOneAndUpdate(
+                { $or: [{ name: oldInvWarehouse }, { code: oldInvWarehouse }] },
+                { $inc: { currentOccupancy: -Number(inv.currentStock) } }
+              );
+              await Warehouse.findOneAndUpdate(
+                { $or: [{ name: inv.warehouse }, { code: inv.warehouse }] },
+                { $inc: { currentOccupancy: Number(inv.currentStock) } }
+              );
+            } catch (whErr) {
+              console.error("Failed to sync warehouse occupancy on product edit:", whErr);
+            }
+          }
+          cacheService.invalidateInventory(inv._id);
+          notifyInventoryUpdated({
+            inventoryId: inv._id,
+            productId: product._id,
+            currentStock: inv.currentStock,
+          });
         }
       }
     }
@@ -1432,6 +1775,13 @@ export const updateProduct = asyncHandler(async (req, res) => {
     console.error("Error syncing product update to inventory:", syncErr);
   }
 
+  if (previousVendorId && String(previousVendorId) !== String(updatedProduct.vendor || "")) {
+    cacheService.invalidateVendor(previousVendorId);
+  }
+  if (updatedProduct.vendor) {
+    cacheService.invalidateVendor(updatedProduct.vendor);
+  }
+  cacheService.invalidateProduct(updatedProduct._id);
   // Real-time synchronization event for product update
   notifyProductUpdated(updatedProduct);
 
@@ -1543,32 +1893,36 @@ export const updateProductVariant = asyncHandler(async (req, res) => {
   if (sku) variant.sku = sku.trim();
   if (sellingPrice !== undefined) variant.sellingPrice = Number(sellingPrice);
   if (compareAtPrice !== undefined) variant.compareAtPrice = compareAtPrice ? Number(compareAtPrice) : null;
-  if (currentStock !== undefined) variant.currentStock = Number(currentStock);
+  if (currentStock !== undefined) {
+    const nextQty = Number(currentStock);
+    if (!Number.isFinite(nextQty) || nextQty < 0) {
+      res.status(400);
+      throw new Error("Variant stock cannot be negative.");
+    }
+    variant.currentStock = nextQty;
+  }
   if (image !== undefined) variant.image = image;
   if (warehouse !== undefined) variant.warehouse = warehouse;
   if (isActive !== undefined) variant.isActive = Boolean(isActive);
 
-  const totalVariantStock = product.variants.reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
+  // Enforce strict variant allocation ceiling against authoritative allocatable inventory
+  const linkedInvDoc = product.inventory
+    ? await Inventory.findById(product.inventory).lean()
+    : await Inventory.findOne({ product: product._id }).lean();
+  const maxCap = await getAllocatableStockCap(product, linkedInvDoc, product.stock);
+  let totalVariantStock = 0;
+  try {
+    totalVariantStock = assertValidVariantAllocation(product.variants, maxCap, {
+      enforceWhenZeroCap: Boolean(linkedInvDoc),
+    });
+  } catch (allocErr) {
+    res.status(allocErr.statusCode || 400);
+    throw allocErr;
+  }
+
   product.stock = totalVariantStock;
   await product.save();
-
-  // Sync to linked inventory item
-  try {
-    const invConditions = [
-      ...(product.inventory ? [{ _id: product.inventory }] : []),
-      { product: product._id },
-      { sku: variant.sku },
-      { title: product.title },
-    ];
-    const linkedInv = await Inventory.findOne({ $or: invConditions });
-    if (linkedInv) {
-      linkedInv.currentStock = totalVariantStock;
-      linkedInv.status = calculateStatus(totalVariantStock, linkedInv.reorderPoint);
-      await linkedInv.save();
-    }
-  } catch (invSyncErr) {
-    console.error("Error syncing variant update to inventory:", invSyncErr);
-  }
+  cacheService.invalidateProduct(product._id);
 
   notifyProductUpdated(product);
   if (currentStock !== undefined) {
@@ -1577,6 +1931,7 @@ export const updateProductVariant = asyncHandler(async (req, res) => {
       variantId: variant._id,
       sku: variant.sku,
       currentStock: Number(currentStock),
+      totalProductStock: totalVariantStock,
       reorderPoint: variant.reorderPoint || 10,
       title: product.title,
     });

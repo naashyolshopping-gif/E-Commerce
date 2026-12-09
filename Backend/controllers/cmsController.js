@@ -12,6 +12,9 @@ const DEFAULT_CMS_PAGES = [
     metaDescription:
       "Fast, reliable shipping across the UAE and GCC with real-time order tracking and insured delivery options.",
     status: "Published",
+    showBanner: true,
+    bannerTitle: "Free Standard Shipping",
+    bannerSubtitle: "On all eligible orders over AED 100 across the UAE",
     content: `## Free Standard Shipping
 Enjoy **Free Standard Shipping** on all eligible orders over **AED 100** across the United Arab Emirates.
 
@@ -44,6 +47,19 @@ Track your shipment anytime from **My Orders** or our **Track Order** page using
     metaDescription:
       "Hassle-free 30-day returns, easy exchanges, and fast refunds on eligible NAASHYOL purchases.",
     status: "Published",
+    showFaqs: true,
+    faqs: [
+      {
+        question: "How does the return policy work?",
+        answer:
+          "We offer a 30-day return policy for most items. Products must be unused, in original packaging, and with all tags attached. Returns can be initiated directly from your Orders page or Return & Refund section with free courier pickup.",
+      },
+      {
+        question: "When will I receive my refund?",
+        answer:
+          "Refunds are processed within 2–3 business days after we receive and inspect your return. It may take an additional 5–7 business days for the refund to appear in your account, depending on your bank.",
+      },
+    ],
     content: `## 30-Day Return Policy
 We want you to be completely satisfied with every purchase on NAASHYOL. Eligible items can be returned within **30 days of delivery** in their original, unused condition with all tags and packaging intact.
 
@@ -121,6 +137,10 @@ If you have questions or requests regarding your personal data, please contact o
     metaDescription:
       "Read the Terms & Conditions governing your access to and purchases on the NAASHYOL platform.",
     status: "Published",
+    showNotice: true,
+    noticeTitle: "Important Notice",
+    noticeContent:
+      "These Terms and Conditions constitute a legally binding agreement between you and NAASHYOL. By using our website or placing an order, you acknowledge that you have read, understood, and agree to be bound by these terms.",
     content: `## Acceptance of Terms
 By accessing or using the **NAASHYOL** website and services, you agree to be bound by these Terms & Conditions and our Privacy Policy. If you do not agree, please discontinue use of our services. We reserve the right to update these terms at any time; continued use constitutes acceptance of the revised terms.
 
@@ -157,11 +177,30 @@ These Terms & Conditions are governed by the laws of the **United Arab Emirates*
 const ensureDefaultPages = async () => {
   try {
     for (const defaultPage of DEFAULT_CMS_PAGES) {
-      await Page.findOneAndUpdate(
-        { slug: defaultPage.slug },
-        { $setOnInsert: defaultPage },
-        { upsert: true, new: false }
-      );
+      const existingLean = await Page.findOne({ slug: defaultPage.slug }).lean();
+      if (!existingLean) {
+        await Page.create(defaultPage);
+      } else {
+        // Backfill newly introduced editable sections ONLY if those keys do not yet exist in MongoDB
+        const patch = {};
+        if (defaultPage.slug === "shipping-info" && existingLean.bannerTitle === undefined && existingLean.bannerSubtitle === undefined) {
+          patch.showBanner = true;
+          patch.bannerTitle = defaultPage.bannerTitle;
+          patch.bannerSubtitle = defaultPage.bannerSubtitle;
+        }
+        if (defaultPage.slug === "terms-conditions" && existingLean.noticeTitle === undefined && existingLean.noticeContent === undefined) {
+          patch.showNotice = true;
+          patch.noticeTitle = defaultPage.noticeTitle;
+          patch.noticeContent = defaultPage.noticeContent;
+        }
+        if (defaultPage.slug === "returns-refunds" && existingLean.faqs === undefined) {
+          patch.showFaqs = true;
+          patch.faqs = defaultPage.faqs;
+        }
+        if (Object.keys(patch).length > 0) {
+          await Page.updateOne({ _id: existingLean._id }, { $set: patch });
+        }
+      }
     }
   } catch (err) {
     console.warn("[CMS] ensureDefaultPages notice:", err.message);
@@ -216,7 +255,20 @@ export const updatePage = asyncHandler(async (req, res) => {
     throw new Error("Page not found");
   }
 
-  Object.assign(page, req.body);
+  const updatePayload = { ...req.body };
+  if (Array.isArray(updatePayload.faqs)) {
+    updatePayload.faqs = updatePayload.faqs
+      .map((f) => ({
+        question: String(f?.question || "").trim(),
+        answer: String(f?.answer || "").trim(),
+      }))
+      .filter((f) => f.question || f.answer);
+  }
+
+  Object.assign(page, updatePayload);
+  if (Array.isArray(updatePayload.faqs)) {
+    page.markModified("faqs");
+  }
   await page.save();
   res.json(page);
 });

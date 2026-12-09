@@ -365,9 +365,8 @@ export function ProductCard({
               <Button
                 onClick={handleBuyNow}
                 disabled={!inStock || isBuyingNow}
-                className="w-full h-8 sm:h-9 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-sm px-2 gap-1.5 border-0"
+                className="w-full h-8 sm:h-9 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-sm px-2 border-0 inline-flex items-center justify-center text-center leading-none"
               >
-                <Zap className="size-3.5 shrink-0 fill-white" />
                 <span className="whitespace-nowrap">{isBuyingNow ? "Opening..." : "Buy Now"}</span>
               </Button>
             </div>

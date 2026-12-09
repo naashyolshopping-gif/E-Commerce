@@ -10,6 +10,11 @@ import Inventory from "../models/Inventory.js";
 import Return from "../models/Return.js";
 import Warehouse from "../models/Warehouse.js";
 import { calculateStatus } from "./inventoryController.js";
+import {
+  deductOrderVariantStockAtomic,
+  rollbackOrderVariantStock,
+  restoreVariantAndInventoryStock,
+} from "../services/stockService.js";
 import { rewardReferrer, revokeOrderReferralRewards, getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import { logTransaction } from "./transactionController.js";
@@ -203,12 +208,14 @@ export const createOrder = asyncHandler(async (req, res) => {
 
   const items = [];
   const stockDeductions = [];
+  const productById = new Map();
   let itemsSubtotal = 0;
   let itemCodChargeSum = 0;
   for (const line of cart.items) {
     if (!line.product) continue;
     const product = await Product.findById(line.product._id);
     if (!product || !product.isActive) continue;
+    productById.set(product._id.toString(), product);
 
     const variant = (line.variantId && product.variants.id(line.variantId)) ||
       product.variants.find((v) => v.sku === line.sku) ||
@@ -223,10 +230,13 @@ export const createOrder = asyncHandler(async (req, res) => {
       ? (Number(product.deliveryCharge) || 0) * qty
       : 0;
 
-    const refCode = line.productReferralCode || (req.body.productReferrals && req.body.productReferrals[product._id.toString()]) || req.body.productReferralCode || null;
+    const isProductRefEnabled = Boolean(product.productReferral?.enabled);
+    const refCode = isProductRefEnabled
+      ? (line.productReferralCode || (req.body.productReferrals && req.body.productReferrals[product._id.toString()]) || req.body.productReferralCode || null)
+      : null;
     const cleanRefCode = refCode && typeof refCode === "string" && refCode.trim() ? refCode.trim() : null;
     let productReferrerId = null;
-    if (cleanRefCode) {
+    if (isProductRefEnabled && cleanRefCode) {
       const escapedCode = cleanRefCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const refUser = await User.findOne({
         referralCode: { $regex: new RegExp(`^${escapedCode}$`, "i") },
@@ -356,11 +366,15 @@ export const createOrder = asyncHandler(async (req, res) => {
       }
     }
 
-    if (refSettings.productEnabled !== false && Number(refSettings.productCustomerDiscountValue) > 0) {
-      const isProdPercent = String(refSettings.productCustomerDiscountType || "").toLowerCase().includes("percent");
-      const val = Number(refSettings.productCustomerDiscountValue);
+    if (refSettings.productEnabled !== false) {
       for (const item of items) {
         if (item.productReferrer || item.productReferralCode) {
+          const prodDoc = productById.get(item.productId.toString());
+          const prodRef = prodDoc?.productReferral;
+          if (!prodRef?.enabled) continue;
+          const val = Math.max(0, Number(prodRef.customerDiscountValue) || 0);
+          if (val <= 0) continue;
+          const isProdPercent = String(prodRef.customerDiscountType || "Percentage (%)").toLowerCase().includes("percent");
           const itemTotal = item.price * item.quantity;
           customerDiscount += isProdPercent ? (itemTotal * val) / 100 : Math.min(val * item.quantity, itemTotal);
         }
@@ -381,23 +395,34 @@ export const createOrder = asyncHandler(async (req, res) => {
   const taxAmount = taxRate > 0 ? Math.round(((productSubtotalAfterCoupon * taxRate) / 100) * 100) / 100 : 0;
   totalAmount = productSubtotalAfterCoupon + deliveryCharge + taxAmount;
 
+  const [rewardPointSetting, rewardPointsEnabledSetting] = await Promise.all([
+    Setting.findOne({ key: "rewardPointValue" }).lean(),
+    Setting.findOne({ key: "rewardPointsEnabled" }).lean(),
+  ]);
+  const rewardPointsEnabled = rewardPointsEnabledSetting ? rewardPointsEnabledSetting.value !== false : true;
+  const pointRate =
+    rewardPointSetting && Number(rewardPointSetting.value) > 0
+      ? Number(rewardPointSetting.value)
+      : 1;
+
   const hasCustomPoints = req.body.referralPointsToUse !== undefined && req.body.referralPointsToUse !== null;
-  const reqPoints = hasCustomPoints
-    ? Number(req.body.referralPointsToUse)
-    : (useReferralPoints ? 999999 : 0);
+  const reqPoints = rewardPointsEnabled
+    ? (hasCustomPoints ? Number(req.body.referralPointsToUse) : (useReferralPoints ? 999999 : 0))
+    : 0;
   let referralDiscount = 0;
   let pointsUsed = 0;
-  if (reqPoints > 0) {
+  if (rewardPointsEnabled && reqPoints > 0 && pointRate > 0) {
     const userDoc = await User.findById(req.user._id);
-    const availablePoints = Math.max(0, userDoc?.referralPoints || userDoc?.walletBalance || 0);
+    const availablePoints = Math.max(0, Number(userDoc?.referralPoints ?? userDoc?.walletBalance ?? 0));
     if (availablePoints > 0) {
-      pointsUsed = Math.min(reqPoints, availablePoints, totalAmount);
-      referralDiscount = pointsUsed;
-      totalAmount = Math.max(0, totalAmount - referralDiscount);
+      const maxPointsByOrder = totalAmount / pointRate;
+      pointsUsed = Math.round(Math.min(reqPoints, availablePoints, maxPointsByOrder) * 100) / 100;
+      referralDiscount = Math.min(totalAmount, Math.round((pointsUsed * pointRate) * 100) / 100);
+      totalAmount = Math.max(0, Math.round((totalAmount - referralDiscount) * 100) / 100);
 
       if (userDoc) {
-        userDoc.referralPoints = Math.max(0, (userDoc.referralPoints || 0) - pointsUsed);
-        userDoc.walletBalance = Math.max(0, (userDoc.walletBalance || 0) - pointsUsed);
+        userDoc.referralPoints = Math.max(0, Math.round(((userDoc.referralPoints || 0) - pointsUsed) * 100) / 100);
+        userDoc.walletBalance = Math.max(0, Math.round(((userDoc.walletBalance || 0) - pointsUsed) * 100) / 100);
         await userDoc.save();
       }
     }
@@ -413,22 +438,33 @@ export const createOrder = asyncHandler(async (req, res) => {
 
   const initialPaymentId = paymentId || (initialPaymentStatus === "paid" ? `PAY-${hexSuffix}` : undefined);
 
-  // Deduct stock only when order is ready to be created
-  for (const d of stockDeductions) {
-    await Product.updateOne(
-      { _id: d.product._id, "variants._id": d.variant._id },
-      { $inc: { "variants.$.currentStock": -d.qty } }
-    );
-    const remainingStock = Math.max(0, (d.variant.currentStock || 0) - d.qty);
-    notifyInventoryUpdated({
-      productId: d.product._id,
-      variantId: d.variant._id,
-      sku: d.sku,
-      currentStock: remainingStock,
-      reorderPoint: d.variant.reorderPoint || 10,
-      title: d.product.title,
-    });
-    await deductInventoryStock(d.product, d.sku, d.qty, "Product sale (Customer purchase)");
+  // Atomically deduct stock for each line item (concurrency-safe: prevents overselling & negative stock)
+  const deductedLines = [];
+  try {
+    for (const d of stockDeductions) {
+      await deductOrderVariantStockAtomic({
+        productId: d.product._id,
+        variantId: d.variant._id,
+        sku: d.sku,
+        qty: d.qty,
+        orderNumber,
+        adminUserId: req.user?._id || null,
+      });
+      deductedLines.push(d);
+    }
+  } catch (stockErr) {
+    // Roll back any already-deducted lines if a concurrent order exhausted a later line item
+    for (const prev of deductedLines) {
+      await rollbackOrderVariantStock({
+        productId: prev.product._id,
+        variantId: prev.variant._id,
+        sku: prev.sku,
+        qty: prev.qty,
+        orderNumber,
+      }).catch(() => {});
+    }
+    res.status(stockErr.statusCode || 409);
+    throw stockErr;
   }
 
   // Aggregate delivery logistics metadata (weight in kg, fragile flag, package sizes)
@@ -564,8 +600,13 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
 
   const normalizedStatus = String(rawStatus).toLowerCase();
   order.orderStatus = normalizedStatus;
-  if (normalizedStatus === "delivered" && !order.deliveredAt) {
-    order.deliveredAt = new Date();
+  if (normalizedStatus === "delivered") {
+    if (!order.deliveredAt) {
+      order.deliveredAt = new Date();
+    }
+    if ((order.paymentMethod || "").toLowerCase() === "cod" && order.paymentStatus === "pending") {
+      order.paymentStatus = "paid";
+    }
   }
   if (req.body.cancellationReason || req.body.reason || req.body.notes) {
     order.cancellationReason = req.body.cancellationReason || req.body.reason || req.body.notes;
@@ -612,15 +653,23 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     } catch (_) {}
   }
 
-  // If order is delivered, reward the referrer
+  // If order is delivered, reward the referrer (non-fatal)
   if (normalizedStatus === "delivered") {
-    await rewardReferrer(order);
+    try {
+      await rewardReferrer(order);
+    } catch (refErr) {
+      console.error("Non-fatal error in rewardReferrer on delivery:", refErr);
+    }
   }
 
   // If order is cancelled, return any referral points the user spent on it and reverse product referral rewards
   if (normalizedStatus === "cancelled") {
-    await refundReferralPoints(order);
-    await revokeOrderReferralRewards(order);
+    try {
+      await refundReferralPoints(order);
+      await revokeOrderReferralRewards(order);
+    } catch (cancelRefErr) {
+      console.error("Non-fatal error reversing referral rewards on cancel:", cancelRefErr);
+    }
   }
 
   res.json(order);
@@ -848,39 +897,21 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   const refundedPoints = await refundReferralPoints(order);
   await revokeOrderReferralRewards(order);
 
-  // Restore stock
+  // Restore exact variant & inventory stock with movement audit trail
   if (Array.isArray(order.items)) {
     for (const item of order.items) {
       if (!item.productId) continue;
-      const product = await Product.findById(item.productId);
-      const qty = item.quantity || 1;
-      if (product && Array.isArray(product.variants)) {
-        const variant = (item.variantId && product.variants.id(item.variantId)) ||
-          product.variants.find((v) => v.sku === item.sku) ||
-          product.variants[0];
-        if (variant) {
-          await Product.updateOne(
-            { _id: product._id, "variants._id": variant._id },
-            { $inc: { "variants.$.currentStock": qty } }
-          );
-          notifyInventoryUpdated({
-            productId: product._id,
-            variantId: variant._id,
-            sku: item.sku,
-            currentStock: (variant.currentStock || 0) + qty,
-            reorderPoint: variant.reorderPoint || 10,
-            title: product.title,
-          });
-        }
-      }
-      if (product) {
-        await restoreInventoryStock(
-          product,
-          item.sku,
-          qty,
-          `Order #${order.orderNumber || order._id} cancelled - stock restored`
-        );
-      }
+      await restoreVariantAndInventoryStock({
+        productId: item.productId,
+        variantId: item.variantId || null,
+        sku: item.sku || "",
+        qty: item.quantity || 1,
+        movementCategory: "order_cancellation",
+        reason: `Order #${order.orderNumber || order._id} cancelled - stock restored`,
+        referenceId: order.orderNumber || String(order._id),
+        adminUserId: req.user?._id || null,
+        by: req.user?.name || "System",
+      });
     }
   }
 

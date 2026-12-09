@@ -68,13 +68,25 @@ export const authApi = {
   exportData: () => request<any>("/api/auth/export-data"),
 };
 
-// Upload
+// Upload (5MB max for all image uploads)
 export const uploadApi = {
-  uploadBase64: (data: { image: string; folder?: string }) =>
-    request<{ url: string; filename: string }>("/api/upload", {
+  uploadBase64: (data: { image: string; folder?: string }) => {
+    if (typeof data?.image === "string" && data.image.startsWith("data:image/")) {
+      const idx = data.image.indexOf("base64,");
+      if (idx !== -1) {
+        const b64 = data.image.slice(idx + 7).replace(/\s/g, "");
+        const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+        const bytes = Math.floor((b64.length * 3) / 4) - pad;
+        if (bytes > 5 * 1024 * 1024) {
+          return Promise.reject(new Error("Image size must be 5MB or less"));
+        }
+      }
+    }
+    return request<{ url: string; filename: string }>("/api/upload", {
       method: "POST",
       body: JSON.stringify(data),
-    }),
+    });
+  },
 };
 
 // Banners
@@ -179,6 +191,8 @@ export const referralsApi = {
       productReferrerRewardValue: number;
       referralCode: string;
       referralCount: number;
+      websiteReferralCount?: number;
+      productReferralCount?: number;
       walletBalance: number;
       referralPoints: number;
       points: number;

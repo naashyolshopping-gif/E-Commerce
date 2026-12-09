@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { inventoryAPI, categoriesAPI, vendorsAPI, warehousesAPI, uploadAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
-import { useRealtimeInventory } from "../context/SocketContext";
+import { computeDropdownMenuStyle } from "../utils/dropdownPosition";
+import { useRealtimeInventory, useRealtimeProducts } from "../context/SocketContext";
 
 import {
   Search, Download, Upload, Plus, Eye, SlidersHorizontal, Pencil,
@@ -52,41 +53,80 @@ function StatusBadge({ status }) {
 /* ─── CUSTOM DROPDOWN ─── */
 function CustomDropdown({ options, value, onChange }) {
   const [open, setOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState({});
   const ref = useRef(null);
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const handleToggle = () => {
+    if (!open && btnRef.current) {
+      setMenuStyle(
+        computeDropdownMenuStyle(btnRef.current, {
+          minWidth: 220,
+          maxHeight: 260,
+          offset: 5,
+          zIndex: 99999,
+        })
+      );
+    }
+    setOpen((prev) => !prev);
+  };
+
   useEffect(() => {
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    if (!open) return;
+    const h = (e) => {
+      if (
+        ref.current && !ref.current.contains(e.target) &&
+        menuRef.current && !menuRef.current.contains(e.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleScroll = (e) => {
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", h);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [open]);
+
   return (
     <div ref={ref} style={{ position: "relative", userSelect: "none" }}>
-      <button onClick={() => setOpen(!open)} style={{
+      <button ref={btnRef} type="button" onClick={handleToggle} style={{
         display: "flex", alignItems: "center", gap: 8,
         border: "1px solid #e5e7eb", borderRadius: 8, padding: "9px 14px",
         fontSize: 14, color: "#374151", background: "#fff", cursor: "pointer",
         whiteSpace: "nowrap", minWidth: 150
       }}>
         <span style={{ flex: 1, textAlign: "left" }}>{value}</span>
-        <ChevronDown size={13} color="#6b7280" />
+        <ChevronDown size={13} color="#6b7280" style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
       </button>
       {open && (
-        <div style={{
-          position: "absolute", top: "calc(100% + 5px)", left: 0,
-          background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10,
-          boxShadow: "0 8px 24px rgba(0,0,0,0.1)", zIndex: 1000, minWidth: 220, overflow: "hidden"
-        }}>
+        <div
+          ref={menuRef}
+          className="admin-dropdown-scroll"
+          style={{
+            ...menuStyle,
+            background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10,
+            boxShadow: "0 10px 28px rgba(0,0,0,0.14)", padding: "4px 0"
+          }}
+        >
           {options.map((opt) => (
             <div key={opt} onClick={() => { onChange(opt); setOpen(false); }}
               style={{
                 display: "flex", alignItems: "center", justifyContent: "space-between",
-                padding: "11px 16px", fontSize: 14,
+                padding: "10px 16px", fontSize: 14,
                 color: opt === value ? "#f97316" : "#374151",
                 background: opt === value ? "#fff7ed" : "#fff",
                 cursor: "pointer", fontWeight: opt === value ? 600 : 400
               }}
               onMouseEnter={e => { if (opt !== value) e.currentTarget.style.background = "#f9fafb"; }}
               onMouseLeave={e => { if (opt !== value) e.currentTarget.style.background = "#fff"; }}>
-              {opt}
+              <span>{opt}</span>
               {opt === value && <Check size={13} color="#f97316" />}
             </div>
           ))}
@@ -188,6 +228,7 @@ function TypableSelectDropdown({
 
       {open && (
         <div
+          className="admin-dropdown-scroll"
           style={{
             position: "absolute",
             top: "calc(100% + 4px)",
@@ -616,6 +657,9 @@ function AddProductModal({ onClose, onAdd }) {
                 style={{ ...iS, cursor: "pointer" }}
               >
                 <option value="">{categoriesLoading ? "Loading categories..." : "-- Select Category --"}</option>
+                {form.category && !categoriesData.some(c => c.name?.toLowerCase() === form.category?.toLowerCase()) && (
+                  <option value={form.category}>{form.category}</option>
+                )}
                 {categoriesData.map(cat => (
                   <option key={cat._id || cat.name} value={cat.name}>
                     {cat.name}
@@ -629,21 +673,24 @@ function AddProductModal({ onClose, onAdd }) {
                 name="subCategory"
                 value={form.subCategory}
                 onChange={handleChange}
-                disabled={!form.category || availableSubcategories.length === 0}
+                disabled={!form.category || (availableSubcategories.length === 0 && !form.subCategory)}
                 style={{
                   ...iS,
-                  cursor: (!form.category || availableSubcategories.length === 0) ? "not-allowed" : "pointer",
-                  background: (!form.category || availableSubcategories.length === 0) ? "#f9fafb" : "#fff",
-                  color: (!form.category || availableSubcategories.length === 0) ? "#9ca3af" : "#374151",
+                  cursor: (!form.category || (availableSubcategories.length === 0 && !form.subCategory)) ? "not-allowed" : "pointer",
+                  background: (!form.category || (availableSubcategories.length === 0 && !form.subCategory)) ? "#f9fafb" : "#fff",
+                  color: (!form.category || (availableSubcategories.length === 0 && !form.subCategory)) ? "#9ca3af" : "#374151",
                 }}
               >
                 {!form.category ? (
                   <option value="">Select parent category first</option>
-                ) : availableSubcategories.length === 0 ? (
+                ) : availableSubcategories.length === 0 && !form.subCategory ? (
                   <option value="">No subcategories available</option>
                 ) : (
                   <>
                     <option value="">-- Select Subcategory --</option>
+                    {form.subCategory && !availableSubcategories.some(sc => sc.name?.toLowerCase() === form.subCategory?.toLowerCase()) && (
+                      <option value={form.subCategory}>{form.subCategory}</option>
+                    )}
                     {availableSubcategories.map(sc => (
                       <option key={sc._id || sc.name} value={sc.name}>
                         {sc.name}
@@ -666,6 +713,9 @@ function AddProductModal({ onClose, onAdd }) {
                 style={{ ...iS, cursor: "pointer" }}
               >
                 <option value="">{warehouseLoading ? "Loading warehouses..." : "-- Select Warehouse --"}</option>
+                {form.warehouse && !warehouseOptionsList.some(w => w.name === form.warehouse) && (
+                  <option value={form.warehouse}>{form.warehouse}</option>
+                )}
                 {warehouseOptionsList.map(w => (
                   <option key={w._id || w.code} value={w.name}>
                     {w.name} ({w.code})
@@ -980,6 +1030,12 @@ function AddProductModal({ onClose, onAdd }) {
 
 /* ─── EDIT PRODUCT MODAL ─── */
 function EditProductModal({ item, onClose, onUpdate }) {
+  const isLinkedProduct = Boolean(item.product);
+  const isMultiVariantProduct = Array.isArray(item.product?.variants) && item.product.variants.length > 1;
+  const initialStatus = isLinkedProduct
+    ? (item.isActive === false ? "Pending" : Number(item.currentStock ?? item.stock ?? 0) <= 0 ? "Out of Stock" : "Approved")
+    : (item.status === "in_stock" ? "In Stock" : item.status === "low_stock" ? "Low Stock" : item.status === "out_of_stock" ? "Out of Stock" : (item.status || "In Stock"));
+
   const [form, setForm] = useState({
     title: item.name || item.title || "",
     brand: item.vendor || item.brand || "",
@@ -988,7 +1044,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
     warehouse: item.warehouse || "",
     price: item.price ?? "",
     stock: item.currentStock ?? item.stock ?? "0",
-    status: item.status === "in_stock" ? "In Stock" : item.status === "low_stock" ? "Low Stock" : item.status === "out_of_stock" ? "Out of Stock" : (item.status || "In Stock"),
+    status: initialStatus,
     paidAmount: item.paidAmount ?? "0.00",
     deliveryCharge: item.deliveryCharge ?? "0.00",
     description: item.description || "",
@@ -996,7 +1052,11 @@ function EditProductModal({ item, onClose, onUpdate }) {
     maxCapacity: item.maxCapacity ?? 100,
   });
 
-  const [images, setImages] = useState(item.images || []);
+  const [images, setImages] = useState(
+    (Array.isArray(item.images) ? item.images : []).filter(
+      (img) => typeof img === "string" && img.trim() && !img.includes("placehold.co")
+    )
+  );
   const [uploadingImage, setUploadingImage] = useState(false);
   const [specifications, setSpecifications] = useState(
     Array.isArray(item.specifications) && item.specifications.length > 0
@@ -1192,12 +1252,9 @@ function EditProductModal({ item, onClose, onUpdate }) {
       categoryName: selectedCatObj?.name || form.category,
       subCategory: form.subCategory || "",
       warehouse: form.warehouse || (warehouseOptionsList[0]?.name || ""),
-      price: Number(form.price) || 0,
-      stock: Number(form.stock) || 0,
-      currentStock: Number(form.stock) || 0,
+      ...(isMultiVariantProduct ? {} : { price: Number(form.price) || 0 }),
       reorderPoint: Number(form.reorderPoint) || 10,
       maxCapacity: Number(form.maxCapacity) || 100,
-      paidAmount: Number(form.paidAmount) || 0,
       deliveryCharge: Number(form.deliveryCharge) || 0,
       description: form.description,
       status: form.status,
@@ -1291,6 +1348,9 @@ function EditProductModal({ item, onClose, onUpdate }) {
                 style={{ ...iS, cursor: "pointer" }}
               >
                 <option value="">{categoriesLoading ? "Loading categories..." : "-- Select Category --"}</option>
+                {form.category && !categoriesData.some(c => c.name?.toLowerCase() === form.category?.toLowerCase()) && (
+                  <option value={form.category}>{form.category}</option>
+                )}
                 {categoriesData.map(cat => (
                   <option key={cat._id || cat.name} value={cat.name}>
                     {cat.name}
@@ -1304,21 +1364,24 @@ function EditProductModal({ item, onClose, onUpdate }) {
                 name="subCategory"
                 value={form.subCategory}
                 onChange={handleChange}
-                disabled={!form.category || availableSubcategories.length === 0}
+                disabled={!form.category || (availableSubcategories.length === 0 && !form.subCategory)}
                 style={{
                   ...iS,
-                  cursor: (!form.category || availableSubcategories.length === 0) ? "not-allowed" : "pointer",
-                  background: (!form.category || availableSubcategories.length === 0) ? "#f9fafb" : "#fff",
-                  color: (!form.category || availableSubcategories.length === 0) ? "#9ca3af" : "#374151",
+                  cursor: (!form.category || (availableSubcategories.length === 0 && !form.subCategory)) ? "not-allowed" : "pointer",
+                  background: (!form.category || (availableSubcategories.length === 0 && !form.subCategory)) ? "#f9fafb" : "#fff",
+                  color: (!form.category || (availableSubcategories.length === 0 && !form.subCategory)) ? "#9ca3af" : "#374151",
                 }}
               >
                 {!form.category ? (
                   <option value="">Select parent category first</option>
-                ) : availableSubcategories.length === 0 ? (
+                ) : availableSubcategories.length === 0 && !form.subCategory ? (
                   <option value="">No subcategories available</option>
                 ) : (
                   <>
                     <option value="">-- Select Subcategory --</option>
+                    {form.subCategory && !availableSubcategories.some(sc => sc.name?.toLowerCase() === form.subCategory?.toLowerCase()) && (
+                      <option value={form.subCategory}>{form.subCategory}</option>
+                    )}
                     {availableSubcategories.map(sc => (
                       <option key={sc._id || sc.name} value={sc.name}>
                         {sc.name}
@@ -1341,6 +1404,9 @@ function EditProductModal({ item, onClose, onUpdate }) {
                 style={{ ...iS, cursor: "pointer" }}
               >
                 <option value="">{warehouseLoading ? "Loading warehouses..." : "-- Select Warehouse --"}</option>
+                {form.warehouse && !warehouseOptionsList.some(w => w.name === form.warehouse) && (
+                  <option value={form.warehouse}>{form.warehouse}</option>
+                )}
                 {warehouseOptionsList.map(w => (
                   <option key={w._id || w.code} value={w.name}>
                     {w.name} ({w.code})
@@ -1354,25 +1420,35 @@ function EditProductModal({ item, onClose, onUpdate }) {
                 name="price"
                 value={form.price}
                 onChange={handleChange}
+                readOnly={isMultiVariantProduct}
+                disabled={isMultiVariantProduct}
                 type="number"
                 placeholder="0.00"
-                style={iS}
+                style={isMultiVariantProduct ? { ...iS, background: "#f3f4f6", color: "#6b7280", cursor: "not-allowed" } : iS}
               />
+              {isMultiVariantProduct && (
+                <p style={{ fontSize: 11, color: "#9ca3af", margin: "4px 0 0" }}>
+                  Multi-variant pricing is managed per variant in Products.
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Row 4: Stock Quantity & Status */}
+          {/* Row 4: Stock Quantity (Read-Only — change via Adjust only) & Status */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
-              <label style={lS}>Stock Quantity</label>
+              <label style={lS}>Stock Quantity (Read-Only)</label>
               <input
                 name="stock"
                 value={form.stock}
-                onChange={handleChange}
+                readOnly
+                disabled
                 type="number"
-                placeholder="0"
-                style={iS}
+                style={{ ...iS, background: "#f3f4f6", color: "#6b7280", cursor: "not-allowed" }}
               />
+              <p style={{ fontSize: 11, color: "#9ca3af", margin: "4px 0 0" }}>
+                Stock can only be changed via the Adjust option.
+              </p>
             </div>
             <div>
               <label style={lS}>Status</label>
@@ -1391,18 +1467,21 @@ function EditProductModal({ item, onClose, onUpdate }) {
             </div>
           </div>
 
-          {/* Row 5: Paid Amount & Cash on Delivery Charge */}
+          {/* Row 5: Paid Amount (Read-Only — managed via Vendor Payments) & Cash on Delivery Charge */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
-              <label style={lS}>Paid Amount to Vendor (AED)</label>
+              <label style={lS}>Paid Amount to Vendor (AED) (Read-Only)</label>
               <input
                 name="paidAmount"
                 value={form.paidAmount}
-                onChange={handleChange}
+                readOnly
+                disabled
                 type="number"
-                placeholder="0.00"
-                style={iS}
+                style={{ ...iS, background: "#f3f4f6", color: "#6b7280", cursor: "not-allowed" }}
               />
+              <p style={{ fontSize: 11, color: "#9ca3af", margin: "4px 0 0" }}>
+                Record vendor payments from the Vendor page to keep ledger accurate.
+              </p>
             </div>
             <div>
               <label style={lS}>Cash on Delivery Charge (AED)</label>
@@ -1728,16 +1807,19 @@ function DetailsModal({ item, onClose, onAdjust }) {
             <StatusBadge status={item.status} />
           </div>
 
-          {/* Meta grid */}
+          {/* Meta grid — displays backend-calculated variant-level valuations & authoritative vendor payment ledger */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px 28px", marginBottom: 20 }}>
             {[
-              { label: "SKU:", value: item.sku },
+              { label: "Parent SKU:", value: item.sku },
               { label: "Category:", value: `${item.category}${item.categoryCode ? ` (${item.categoryCode})` : ""}` },
               { label: "Subcategory:", value: `${item.subCategory || "—"}${item.subCategoryCode ? ` (${item.subCategoryCode})` : ""}` },
               { label: "Vendor:", value: item.vendor },
               { label: "Warehouse:", value: item.warehouse },
-              { label: "Unit Price:", value: `AED ${item.price.toFixed(2)}` },
-              { label: "Total Value:", value: `AED ${(item.price * item.currentStock).toFixed(2)}` },
+              { label: "Selling Price / Range:", value: item.priceDisplay || `AED ${item.price.toFixed(2)}` },
+              { label: "Inventory Valuation (Selling):", value: `AED ${Number(item.sellingValuation ?? item.inventoryValuation ?? (item.price * item.currentStock)).toFixed(2)}` },
+              { label: "Purchase Cost Valuation:", value: `AED ${Number(item.purchaseCostValuation ?? item.sellingValuation ?? (item.price * item.currentStock)).toFixed(2)}` },
+              { label: "Paid Amount to Vendor:", value: `AED ${Number(item.paidAmount || 0).toFixed(2)}` },
+              { label: "Outstanding Vendor Balance:", value: `AED ${Number(item.pendingAmount ?? Math.max(0, (item.sellingValuation ?? 0) - (item.paidAmount || 0))).toFixed(2)}` },
             ].map(({ label, value }) => (
               <div key={label}>
                 <p style={{ fontSize: 13, color: "#9ca3af", margin: "0 0 3px" }}>{label}</p>
@@ -1779,9 +1861,12 @@ function DetailsModal({ item, onClose, onAdjust }) {
                   <p style={{ fontSize: 16, fontWeight: 700, color: "#111827", margin: 0 }}>Product Variants ({variants.length})</p>
                   <p style={{ fontSize: 12, color: "#6b7280", margin: "2px 0 0" }}>Active variants allocated in the products catalog</p>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span style={{ fontSize: 11, background: "#f0fdf4", color: "#166534", border: "1px solid #bbf7d0", padding: "3px 8px", borderRadius: 10, fontWeight: 700 }}>
                     Allocated: {totalAllocated} units
+                  </span>
+                  <span style={{ fontSize: 11, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", padding: "3px 8px", borderRadius: 10, fontWeight: 700 }}>
+                    Variant Valuation: AED {Number(item.sellingValuation ?? 0).toFixed(2)}
                   </span>
                   {maxPurchased > 0 && (
                     <span style={{ fontSize: 11, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa", padding: "3px 8px", borderRadius: 10, fontWeight: 700 }}>
@@ -1871,6 +1956,9 @@ function DetailsModal({ item, onClose, onAdjust }) {
                 <div style={{ flex: 1 }}>
                   <p style={{ fontSize: 15, fontWeight: 700, color: "#111827", margin: 0 }}>{m.type === "out" ? `Stock Out: ${m.units} units` : `Stock In: ${m.units} units`}</p>
                   <p style={{ fontSize: 13, color: "#6b7280", margin: "3px 0 0" }}>{m.reason}</p>
+                  {m.notes && (
+                    <p style={{ fontSize: 12, color: "#4b5563", margin: "3px 0 0", fontStyle: "italic" }}>Note: {m.notes}</p>
+                  )}
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
                   <p style={{ fontSize: 13, color: "#6b7280", margin: 0 }}>{m.date}</p>
@@ -1896,9 +1984,14 @@ function DetailsModal({ item, onClose, onAdjust }) {
 
 /* ─── ADJUST MODAL ─── */
 function AdjustModal({ item, onClose, onConfirm }) {
+  const linkedVariants = Array.isArray(item.product?.variants) ? item.product.variants.filter((v) => v.isActive !== false) : [];
+  const [selectedVariantId, setSelectedVariantId] = useState(linkedVariants.length > 0 ? String(linkedVariants[0]._id || "") : "");
   const [adjustType, setAdjustType] = useState("in");
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
+  const [notes, setNotes] = useState("");
   const [reasonOpen, setReasonOpen] = useState(false);
   const [hoveredReason, setHoveredReason] = useState(null);
   const reasonRef = useRef(null);
@@ -1909,122 +2002,275 @@ function AdjustModal({ item, onClose, onConfirm }) {
     return () => document.removeEventListener("mousedown", h);
   }, []);
 
+  const selectedVariant = linkedVariants.find((v) => String(v._id) === String(selectedVariantId)) || null;
   const qty = parseInt(quantity) || 0;
+  const exceedsStockOut = adjustType === "out" && qty > item.currentStock;
   const newStock = adjustType === "in" ? item.currentStock + qty : Math.max(0, item.currentStock - qty);
-  const canSubmit = adjustType && quantity && reason && qty > 0;
+  const isSupplierShipment = adjustType === "in" && reason === "Supplier shipment";
+  const unitEstPrice = selectedVariant ? Number(selectedVariant.currentVendorPrice ?? selectedVariant.sellingPrice ?? item.price ?? 0) : (Number(item.price) || 0);
+  const estimatedCost = Math.round(qty * unitEstPrice * 100) / 100;
+  const canSubmit = adjustType && quantity && reason && qty > 0 && !exceedsStockOut;
   const currentReasons = adjustType === "in" ? adjustReasonsIn : adjustReasonsOut;
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div style={{ background: "#fff", borderRadius: 16, padding: "32px", width: 520, maxWidth: "100%", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div style={{ background: "#fff", borderRadius: 16, width: 540, maxWidth: "100%", maxHeight: "90vh", display: "flex", flexDirection: "column", boxShadow: "0 20px 60px rgba(0,0,0,0.2)", overflow: "hidden" }}>
+        {/* Fixed Header */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "22px 28px 16px", borderBottom: "1px solid #f3f4f6", flexShrink: 0 }}>
           <div>
-            <h2 style={{ fontSize: 24, fontWeight: 700, color: "#111827", margin: 0 }}>Adjust Stock Level</h2>
-            <p style={{ fontSize: 14, color: "#6b7280", margin: "5px 0 0" }}>Add or remove stock for {item.name}</p>
+            <h2 style={{ fontSize: 22, fontWeight: 700, color: "#111827", margin: 0 }}>Adjust Stock Level</h2>
+            <p style={{ fontSize: 13, color: "#6b7280", margin: "4px 0 0" }}>Add or remove stock for {item.name}</p>
           </div>
           <button onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", padding: 4 }}><X size={22} color="#6b7280" /></button>
         </div>
 
-        <div style={{ margin: "20px 0 22px" }}>
-          <p style={{ fontSize: 13, color: "#6b7280", margin: "0 0 4px" }}>Current Stock</p>
-          <p style={{ fontSize: 34, fontWeight: 700, color: "#111827", margin: 0 }}>{item.currentStock} units</p>
-        </div>
-
-        {/* Adjustment Type */}
-        <div style={{ marginBottom: 20 }}>
-          <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: "0 0 10px" }}>Adjustment Type <span style={{ color: "#ef4444" }}>*</span></p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <button onClick={() => { setAdjustType("in"); setReason(""); }}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
-                padding: "12px 14px", borderRadius: 8, fontSize: 15, fontWeight: 600, cursor: "pointer",
-                border: adjustType === "in" ? "none" : "1.5px solid #e5e7eb",
-                background: adjustType === "in" ? "#22c55e" : "#fff",
-                color: adjustType === "in" ? "#fff" : "#374151",
-                transition: "all 0.15s"
-              }}>
-              <Plus size={15} /> Stock In
-            </button>
-            <button onClick={() => { setAdjustType("out"); setReason(""); }}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
-                padding: "12px 14px", borderRadius: 8, fontSize: 15, fontWeight: 600, cursor: "pointer",
-                border: adjustType === "out" ? "none" : "1.5px solid #e5e7eb",
-                background: adjustType === "out" ? "#ef4444" : "#fff",
-                color: adjustType === "out" ? "#fff" : "#374151",
-                transition: "all 0.15s"
-              }}>
-              <span style={{ fontSize: 18, lineHeight: 1, marginTop: -1 }}>−</span> Stock Out
-            </button>
+        {/* Scrollable Body */}
+        <div style={{ padding: "20px 28px", overflowY: "auto", flex: 1 }}>
+          <div style={{ marginBottom: 18 }}>
+            <p style={{ fontSize: 12, color: "#6b7280", margin: "0 0 2px" }}>Current Stock</p>
+            <p style={{ fontSize: 30, fontWeight: 700, color: "#111827", margin: 0 }}>{item.currentStock} units</p>
           </div>
-        </div>
 
-        {/* Quantity */}
-        <div style={{ marginBottom: 20 }}>
-          <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: "0 0 8px" }}>Quantity <span style={{ color: "#ef4444" }}>*</span></p>
-          <input
-            type="number" placeholder="Enter quantity" value={quantity}
-            onChange={e => setQuantity(e.target.value)}
-            style={{
-              width: "100%", border: quantity ? "1.5px solid #f97316" : "1.5px solid #e5e7eb",
-              borderRadius: 8, padding: "11px 12px", fontSize: 15, outline: "none",
-              boxSizing: "border-box", color: "#111827", transition: "border-color 0.15s"
-            }}
-          />
-        </div>
+          {/* Adjustment Type */}
+          <div style={{ marginBottom: 16 }}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 8px" }}>Adjustment Type <span style={{ color: "#ef4444" }}>*</span></p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <button type="button" onClick={() => { setAdjustType("in"); setReason(""); setReasonOpen(false); }}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                  padding: "11px 14px", borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: "pointer",
+                  border: adjustType === "in" ? "none" : "1.5px solid #e5e7eb",
+                  background: adjustType === "in" ? "#22c55e" : "#fff",
+                  color: adjustType === "in" ? "#fff" : "#374151",
+                  transition: "all 0.15s"
+                }}>
+                <Plus size={15} /> Stock In
+              </button>
+              <button type="button" onClick={() => { setAdjustType("out"); setReason(""); setReasonOpen(false); }}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                  padding: "11px 14px", borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: "pointer",
+                  border: adjustType === "out" ? "none" : "1.5px solid #e5e7eb",
+                  background: adjustType === "out" ? "#ef4444" : "#fff",
+                  color: adjustType === "out" ? "#fff" : "#374151",
+                  transition: "all 0.15s"
+                }}>
+                <span style={{ fontSize: 18, lineHeight: 1, marginTop: -1 }}>−</span> Stock Out
+              </button>
+            </div>
+          </div>
 
-        {/* Reason */}
-        <div style={{ marginBottom: qty > 0 ? 16 : 26 }} ref={reasonRef}>
-          <p style={{ fontSize: 15, fontWeight: 600, color: "#111827", margin: "0 0 8px" }}>Reason <span style={{ color: "#ef4444" }}>*</span></p>
-          <div style={{ position: "relative" }}>
-            <button onClick={() => setReasonOpen(!reasonOpen)}
+          {/* Target Variant selector (shown when item has multiple linked product variants) */}
+          {linkedVariants.length > 1 && (
+            <div style={{ marginBottom: 16 }}>
+              <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Target Variant</p>
+              <select
+                value={selectedVariantId}
+                onChange={(e) => setSelectedVariantId(e.target.value)}
+                style={{
+                  width: "100%", border: "1.5px solid #e5e7eb", borderRadius: 8,
+                  padding: "10px 12px", fontSize: 13, outline: "none", background: "#fff",
+                  color: "#111827", cursor: "pointer"
+                }}
+              >
+                {linkedVariants.map((v) => {
+                  const attrs = Array.isArray(v.attributes) && v.attributes.length > 0
+                    ? v.attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")
+                    : (v.combinationKey || "Standard");
+                  return (
+                    <option key={v._id || v.sku} value={String(v._id || "")}>
+                      {attrs} ({v.sku}) — Stock: {v.currentStock ?? 0} · AED {Number(v.sellingPrice || 0).toFixed(2)}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
+          {/* Quantity */}
+          <div style={{ marginBottom: 16 }}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Quantity <span style={{ color: "#ef4444" }}>*</span></p>
+            <input
+              type="number" min="1" placeholder="Enter quantity" value={quantity}
+              onChange={e => setQuantity(e.target.value)}
               style={{
-                width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-                border: "1.5px solid #e5e7eb", borderRadius: 8, padding: "11px 12px",
-                fontSize: 15, color: reason ? "#111827" : "#9ca3af", background: "#fff",
-                cursor: "pointer", textAlign: "left"
-              }}>
-              {reason || "Select reason"}
-              <ChevronDown size={14} color="#6b7280" />
-            </button>
-            {reasonOpen && (
-              <div style={{
-                position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0,
-                background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10,
-                boxShadow: "0 8px 24px rgba(0,0,0,0.1)", zIndex: 100, overflow: "hidden"
-              }}>
-                {currentReasons.map(r => (
-                  <div key={r} onClick={() => { setReason(r); setReasonOpen(false); }}
-                    style={{
-                      padding: "11px 16px", fontSize: 14,
-                      color: r === reason ? "#f97316" : hoveredReason === r ? "#111827" : "#374151",
-                      background: r === reason ? "#fff7ed" : hoveredReason === r ? "#f9fafb" : "#fff",
-                      cursor: "pointer", fontWeight: r === reason ? 600 : 400,
-                      transition: "background 0.1s"
-                    }}
-                    onMouseEnter={() => setHoveredReason(r)}
-                    onMouseLeave={() => setHoveredReason(null)}>
-                    {r}
-                  </div>
-                ))}
-              </div>
+                width: "100%", border: exceedsStockOut ? "1.5px solid #ef4444" : (quantity ? "1.5px solid #f97316" : "1.5px solid #e5e7eb"),
+                borderRadius: 8, padding: "10px 12px", fontSize: 14, outline: "none",
+                boxSizing: "border-box", color: "#111827", transition: "border-color 0.15s"
+              }}
+            />
+            {exceedsStockOut && (
+              <p style={{ fontSize: 12, color: "#dc2626", fontWeight: 600, margin: "6px 0 0" }}>
+                Cannot remove {qty} units: only {item.currentStock} units available in stock.
+              </p>
             )}
           </div>
+
+          {/* Reason Dropdown (opens cleanly upward so options are never clipped by modal/viewport bottom) */}
+          <div style={{ marginBottom: 16 }} ref={reasonRef}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Reason <span style={{ color: "#ef4444" }}>*</span></p>
+            <div style={{ position: "relative" }}>
+              <button type="button" onClick={() => setReasonOpen(!reasonOpen)}
+                style={{
+                  width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
+                  border: reasonOpen ? "1.5px solid #111827" : "1.5px solid #e5e7eb", borderRadius: 8, padding: "10px 12px",
+                  fontSize: 14, color: reason ? "#111827" : "#9ca3af", background: "#fff",
+                  cursor: "pointer", textAlign: "left"
+                }}>
+                <span>{reason || "Select reason"}</span>
+                <ChevronDown size={15} color="#6b7280" style={{ transform: reasonOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
+              </button>
+              {reasonOpen && (
+                <div
+                  className="admin-dropdown-scroll"
+                  style={{
+                    position: "absolute", bottom: "calc(100% + 6px)", left: 0, right: 0,
+                    background: "#fff", border: "1px solid #d1d5db", borderRadius: 10,
+                    boxShadow: "0 -8px 24px rgba(0,0,0,0.14)", zIndex: 250,
+                    maxHeight: 220, overflowY: "auto"
+                  }}
+                >
+                  {currentReasons.map(r => (
+                    <div key={r} onClick={() => { setReason(r); setReasonOpen(false); }}
+                      style={{
+                        padding: "11px 16px", fontSize: 14,
+                        color: r === reason ? "#f97316" : hoveredReason === r ? "#111827" : "#374151",
+                        background: r === reason ? "#fff7ed" : hoveredReason === r ? "#f9fafb" : "#fff",
+                        cursor: "pointer", fontWeight: r === reason ? 600 : 400,
+                        transition: "background 0.1s",
+                        borderBottom: "1px solid #f3f4f6"
+                      }}
+                      onMouseEnter={() => setHoveredReason(r)}
+                      onMouseLeave={() => setHoveredReason(null)}>
+                      {r}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Supplier Shipment Payment Details (recorded in Vendor Purchase History) */}
+          {isSupplierShipment && (
+            <div style={{ marginBottom: 16, padding: "14px 16px", borderRadius: 10, background: "#fff7ed", border: "1px solid #fed7aa" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+                <p style={{ fontSize: 13, fontWeight: 700, color: "#9a3412", margin: 0 }}>
+                  Supplier Shipment Payment Details
+                </p>
+                {item.vendor && (
+                  <span style={{ fontSize: 11, fontWeight: 600, color: "#c2410c", background: "#ffedd5", padding: "2px 8px", borderRadius: 999 }}>
+                    Vendor: {item.vendor}
+                  </span>
+                )}
+              </div>
+              <p style={{ fontSize: 11.5, color: "#9a3412", margin: "0 0 12px" }}>
+                Added units will be permanently recorded in the vendor&apos;s Purchase History.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>Payment Amount (AED)</label>
+                    {estimatedCost > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentAmount(String(estimatedCost))}
+                        style={{ border: "none", background: "none", color: "#ea580c", fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0 }}
+                      >
+                        Full ({estimatedCost})
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="0.00"
+                    value={paymentAmount}
+                    onChange={e => setPaymentAmount(e.target.value)}
+                    style={{
+                      width: "100%", border: "1px solid #d1d5db", borderRadius: 8,
+                      padding: "9px 11px", fontSize: 13, outline: "none", background: "#fff",
+                      boxSizing: "border-box", color: "#111827"
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 5 }}>Payment Method</label>
+                  <select
+                    value={paymentMethod}
+                    onChange={e => setPaymentMethod(e.target.value)}
+                    style={{
+                      width: "100%", border: "1px solid #d1d5db", borderRadius: 8,
+                      padding: "9px 11px", fontSize: 13, outline: "none", background: "#fff",
+                      cursor: "pointer", color: "#111827"
+                    }}
+                  >
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="In Hand">In Hand</option>
+                    <option value="Cash & Cheques">Cash & Cheques</option>
+                    <option value="Credit">Credit</option>
+                    <option value="Card">Card</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Transaction / Adjustment Note */}
+          <div style={{ marginBottom: qty > 0 ? 16 : 6 }}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Note (Optional)</p>
+            <textarea
+              rows={2}
+              placeholder={isSupplierShipment ? "Add invoice #, shipment ref, or transaction note..." : "Add an optional note for this adjustment..."}
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              style={{
+                width: "100%", border: "1.5px solid #e5e7eb", borderRadius: 8,
+                padding: "9px 12px", fontSize: 13, outline: "none", resize: "none",
+                boxSizing: "border-box", color: "#111827", fontFamily: "inherit"
+              }}
+            />
+          </div>
+
+          {/* New Stock Level Preview */}
+          {qty > 0 && (
+            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "12px 16px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div>
+                <p style={{ fontSize: 12, color: "#6b7280", margin: "0 0 2px" }}>New Stock Level</p>
+                <p style={{ fontSize: 24, fontWeight: 700, color: "#111827", margin: 0 }}>{newStock} units</p>
+              </div>
+              {isSupplierShipment && estimatedCost > 0 && (
+                <div style={{ textAlign: "right" }}>
+                  <p style={{ fontSize: 12, color: "#6b7280", margin: "0 0 2px" }}>Est. Shipment Cost</p>
+                  <p style={{ fontSize: 16, fontWeight: 700, color: "#ea580c", margin: 0 }}>AED {estimatedCost.toFixed(2)}</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* New Stock Level Preview */}
-        {qty > 0 && (
-          <div style={{ marginBottom: 24, background: "#fff7ed", borderRadius: 10, padding: "14px 18px" }}>
-            <p style={{ fontSize: 13, color: "#6b7280", margin: "0 0 4px" }}>New Stock Level</p>
-            <p style={{ fontSize: 28, fontWeight: 700, color: "#111827", margin: 0 }}>{newStock} units</p>
-          </div>
-        )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
-          <button onClick={onClose} style={{ padding: "10px 24px", border: "1px solid #e5e7eb", borderRadius: 8, fontSize: 14, fontWeight: 600, color: "#374151", background: "#fff", cursor: "pointer" }}>Cancel</button>
+        {/* Fixed Footer */}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, padding: "16px 28px 20px", borderTop: "1px solid #f3f4f6", flexShrink: 0, background: "#fff" }}>
+          <button type="button" onClick={onClose} style={{ padding: "10px 22px", border: "1px solid #e5e7eb", borderRadius: 8, fontSize: 14, fontWeight: 600, color: "#374151", background: "#fff", cursor: "pointer" }}>Cancel</button>
           <button
-            onClick={() => { if (canSubmit) { onConfirm(item.id, adjustType, qty, reason); onClose(); } }}
+            type="button"
+            onClick={() => {
+              if (canSubmit) {
+                onConfirm(item.id, adjustType, qty, reason, {
+                  paymentAmount: isSupplierShipment ? (parseFloat(paymentAmount) || 0) : 0,
+                  paymentMethod: isSupplierShipment ? paymentMethod : "",
+                  notes: notes.trim(),
+                  variantId: selectedVariant?._id || null,
+                  variantSku: selectedVariant?.sku || "",
+                  idempotencyKey: `ADJ-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                });
+                onClose();
+              }
+            }}
             style={{
-              padding: "10px 24px", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 600,
+              padding: "10px 22px", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 600,
               color: "#fff", background: "#f97316", cursor: canSubmit ? "pointer" : "not-allowed",
               opacity: canSubmit ? 1 : 0.5
             }}
@@ -2073,10 +2319,22 @@ export default function InventoryManagement() {
               categoryCode: item.categoryCode || (typeof item.category === "object" ? item.category?.code : "") || "",
               subCategory: item.subCategory || "",
               subCategoryCode: item.subCategoryCode || "",
-              vendor: item.brand || item.vendor || "",
+              vendor: item.brand || (typeof item.vendor === "string" ? item.vendor : "") || "",
               location: item.warehouse ? item.warehouse.slice(0, 15) : "Hub 1",
               warehouse: item.warehouse || "Central Hub - Mumbai",
+              isActive: item.product ? item.product.isActive !== false : (item.isActive !== false),
               price: Number(item.price) || 0,
+              priceDisplay: item.priceDisplay || `AED ${(Number(item.price) || 0).toFixed(2)}`,
+              sellingValuation: Number(item.sellingValuation ?? item.valuation?.sellingValuation ?? ((Number(item.price) || 0) * stock)),
+              purchaseCostValuation: Number(item.purchaseCostValuation ?? item.valuation?.purchaseCostValuation ?? ((Number(item.price) || 0) * stock)),
+              inventoryValuation: Number(item.inventoryValuation ?? item.sellingValuation ?? ((Number(item.price) || 0) * stock)),
+              valuation: item.valuation || null,
+              variantValuations: Array.isArray(item.variantValuations) ? item.variantValuations : [],
+              paidAmount: Number(item.paidAmount) || 0,
+              pendingAmount: Number(item.pendingAmount ?? 0),
+              paymentStatus: item.paymentStatus || "Unpaid",
+              deliveryCharge: Number(item.deliveryCharge) || 0,
+              description: item.description || item.product?.description || "",
               currentStock: stock,
               purchasedStock: item.purchasedStock || item.maxCapacity || stock,
               reorderPoint: reorder,
@@ -2091,7 +2349,7 @@ export default function InventoryManagement() {
               })),
               faqs: item.faqs || [],
               specifications: item.specifications || [],
-              images: item.images || [],
+              images: (item.images || []).filter(img => typeof img === "string" && img.trim() && !img.includes("placehold.co")),
               isAddedToProducts: !!item.isAddedToProducts,
               product: item.product,
             };
@@ -2136,6 +2394,10 @@ export default function InventoryManagement() {
   }, []);
 
   useRealtimeInventory(() => {
+    fetchInventory();
+  });
+
+  useRealtimeProducts(() => {
     fetchInventory();
   });
 
@@ -2343,19 +2605,41 @@ export default function InventoryManagement() {
     }
   };
 
-  const handleConfirmAdjust = async (id, type, qty, reason) => {
+  const handleConfirmAdjust = async (id, type, qty, reason, extra = {}) => {
     const item = data.find(i => i.id === id);
     if (!item) return;
     try {
-      await inventoryAPI.adjustStock(id, { type, units: qty, reason, by: "Admin User" });
+      await inventoryAPI.adjustStock(id, {
+        type,
+        units: qty,
+        reason,
+        by: "Admin User",
+        paymentAmount: extra.paymentAmount || 0,
+        paymentMethod: extra.paymentMethod || "",
+        notes: extra.notes || "",
+        variantId: extra.variantId || null,
+        variantSku: extra.variantSku || "",
+        idempotencyKey: extra.idempotencyKey || "",
+      });
       const newStock = type === "in" ? item.currentStock + qty : Math.max(0, item.currentStock - qty);
       const status = newStock === 0 ? "out_of_stock" : newStock <= item.reorderPoint ? "low_stock" : "in_stock";
-      const movement = { type, units: qty, reason, date: new Date().toISOString().split("T")[0], by: "Admin User" };
+      const movement = {
+        type,
+        units: qty,
+        reason,
+        notes: extra.notes || "",
+        date: new Date().toISOString().split("T")[0],
+        by: "Admin User",
+      };
       setData(prev => prev.map(it => {
         if (it.id !== id) return it;
         return { ...it, currentStock: newStock, status, movements: [movement, ...it.movements] };
       }));
-      toast.success("Stock adjusted successfully");
+      toast.success(
+        type === "in" && reason === "Supplier shipment"
+          ? "Stock adjusted & recorded in vendor Purchase History"
+          : "Stock adjusted successfully"
+      );
       fetchInventory();
     } catch (err) {
       toast.error("Failed to adjust stock: " + err.message);
@@ -2436,7 +2720,7 @@ export default function InventoryManagement() {
             { title: "Total Products", value: data.length, icon: <Package size={22} />, iconColor: "#3b82f6" },
             { title: "Low Stock Alerts", value: data.filter(i => i.status === "low_stock").length, icon: <AlertTriangle size={22} />, iconColor: "#eab308", badge: "Needs Attention" },
             { title: "Out of Stock", value: data.filter(i => i.status === "out_of_stock").length, icon: <TrendingDown size={22} />, iconColor: "#ef4444" },
-            { title: "Total Value", value: `$${Math.round(data.reduce((s, i) => s + i.price * i.currentStock, 0) / 1000)}k`, icon: <BarChart3 size={22} />, iconColor: "#f97316" },
+            { title: "Total Value", value: `AED ${data.reduce((s, i) => s + Number(i.sellingValuation ?? i.inventoryValuation ?? (i.price * i.currentStock)), 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, icon: <BarChart3 size={22} />, iconColor: "#f97316" },
           ].map(card => (
             <div key={card.title} style={{ position: "relative", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 14, padding: "22px 26px" }}>
               <p style={{ fontSize: 13, color: "#6b7280", fontWeight: 500, margin: 0 }}>{card.title}</p>

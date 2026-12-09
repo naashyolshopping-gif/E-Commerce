@@ -712,7 +712,7 @@ export default function ReturnsRefunds() {
                 {statusFilter} <Icons.ChevronDown />
               </button>
               {showStatusDropdown && (
-                <div style={styles.dropdown}>
+                <div className="admin-dropdown-scroll" style={{ ...styles.dropdown, maxHeight: 240, overflowY: "auto" }}>
                   {["All Status", "Pending", "Approved", "Rejected", "Refunded"].map((s) => (
                     <div
                       key={s}

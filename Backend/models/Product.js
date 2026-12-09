@@ -327,6 +327,13 @@ const productSchema = new mongoose.Schema(
       default: 0,
     },
 
+    // Persisted aggregate stock across active variants (always synchronized with variants[].currentStock & Inventory.currentStock)
+    stock: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     vendor: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Vendor",
@@ -343,9 +350,33 @@ const productSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Inventory",
       default: null,
+      index: true,
     },
 
     referralCoupons: [referralCouponSchema],
+
+    productReferral: {
+      enabled: {
+        type: Boolean,
+        default: false,
+      },
+      customerDiscountType: {
+        type: String,
+        default: "Percentage (%)",
+      },
+      customerDiscountValue: {
+        type: Number,
+        default: 0,
+      },
+      referrerRewardType: {
+        type: String,
+        default: "Percentage (%)",
+      },
+      referrerRewardValue: {
+        type: Number,
+        default: 5,
+      },
+    },
 
     reviews: [reviewSchema],
   },

@@ -70,10 +70,27 @@ export const registerSocketHandlers = (io) => {
       }
     });
 
-    // Backward compatibility for admin join
+    // Explicit room subscription: Vendor Room (Authenticated Admins only)
+    socket.on("join:vendor", (vendorId) => {
+      const role = String(socket.user?.role || "").toLowerCase();
+      if (vendorId && (role === "admin" || role === "superadmin")) {
+        socket.join(ROOMS.vendor(String(vendorId)));
+      }
+    });
+
+    socket.on("leave:vendor", (vendorId) => {
+      if (vendorId) {
+        socket.leave(ROOMS.vendor(String(vendorId)));
+      }
+    });
+
+    // Authorized admin room join (never allow unauthenticated clients into admin rooms)
     socket.on("join_admin", () => {
-      socket.join(ROOMS.ADMINS);
-      socket.join(ROOMS.LEGACY_ADMIN_ROOM);
+      const role = String(socket.user?.role || "").toLowerCase();
+      if (role === "admin" || role === "superadmin") {
+        socket.join(ROOMS.ADMINS);
+        socket.join(ROOMS.LEGACY_ADMIN_ROOM);
+      }
     });
 
     socket.on("disconnect", () => {
