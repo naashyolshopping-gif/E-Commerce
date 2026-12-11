@@ -207,26 +207,18 @@ export function Header() {
 
   // Dynamic promotional messages from CMS
   const [currentPromoIndex, setCurrentPromoIndex] = useState(0);
-  const [topBarOffers, setTopBarOffers] = useState<string[]>([
-    "✨ Free shipping on orders over AED 500",
-    "🎉 20% OFF on your first order - Use code: WELCOME20",
-    "🔥 Flash Sale! Up to 50% OFF on selected items",
-    "💎 New Arrivals - Shop the latest trends now",
-    "🎁 Earn reward points with every purchase",
-  ]);
-  const [supportText, setSupportText] = useState("24/7 Customer Support 🎧");
-  const [isTopBarActive, setIsTopBarActive] = useState(true);
+  const [topBarOffers, setTopBarOffers] = useState<string[]>([]);
+  const [supportText, setSupportText] = useState("");
+  const [isTopBarActive, setIsTopBarActive] = useState(false);
   const [rotationSpeed, setRotationSpeed] = useState(4000);
 
   useEffect(() => {
     homePageApi.getTopBarOffers()
       .then((res) => {
         if (res && res.success) {
-          if (Array.isArray(res.messages) && res.messages.length > 0) {
-            setTopBarOffers(res.messages);
-          }
-          if (res.supportText) setSupportText(res.supportText);
-          if (res.isActive !== undefined) setIsTopBarActive(res.isActive);
+          setTopBarOffers(Array.isArray(res.messages) ? res.messages : []);
+          setSupportText(res.supportText || "");
+          if (res.isActive !== undefined) setIsTopBarActive(Boolean(res.isActive));
           if (res.intervalSeconds) setRotationSpeed(res.intervalSeconds * 1000);
         }
       })
@@ -249,7 +241,7 @@ export function Header() {
   return (
     <header ref={headerRef} className="sticky top-0 z-50 w-full border-b glass-navbar shadow-lg">
       {/* Top Bar (hidden on mobile checkout to keep checkout header compact) */}
-      {isTopBarActive && (
+      {isTopBarActive && topBarOffers.length > 0 && (
         <div
           className={`bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden ${
             isCheckoutPage ? "hidden md:block" : ""

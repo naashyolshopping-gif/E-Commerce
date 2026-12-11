@@ -383,7 +383,11 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// ── Search Index ──
+// ── Search & Query Performance Indexes ──
 productSchema.index({ title: "text", description: "text" });
+productSchema.index({ isActive: 1, createdAt: -1 });
+productSchema.index({ category: 1, isActive: 1, createdAt: -1 });
+productSchema.index({ featured: 1, isActive: 1, createdAt: -1 });
+productSchema.index({ "variants.sku": 1 });
 
 export default mongoose.model("Product", productSchema);

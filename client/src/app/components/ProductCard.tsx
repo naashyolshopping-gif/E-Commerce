@@ -8,6 +8,7 @@ import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
 import { ShareModal } from "./ShareModal";
+import { StarRating, formatRating } from "./StarRating";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
@@ -200,24 +201,10 @@ export function ProductCard({
     setShowQuickViewModal(true);
   };
 
-  // Render stars for rating
-  const renderStars = () => {
-    const val = Number(product.rating) || 0;
-    return (
-      <div className="flex items-center gap-0.5">
-        {[...Array(5)].map((_, i) => (
-          <Star
-            key={i}
-            className={`size-3.5 ${
-              val > 0 && i < Math.floor(val)
-                ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                : "text-muted dark:text-muted-foreground"
-            }`}
-          />
-        ))}
-      </div>
-    );
-  };
+  // Render proportional fractional stars with high-contrast border
+  const renderStars = () => (
+    <StarRating rating={product.rating} size="sm" />
+  );
 
   return (
     <>
@@ -321,7 +308,7 @@ export function ProductCard({
             <div className="flex items-center gap-1 sm:gap-2">
               {renderStars()}
               <span className="text-[10px] sm:text-xs text-muted-foreground font-medium">
-                {product.rating || 0} ({product.reviews || 0})
+                {formatRating(product.rating)} ({product.reviews || 0})
               </span>
             </div>
 
@@ -411,7 +398,7 @@ export function ProductCard({
                 <div className="flex items-center gap-2">
                   {renderStars()}
                   <span className="text-sm text-muted-foreground">
-                    {product.rating} ({product.reviews} reviews)
+                    {formatRating(product.rating)} ({product.reviews || 0} reviews)
                   </span>
                 </div>
 

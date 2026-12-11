@@ -30,6 +30,7 @@ import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
+import { StarRating, formatRating } from "./StarRating";
 import { HeroCarousel } from "./HeroCarousel";
 import { AdBanner, Ad } from "./AdBanner";
 import Slider from "react-slick";
@@ -1427,21 +1428,10 @@ function CategoryProductsSection({ section }: { section: any }) {
                       {product.name}
                     </Link>
                   </h3>
-                  <div className="flex items-center gap-0.5 sm:gap-1 mb-1 sm:mb-1.5">
-                    <div className="flex">
-                      {[...Array(5)].map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`size-2.5 sm:size-3 ${
-                            product.rating && i < Math.floor(product.rating)
-                              ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                              : "text-muted dark:text-muted-foreground"
-                          }`}
-                        />
-                      ))}
-                    </div>
+                  <div className="flex items-center gap-1 mb-1 sm:mb-1.5">
+                    <StarRating rating={product.rating} starClassName="size-2.5 sm:size-3" />
                     <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground">
-                      {product.rating ? `${product.rating} (${product.reviews || 0})` : `0 (${product.reviews || 0})`}
+                      {formatRating(product.rating)} ({product.reviews || 0})
                     </span>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-1 sm:gap-1.5 mb-1.5">
@@ -1648,21 +1638,10 @@ function FeaturedProductsSection({ section, featuredProducts = [] }: { section: 
                       {product.name}
                     </Link>
                   </h3>
-                  <div className="flex items-center gap-0.5 sm:gap-1 mb-1 sm:mb-1.5">
-                    <div className="flex">
-                      {[...Array(5)].map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`size-2.5 sm:size-3 ${
-                            i < Math.floor(product.rating)
-                              ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                              : "text-muted dark:text-muted-foreground"
-                          }`}
-                        />
-                      ))}
-                    </div>
+                  <div className="flex items-center gap-1 mb-1 sm:mb-1.5">
+                    <StarRating rating={product.rating} starClassName="size-2.5 sm:size-3" />
                     <span className="text-[9px] xs:text-[10px] sm:text-xs text-muted-foreground">
-                      {product.rating} ({product.reviews})
+                      {formatRating(product.rating)} ({product.reviews || 0})
                     </span>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-1 sm:gap-1.5 mb-1.5">

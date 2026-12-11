@@ -114,4 +114,7 @@ const returnSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+returnSchema.index({ status: 1, createdAt: -1 });
+returnSchema.index({ userId: 1, createdAt: -1 });
+
 export default mongoose.model("Return", returnSchema);

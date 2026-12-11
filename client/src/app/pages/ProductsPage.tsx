@@ -15,6 +15,7 @@ import {
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
+import { StarRating, formatRating } from "../components/StarRating";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
@@ -36,8 +37,8 @@ function mapBackendProduct(p: any) {
     price: sellingPrice,
     originalPrice,
     image: p.images?.[0] || v.images?.[0] || v.image || "https://placehold.co/400x400?text=No+Image",
-    rating: Number(p.rating) || 0,
-    reviewsCount: Number(p.numReviews || p.reviewsCount || (Array.isArray(p.reviews) ? p.reviews.length : 0)),
+    rating: Number(p.rating ?? p.averageRating ?? 0),
+    reviewsCount: Number(p.numReviews ?? p.reviewsCount ?? 0),
     badge: p.featured ? "Best Seller" : originalPrice ? "Sale" : undefined,
     featured: Boolean(p.featured),
     inStock: v.isActive !== false && (v.currentStock ?? 1) > 0,
@@ -208,20 +209,9 @@ export function ProductsPage() {
             </Link>
           </h3>
           <div className="flex items-center gap-1 mb-2">
-            <div className="flex">
-              {[...Array(5)].map((_, i) => (
-                <Star
-                  key={i}
-                  className={`size-2.5 ${
-                    product.rating && i < Math.floor(product.rating)
-                      ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                      : "text-muted-foreground"
-                  }`}
-                />
-              ))}
-            </div>
+            <StarRating rating={product.rating} starClassName="size-2.5 sm:size-3" />
             <span className="text-[10px] text-muted-foreground">
-              {product.rating ? `${product.rating} (${product.reviewsCount || 0})` : `0 (${product.reviewsCount || 0})`}
+              {formatRating(product.rating)} ({product.reviewsCount || 0})
             </span>
           </div>
           <div className="flex flex-wrap items-baseline gap-1.5 mb-2">

@@ -81,7 +81,7 @@ export const calculateWarehouseOccupancy = async (warehouse) => {
   return liveStock;
 };
 
-// @desc    Get all warehouses (with auto-seeding if empty)
+// @desc    Get all warehouses
 // @route   GET /api/warehouses
 export const getWarehouses = async (req, res) => {
   try {
@@ -89,61 +89,7 @@ export const getWarehouses = async (req, res) => {
     if (req.query.status) {
       filter.status = req.query.status.toLowerCase().trim();
     }
-    let warehouses = await Warehouse.find(filter).sort({ createdAt: -1 });
-
-    if (warehouses.length === 0) {
-      const defaultWarehouses = [
-        {
-          name: "Central Hub - Mumbai",
-          code: "WH-MUM-01",
-          contactPerson: "Rajesh Sharma",
-          phone: "+91 98765 43210",
-          email: "mumbai.hub@nashyol.com",
-          address: "Sector 18, Vashi Logistics Park",
-          city: "Navi Mumbai",
-          state: "Maharashtra",
-          pincode: "400705",
-          capacity: 50000,
-          currentOccupancy: 0,
-          status: "active",
-        },
-        {
-          name: "North Depot - Delhi NCR",
-          code: "WH-DEL-02",
-          contactPerson: "Amit Verma",
-          phone: "+91 98111 22334",
-          email: "delhi.depot@nashyol.com",
-          address: "Plot 45, Udyog Vihar Phase 4",
-          city: "Gurugram",
-          state: "Haryana",
-          pincode: "122015",
-          capacity: 35000,
-          currentOccupancy: 0,
-          status: "active",
-        },
-        {
-          name: "South Logistics - Bengaluru",
-          code: "WH-BLR-03",
-          contactPerson: "Priya Nair",
-          phone: "+91 99000 11223",
-          email: "blr.logistics@nashyol.com",
-          address: "Electronic City Industrial Area",
-          city: "Bengaluru",
-          state: "Karnataka",
-          pincode: "560100",
-          capacity: 40000,
-          currentOccupancy: 0,
-          status: "active",
-        },
-      ];
-
-      try {
-        warehouses = await Warehouse.insertMany(defaultWarehouses);
-      } catch (seedErr) {
-        console.error("Auto-seed error for warehouses:", seedErr);
-        warehouses = await Warehouse.find().sort({ createdAt: -1 });
-      }
-    }
+    const warehouses = await Warehouse.find(filter).sort({ createdAt: -1 });
 
     // Compute live stock occupancy for all returned warehouses dynamically
     const warehousesWithLiveOccupancy = await Promise.all(

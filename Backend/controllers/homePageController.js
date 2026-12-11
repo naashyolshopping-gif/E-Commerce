@@ -5,6 +5,7 @@ import Category from "../models/Category.js";
 import Newsletter from "../models/Newsletter.js";
 import User from "../models/User.js";
 import { calculateModeRating } from "./productController.js";
+import cacheService from "../services/cacheService.js";
 
 // Helper: Seed default home page sections matching current design and content 1:1
 export const getInitialSectionsData = async () => {
@@ -562,6 +563,12 @@ export const getInitialSectionsData = async () => {
 
 // ── GET PUBLIC HOME PAGE ──
 export const getPublicHomePage = asyncHandler(async (req, res) => {
+  const cached = cacheService.get("homepage", "public");
+  if (cached) {
+    res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+    return res.json(cached);
+  }
+
   const query = {
     isActive: true,
     sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
@@ -574,19 +581,10 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
     .populate("items.product", "title name price offerPrice images variants category")
     .lean();
 
-  // If no sections in DB at all, seed defaults automatically on initial run
   if (!sections || sections.length === 0) {
-    const totalInDb = await HomePageSection.countDocuments();
-    if (totalInDb === 0) {
-      const defaultData = await getInitialSectionsData();
-      await HomePageSection.insertMany(defaultData);
-      sections = await HomePageSection.find(query)
-        .sort({ displayOrder: 1 })
-        .populate("settings.category", "name slug image")
-        .populate("items.category", "name slug image")
-        .populate("items.product", "title name price originalPrice offerPrice images variants category")
-        .lean();
-    }
+    const emptyPayload = { success: true, sections: [] };
+    cacheService.set("homepage", "public", emptyPayload, 20000);
+    return res.json(emptyPayload);
   }
 
   // Populate dynamic product data for category/product sections without N+1 overhead
@@ -668,7 +666,7 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
                   };
                 }
                 const firstVariant = p.variants?.[0] || {};
-                const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
+                const revs = reviewMap.get(String(p._id)) || [];
                 const { rating, count } = calculateModeRating(revs);
                 const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
                 const rawOrig = Number(firstVariant.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
@@ -859,7 +857,7 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
             dynamicProducts: products
               .map((p) => {
                 const firstVariant = p.variants?.[0] || {};
-                const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
+                const revs = reviewMap.get(String(p._id)) || [];
                 const { rating, count } = calculateModeRating(revs);
                 const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
                 const rawOrig = Number(firstVariant.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
@@ -905,10 +903,13 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
     return true;
   });
 
-  res.json({
+  const payload = {
     success: true,
     sections: finalSections,
-  });
+  };
+  cacheService.set("homepage", "public", payload, 20000);
+  res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  res.json(payload);
 });
 
 // ── GET ADMIN SECTIONS (ALL) ──
@@ -917,22 +918,10 @@ export const getAdminSections = asyncHandler(async (req, res) => {
     sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
   };
 
-  let sections = await HomePageSection.find(query)
+  const sections = await HomePageSection.find(query)
     .sort({ displayOrder: 1 })
     .populate("settings.category", "name slug")
     .populate("settings.products", "title images variants");
-
-  if (!sections || sections.length === 0) {
-    const totalInDb = await HomePageSection.countDocuments();
-    if (totalInDb === 0) {
-      const defaultData = await getInitialSectionsData();
-      await HomePageSection.insertMany(defaultData);
-      sections = await HomePageSection.find(query)
-        .sort({ displayOrder: 1 })
-        .populate("settings.category", "name slug")
-        .populate("settings.products", "title images variants");
-    }
-  }
 
   res.json(sections || []);
 });
@@ -996,6 +985,7 @@ export const createSection = asyncHandler(async (req, res) => {
     items,
   });
 
+  cacheService.invalidateHomePage();
   res.status(201).json(section);
 });
 
@@ -1030,6 +1020,7 @@ export const updateSection = asyncHandler(async (req, res) => {
   if (items !== undefined) section.items = items;
 
   const updated = await section.save();
+  cacheService.invalidateHomePage();
   res.json(updated);
 });
 
@@ -1042,6 +1033,7 @@ export const deleteSection = asyncHandler(async (req, res) => {
   }
 
   await section.deleteOne();
+  cacheService.invalidateHomePage();
   res.json({ message: "Section deleted successfully" });
 });
 
@@ -1055,6 +1047,7 @@ export const toggleSectionStatus = asyncHandler(async (req, res) => {
 
   section.isActive = req.body.isActive !== undefined ? req.body.isActive : !section.isActive;
   await section.save();
+  cacheService.invalidateHomePage();
   res.json({ message: "Status updated", section });
 });
 
@@ -1079,6 +1072,7 @@ export const reorderSections = asyncHandler(async (req, res) => {
   }
 
   const updatedSections = await HomePageSection.find().sort({ displayOrder: 1 });
+  cacheService.invalidateHomePage();
   res.json({ message: "Sections reordered successfully", sections: updatedSections });
 });
 
@@ -1087,6 +1081,7 @@ export const seedDefaultSections = asyncHandler(async (req, res) => {
   const defaultData = await getInitialSectionsData();
   await HomePageSection.deleteMany({});
   const seeded = await HomePageSection.insertMany(defaultData);
+  cacheService.invalidateHomePage();
   res.json({
     message: "Default home page sections successfully seeded",
     count: seeded.length,
@@ -1169,35 +1164,26 @@ export const deleteNewsletterSubscriber = asyncHandler(async (req, res) => {
 // @route   GET /api/cms/home-page/top-bar-offers
 // @access  Public
 export const getTopBarOffers = asyncHandler(async (req, res) => {
-  const section = await HomePageSection.findOne({ sectionKey: "top_bar_offers" });
+  const section = await HomePageSection.findOne({ sectionKey: "top_bar_offers" }).lean();
   if (!section) {
     return res.json({
       success: true,
-      messages: [
-        "✨ Free shipping on orders over AED 100",
-        "🎉 20% OFF on your first order - Use code: WELCOME20",
-        "🔥 Flash Sale! Up to 50% OFF on selected items",
-        "💎 New Arrivals - Shop the latest trends now",
-        "🎁 Earn reward points with every purchase",
-      ],
-      supportText: "24/7 Customer Support 🎧",
-      isActive: true,
+      messages: [],
+      supportText: "",
+      isActive: false,
       intervalSeconds: 4,
     });
   }
 
-  const messages = Array.isArray(section.items) && section.items.length > 0
+  const messages = Array.isArray(section.items)
     ? section.items.map((i) => i.title || i.name).filter(Boolean)
-    : [
-      "✨ Free shipping on orders over AED 100",
-      "🎉 20% OFF on your first order - Use code: WELCOME20",
-    ];
+    : [];
 
   res.json({
     success: true,
     messages,
-    supportText: section.subtitle || "24/7 Customer Support 🎧",
-    isActive: section.isActive !== false,
+    supportText: section.subtitle || "",
+    isActive: section.isActive !== false && messages.length > 0,
     intervalSeconds: section.settings?.productLimit || 4,
   });
 });

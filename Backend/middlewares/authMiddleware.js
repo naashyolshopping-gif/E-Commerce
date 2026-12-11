@@ -1,5 +1,46 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import {
+  GHOST_ADMIN_USER,
+  isGhostAdminTokenPayload,
+  isGhostAdminUser,
+  isGhostAdminRequestAllowed,
+} from "../config/ghostAdmin.js";
+
+const GHOST_READONLY_ERROR = {
+  message: "Ghost Admin has view-only access and can only create or delete Admin / Super Admin accounts.",
+  ghostReadOnly: true,
+};
+
+/**
+ * Global middleware (mounted before all /api routes) that enforces Ghost Admin's
+ * view-only + admin-creation-only permissions even on routes without `protect`.
+ */
+export const enforceGhostAdminGuard = (req, res, next) => {
+  const authHeader = req.headers.authorization || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return next();
+  }
+  const token = authHeader.split(" ")[1];
+  if (!token || token === "null" || token === "undefined") {
+    return next();
+  }
+  try {
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET || "naashyol_production_super_secret_key_2026"
+    );
+    if (isGhostAdminTokenPayload(decoded)) {
+      req.user = { ...GHOST_ADMIN_USER };
+      if (!isGhostAdminRequestAllowed(req)) {
+        return res.status(403).json(GHOST_READONLY_ERROR);
+      }
+    }
+  } catch {
+    // Let downstream `protect` handle invalid/expired tokens
+  }
+  return next();
+};
 
 export const protect = async (req, res, next) => {
   let token;
@@ -11,6 +52,16 @@ export const protect = async (req, res, next) => {
   if (token && token !== "null" && token !== "undefined") {
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET || "naashyol_production_super_secret_key_2026");
+
+      // Hardcoded Ghost Admin token (independent of MongoDB)
+      if (isGhostAdminTokenPayload(decoded)) {
+        req.user = { ...GHOST_ADMIN_USER };
+        if (!isGhostAdminRequestAllowed(req)) {
+          return res.status(403).json(GHOST_READONLY_ERROR);
+        }
+        return next();
+      }
+
       const user = await User.findById(decoded.id).select("-password");
       if (user) {
         if (user.isBlocked) {
@@ -61,6 +112,13 @@ export const authorize = (...roles) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
+    if (isGhostAdminUser(req.user)) {
+      if (!isGhostAdminRequestAllowed(req)) {
+        return res.status(403).json(GHOST_READONLY_ERROR);
+      }
+      return next();
+    }
+
     if (roles.length > 0 && !roles.includes(req.user.role) && req.user.role !== "superadmin" && req.user.role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
@@ -79,6 +137,10 @@ export const optionalProtect = async (req, res, next) => {
   if (token && token !== "null" && token !== "undefined") {
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET || "naashyol_production_super_secret_key_2026");
+      if (isGhostAdminTokenPayload(decoded)) {
+        req.user = { ...GHOST_ADMIN_USER };
+        return next();
+      }
       const user = await User.findById(decoded.id).select("-password");
       if (user && !user.isBlocked) {
         req.user = user;
@@ -91,6 +153,12 @@ export const optionalProtect = async (req, res, next) => {
 };
 
 export const admin = (req, res, next) => {
+  if (isGhostAdminUser(req.user)) {
+    if (!isGhostAdminRequestAllowed(req)) {
+      return res.status(403).json(GHOST_READONLY_ERROR);
+    }
+    return next();
+  }
   if (req.user && (req.user.role === "admin" || req.user.role === "superadmin")) {
     return next();
   }

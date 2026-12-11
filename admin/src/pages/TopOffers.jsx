@@ -23,15 +23,9 @@ export default function TopOffers() {
   const [saving, setSaving] = useState(false);
 
   // ── Top Bar Offers State ──
-  const [topBarMessages, setTopBarMessages] = useState([
-    "✨ Free shipping on orders over AED 500",
-    "🎉 20% OFF on your first order - Use code: WELCOME20",
-    "🔥 Flash Sale! Up to 50% OFF on selected items",
-    "💎 New Arrivals - Shop the latest trends now",
-    "🎁 Earn reward points with every purchase",
-  ]);
-  const [supportText, setSupportText] = useState("24/7 Customer Support 🎧");
-  const [isTopBarActive, setIsTopBarActive] = useState(true);
+  const [topBarMessages, setTopBarMessages] = useState([]);
+  const [supportText, setSupportText] = useState("");
+  const [isTopBarActive, setIsTopBarActive] = useState(false);
   const [intervalSeconds, setIntervalSeconds] = useState(4);
   const [previewIndex, setPreviewIndex] = useState(0);
 
@@ -46,11 +40,9 @@ export default function TopOffers() {
     try {
       const topBarRes = await cmsAPI.getTopBarOffers().catch(() => null);
       if (topBarRes && topBarRes.success) {
-        if (Array.isArray(topBarRes.messages) && topBarRes.messages.length > 0) {
-          setTopBarMessages(topBarRes.messages);
-        }
-        if (topBarRes.supportText) setSupportText(topBarRes.supportText);
-        if (topBarRes.isActive !== undefined) setIsTopBarActive(topBarRes.isActive);
+        setTopBarMessages(Array.isArray(topBarRes.messages) ? topBarRes.messages : []);
+        setSupportText(topBarRes.supportText || "");
+        if (topBarRes.isActive !== undefined) setIsTopBarActive(Boolean(topBarRes.isActive));
         if (topBarRes.intervalSeconds) setIntervalSeconds(topBarRes.intervalSeconds);
       }
     } catch (err) {

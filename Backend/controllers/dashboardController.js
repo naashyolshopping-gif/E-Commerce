@@ -9,12 +9,18 @@ import Inventory from "../models/Inventory.js";
 import VendorPayment from "../models/VendorPayment.js";
 import { computeItemValuation, computeInventorySummary } from "../services/valuationService.js";
 import { toFils, fromFils, isValidPaymentTransaction } from "../services/vendorFinancialService.js";
+import cacheService from "../services/cacheService.js";
 
 // @desc    Get admin dashboard stats
 // @route   GET /api/dashboard/admin
 // @access  Private/Admin
 export const getAdminStats = asyncHandler(async (req, res) => {
-  // ================= BASIC STATS =================
+  const cached = cacheService.get("dashboard", "admin_stats");
+  if (cached) {
+    return res.json(cached);
+  }
+
+  // Run all independent dashboard queries in parallel for minimal latency
   const [
     orderCount,
     productCount,
@@ -25,95 +31,93 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     referralCount,
     referralRevenue,
     activeCoupons,
+    monthlyRevenue,
+    monthlyOrders,
+    referralStats,
+    recentOrders,
+    topVendors,
+    customerUsers,
+    allReferralDocs,
+    allInvDocs,
+    allValidVendorPayments,
   ] = await Promise.all([
     Order.countDocuments(),
     Product.countDocuments(),
     User.countDocuments({ role: "user" }),
     Vendor.countDocuments({ approvalStatus: "approved" }),
     Vendor.countDocuments({ approvalStatus: "pending" }),
-
-    // 💰 Total Revenue
     Order.aggregate([
       { $match: { paymentStatus: "paid" } },
       { $group: { _id: null, total: { $sum: "$totalAmount" } } },
     ]),
-
     Referral.countDocuments(),
     Referral.aggregate([
       { $match: { rewardGranted: true } },
       { $group: { _id: null, total: { $sum: "$rewardAmount" } } },
     ]),
     Coupon.countDocuments({ isActive: true }),
-  ]);
-
-  // ================= CHART DATA =================
-
-  // 📊 Monthly Revenue
-  const monthlyRevenue = await Order.aggregate([
-    { $match: { paymentStatus: "paid" } },
-    {
-      $group: {
-        _id: { $month: "$createdAt" },
-        total: { $sum: "$totalAmount" },
-      },
-    },
-    { $sort: { _id: 1 } },
-  ]);
-
-  // 📦 Monthly Orders
-  const monthlyOrders = await Order.aggregate([
-    {
-      $group: {
-        _id: { $month: "$createdAt" },
-        count: { $sum: 1 },
-      },
-    },
-    { $sort: { _id: 1 } },
-  ]);
-
-  // 🎯 Referral Growth
-  const referralStats = await Referral.aggregate([
-    {
-      $group: {
-        _id: { $month: "$createdAt" },
-        totalReferrals: { $sum: 1 },
-        conversions: {
-          $sum: {
-            $cond: ["$rewardGranted", 1, 0],
-          },
+    Order.aggregate([
+      { $match: { paymentStatus: "paid" } },
+      { $group: { _id: { $month: "$createdAt" }, total: { $sum: "$totalAmount" } } },
+      { $sort: { _id: 1 } },
+    ]),
+    Order.aggregate([
+      { $group: { _id: { $month: "$createdAt" }, count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+    ]),
+    Referral.aggregate([
+      {
+        $group: {
+          _id: { $month: "$createdAt" },
+          totalReferrals: { $sum: 1 },
+          conversions: { $sum: { $cond: ["$rewardGranted", 1, 0] } },
         },
       },
-    },
-    { $sort: { _id: 1 } },
+      { $sort: { _id: 1 } },
+    ]),
+    Order.find()
+      .sort("-createdAt")
+      .limit(5)
+      .populate("user", "name email")
+      .lean(),
+    Vendor.find()
+      .sort({ totalRevenue: -1 })
+      .limit(5)
+      .select("storeName email totalRevenue")
+      .lean(),
+    User.find({ role: { $nin: ["admin", "superadmin", "vendor"] } })
+      .select("name email referralCode referralCount referralPoints createdAt")
+      .lean(),
+    Referral.find().select("referrer rewardGranted").lean(),
+    Inventory.find()
+      .populate("product", "title variants price purchasedStock soldCount warehouse")
+      .lean(),
+    VendorPayment.find({
+      status: { $nin: ["Cancelled", "Reversed", "Failed"] },
+      isReversal: { $ne: true },
+    })
+      .select("amount status isReversal")
+      .lean(),
   ]);
 
-  // ================= EXTRA DATA =================
-
-  // 🧾 Recent Orders
-  const recentOrders = await Order.find()
-    .sort("-createdAt")
-    .limit(5)
-    .populate("user", "name email");
-
-  // 🏆 Top Vendors
-  const topVendors = await Vendor.find()
-    .sort({ totalRevenue: -1 })
-    .limit(5)
-    .select("storeName email totalRevenue");
-
-  // 🥇 Leaderboard (Top Referrers)
-  const customerUsers = await User.find({
-    role: { $nin: ["admin", "superadmin", "vendor"] },
-  }).select("name email referralCode referralCount referralPoints createdAt").lean();
-
-  const allReferralDocs = await Referral.find().lean();
+  // O(U + R) referral lookup map instead of nested O(U * R) filter
+  const refsByUserId = new Map();
+  for (const r of allReferralDocs) {
+    if (!r.referrer) continue;
+    const key = String(r.referrer);
+    let bucket = refsByUserId.get(key);
+    if (!bucket) {
+      bucket = { total: 0, conversions: 0 };
+      refsByUserId.set(key, bucket);
+    }
+    bucket.total += 1;
+    if (r.rewardGranted !== false) bucket.conversions += 1;
+  }
 
   const userReferralStats = customerUsers.map((u) => {
-    const userRefs = allReferralDocs.filter(
-      (r) => r.referrer && r.referrer.toString() === u._id.toString()
-    );
-    const refCount = Math.max(userRefs.length, u.referralCount || 0);
-    const conversions = userRefs.filter((r) => r.rewardGranted !== false).length || (refCount > 0 ? refCount : 0);
+    const bucket = refsByUserId.get(String(u._id)) || { total: 0, conversions: 0 };
+    const refCount = Math.max(bucket.total, u.referralCount || 0);
+    const conversions = bucket.conversions || (refCount > 0 ? refCount : 0);
     const rate = refCount > 0 ? (conversions / refCount) * 100 : 0;
     const name = u.name || u.email || "Customer";
 
@@ -133,19 +137,6 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     .sort((a, b) => b.referrals - a.referrals || b.conversions - a.conversions)
     .slice(0, 5);
 
-  // Centralized variant-level Inventory Valuation & Authoritative Vendor Payment Summary
-  const [allInvDocs, allValidVendorPayments] = await Promise.all([
-    Inventory.find()
-      .populate("product", "title variants price purchasedStock soldCount warehouse")
-      .lean(),
-    VendorPayment.find({
-      status: { $nin: ["Cancelled", "Reversed", "Failed"] },
-      isReversal: { $ne: true },
-    })
-      .select("amount status isReversal")
-      .lean(),
-  ]);
-
   const enrichedInvForSummary = allInvDocs.map((inv) => ({
     ...inv,
     valuation: computeItemValuation(inv, inv.product),
@@ -156,7 +147,7 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     .reduce((sum, p) => sum + toFils(p.amount), 0);
 
   // ================= RESPONSE =================
-  res.json({
+  const payload = {
     stats: {
       orders: orderCount,
       products: productCount,
@@ -183,7 +174,10 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     recentOrders,
     topVendors,
     leaderboard,
-  });
+  };
+
+  cacheService.set("dashboard", "admin_stats", payload, 15000);
+  res.json(payload);
 });
 
 // @desc    Get vendor dashboard stats

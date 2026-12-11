@@ -228,5 +228,9 @@ orderSchema.pre("save", function (next) {
 });
 
 orderSchema.index({ createdAt: -1 });
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ orderStatus: 1, createdAt: -1 });
+orderSchema.index({ paymentStatus: 1, createdAt: -1 });
+orderSchema.index({ "items.productId": 1 });
 
 export default mongoose.model("Order", orderSchema);

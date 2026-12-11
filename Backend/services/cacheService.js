@@ -51,6 +51,8 @@ class CacheService {
       this.delete("vendor_purchase_history", String(vendorId));
     }
     this.invalidateNamespace("vendor_list");
+    this.invalidateNamespace("product_list");
+    this.invalidateNamespace("inventory_list");
     this.invalidateNamespace("dashboard");
   }
 
@@ -59,8 +61,10 @@ class CacheService {
       this.delete("inventory", String(inventoryId));
     }
     this.invalidateNamespace("inventory_list");
+    this.invalidateNamespace("product_list");
     this.invalidateNamespace("warehouse_list");
     this.invalidateNamespace("dashboard");
+    this.invalidateNamespace("notifications");
   }
 
   invalidateProduct(productId) {
@@ -70,7 +74,10 @@ class CacheService {
     this.invalidateNamespace("product_list");
     this.invalidateNamespace("inventory_list");
     this.invalidateNamespace("warehouse_list");
+    this.invalidateNamespace("categories");
+    this.invalidateNamespace("homepage");
     this.invalidateNamespace("dashboard");
+    this.invalidateNamespace("notifications");
   }
 
   invalidateWarehouse(warehouseId) {
@@ -80,6 +87,29 @@ class CacheService {
     this.invalidateNamespace("warehouse_list");
     this.invalidateNamespace("inventory_list");
     this.invalidateNamespace("dashboard");
+  }
+
+  invalidateCategories() {
+    this.invalidateNamespace("categories");
+    this.invalidateNamespace("product_list");
+    this.invalidateNamespace("homepage");
+  }
+
+  invalidateBanners() {
+    this.invalidateNamespace("banners");
+    this.invalidateNamespace("homepage");
+  }
+
+  invalidateSettings() {
+    this.invalidateNamespace("settings");
+  }
+
+  invalidateHomePage() {
+    this.invalidateNamespace("homepage");
+  }
+
+  invalidateNotifications() {
+    this.invalidateNamespace("notifications");
   }
 
   clearAll() {

@@ -34,7 +34,10 @@ export const validateCoupon = asyncHandler(async (req, res) => {
 // ── Get All Coupons (Admin or Active for users) ──
 export const getCoupons = asyncHandler(async (req, res) => {
   if (req.user && (req.user.role === "admin" || req.user.role === "superadmin")) {
-    const coupons = await Coupon.find().populate("applicableProducts", "title name image price").sort({ createdAt: -1 });
+    const coupons = await Coupon.find()
+      .populate("applicableProducts", "title name image price")
+      .sort({ createdAt: -1 })
+      .lean();
     return res.json(coupons);
   }
   const rawCoupons = await Coupon.find({
@@ -44,7 +47,10 @@ export const getCoupons = asyncHandler(async (req, res) => {
       { expiryDate: null },
       { expiryDate: { $exists: false } },
     ],
-  }).populate("applicableProducts", "title name image price").sort({ createdAt: -1 });
+  })
+    .populate("applicableProducts", "title name image price")
+    .sort({ createdAt: -1 })
+    .lean();
 
   // If regular customer user, filter out coupons already fully used by this user
   if (req.user) {

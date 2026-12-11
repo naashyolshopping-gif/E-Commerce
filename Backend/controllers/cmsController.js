@@ -293,67 +293,12 @@ export const getFaqs = asyncHandler(async (req, res) => {
     query.subcategory = { $regex: new RegExp(`^${req.query.subcategory.trim()}$`, "i") };
   }
 
-  let faqs = await Faq.find(query).sort({ createdAt: -1 });
-  if (faqs.length === 0 && Object.keys(query).length === 0) {
-    const defaultFaqs = [
-      {
-        question: "How do I track my order?",
-        answer: "You can track your order by logging into your account and visiting the 'My Orders' section. Click on any order to view detailed tracking information.",
-        category: "Orders & Shipping",
-        subcategory: "Track my order",
-        status: "Active",
-      },
-      {
-        question: "How does the return policy work ?",
-        answer: "Our return policy allows returns within 30 days of delivery for eligible items in their original condition with tags intact. You can initiate a return directly from the client Orders page or the Returns & Refunds portal with free courier pickup.",
-        category: "Returns & Refunds",
-        subcategory: "Return policy",
-        status: "Active",
-      },
-      {
-        question: "How long does shipping take?",
-        answer: "Standard shipping typically takes 2-4 business days within the UAE. Free shipping is available on orders over AED 100.",
-        category: "Orders & Shipping",
-        subcategory: "Shipping options",
-        status: "Active",
-      },
-      {
-        question: "What payment methods do you accept?",
-        answer: "We accept Credit/Debit cards (Visa, MasterCard), Stripe, Apple Pay, and Cash on Delivery (COD) across the UAE.",
-        category: "Payment & Pricing",
-        subcategory: "Payment methods",
-        status: "Active",
-      },
-      {
-        question: "How do I apply a coupon code?",
-        answer: "Enter your coupon code at checkout in the 'Have a coupon?' field and click 'Apply' to see instant savings.",
-        category: "Payment & Pricing",
-        subcategory: "Coupons & discounts",
-        status: "Active",
-      },
-      {
-        question: "How do I reset my password?",
-        answer: "Click 'Forgot Password' on the login page, enter your registered email or phone, and follow the instructions.",
-        category: "Account & Security",
-        subcategory: "Reset password",
-        status: "Active",
-      },
-      {
-        question: "How can I check product availability?",
-        answer: "Live product availability and warehouse stock levels are displayed in real-time on every product page.",
-        category: "Products",
-        subcategory: "Availability",
-        status: "Active",
-      },
-    ];
-    await Faq.insertMany(defaultFaqs);
-    faqs = await Faq.find().sort({ createdAt: -1 });
-  }
+  const faqs = await Faq.find(query).sort({ createdAt: -1 });
 
-  const isAdmin = req.query.admin === "true" || (req.user && (req.user.role === "admin" || req.user.role === "superadmin"));
+  const isAdmin = req.query.admin === "true" || (req.user && (req.user.role === "admin" || req.user.role === "superadmin" || req.user.role === "ghost_admin"));
   if (!isAdmin) {
-    const activeFaqs = faqs.filter(f => f.status === "Active");
-    return res.json(activeFaqs.length > 0 ? activeFaqs : faqs);
+    const activeFaqs = faqs.filter((f) => String(f.status || "Active").toLowerCase() === "active");
+    return res.json(activeFaqs);
   }
   res.json(faqs);
 });
@@ -379,7 +324,16 @@ export const updateFaq = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("FAQ not found");
   }
-  Object.assign(faq, req.body);
+  const { question, answer, category, subcategory, status, isActive } = req.body || {};
+  if (question !== undefined) faq.question = String(question).trim();
+  if (answer !== undefined) faq.answer = String(answer).trim();
+  if (category !== undefined) faq.category = String(category).trim() || "General";
+  if (subcategory !== undefined) faq.subcategory = String(subcategory).trim();
+  if (status !== undefined) {
+    faq.status = String(status).toLowerCase() === "inactive" ? "Inactive" : "Active";
+  } else if (isActive !== undefined) {
+    faq.status = isActive ? "Active" : "Inactive";
+  }
   await faq.save();
   res.json(faq);
 });
@@ -396,18 +350,7 @@ export const deleteFaq = asyncHandler(async (req, res) => {
 
 // --- BLOG CATEGORIES ---
 export const getBlogCategories = asyncHandler(async (req, res) => {
-  let categories = await BlogCategory.find().sort({ name: 1 });
-  if (categories.length === 0) {
-    const defaults = ["Technology", "Fashion", "Lifestyle", "Health", "E-commerce", "Guides"];
-    for (const name of defaults) {
-      await BlogCategory.findOneAndUpdate(
-        { slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-") },
-        { name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-") },
-        { upsert: true, new: true }
-      );
-    }
-    categories = await BlogCategory.find().sort({ name: 1 });
-  }
+  const categories = await BlogCategory.find().sort({ name: 1 });
   res.json(categories);
 });
 

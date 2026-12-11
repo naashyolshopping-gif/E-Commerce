@@ -95,7 +95,10 @@ export function NotificationDropdown() {
 
   useEffect(() => {
     fetchLiveNotifications();
-    const interval = setInterval(fetchLiveNotifications, 15000); // 15s live refresh
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchLiveNotifications();
+    }, 60000); // 60s background fallback refresh (Socket.IO handles real-time events)
 
     // Socket.io real-time notifications with audio chime
     const socket = getSocket();

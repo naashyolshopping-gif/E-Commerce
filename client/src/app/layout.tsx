@@ -19,6 +19,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://naashyol-backend.onrender.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://naashyol-backend.onrender.com" />
+      </head>
       <body
         className="antialiased"
       >

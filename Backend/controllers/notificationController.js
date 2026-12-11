@@ -7,6 +7,7 @@ import Review from "../models/Review.js";
 import SupportTicket from "../models/SupportTickets.js";
 import Order from "../models/Order.js";
 import { sendRealtimeNotification } from "../services/realtimeService.js";
+import cacheService from "../services/cacheService.js";
 
 // @desc    Get user's notifications
 // @route   GET /api/notifications
@@ -58,12 +59,64 @@ export const sendNotification = async (userId, title, message, type, link) => {
 // @access  Public / Admin
 export const getAdminNotifications = asyncHandler(async (req, res) => {
   try {
+    const cached = cacheService.get("notifications", "admin");
+    if (cached) {
+      return res.status(200).json(cached);
+    }
+
     const notifications = [];
     const now = new Date();
 
+    // Run all 7 notification source queries in parallel with .lean() & minimal projections
+    const [
+      products,
+      pendingReturns,
+      expiredCoupons,
+      pendingReviews,
+      openTickets,
+      cancelledOrders,
+      newOrders,
+    ] = await Promise.all([
+      Product.find({ isActive: true })
+        .select("title variants.currentStock updatedAt")
+        .lean(),
+      Return.find({ status: "pending" })
+        .populate("userId", "name email phone")
+        .populate("orderId", "orderNumber totalAmount")
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
+      Coupon.find({ expiryDate: { $exists: true, $ne: null, $lt: now } })
+        .select("code discountValue discountType expiryDate")
+        .sort({ expiryDate: -1 })
+        .limit(10)
+        .lean(),
+      Review.find({ $or: [{ status: "pending" }, { isApproved: false }] })
+        .populate("user", "name")
+        .populate("product", "title")
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean(),
+      SupportTicket.find({ status: { $in: ["open", "in-progress"] } })
+        .populate("userId", "name email")
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
+      Order.find({ orderStatus: "cancelled" })
+        .populate("user", "name email phone")
+        .select("orderNumber totalAmount cancellationReason cancelledAt updatedAt createdAt address.fullName user")
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .limit(15)
+        .lean(),
+      Order.find({ orderStatus: { $in: ["pending", "confirmed", "processing"] } })
+        .populate("user", "name email phone")
+        .select("orderNumber totalAmount items.quantity createdAt address.fullName user")
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean(),
+    ]);
+
     // 1 & 2. Inventory Stock Alerts (Finishes & Reorder Point)
-    const products = await Product.find({ isActive: true }).select("title variants category brand updatedAt");
-    
     products.forEach((prod) => {
       const variant = prod.variants?.[0] || {};
       const stock = variant.currentStock ?? 0;
@@ -96,12 +149,6 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     });
 
     // 3. Return / Refund Requests Made
-    const pendingReturns = await Return.find({ status: "pending" })
-      .populate("userId", "name email phone")
-      .populate("orderId", "orderNumber totalAmount")
-      .sort({ createdAt: -1 })
-      .limit(15);
-
     pendingReturns.forEach((ret) => {
       const customerName = ret.userId?.name || "Customer";
       const count = ret.items?.length || 1;
@@ -119,12 +166,6 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     });
 
     // 4. Coupon Expired
-    const expiredCoupons = await Coupon.find({
-      expiryDate: { $exists: true, $ne: null, $lt: now },
-    })
-      .sort({ expiryDate: -1 })
-      .limit(10);
-
     expiredCoupons.forEach((coupon) => {
       notifications.push({
         id: `coupon-${coupon._id}`,
@@ -140,14 +181,6 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     });
 
     // 5. New Reviews Submitted
-    const pendingReviews = await Review.find({
-      $or: [{ status: "pending" }, { isApproved: false }],
-    })
-      .populate("user", "name")
-      .populate("product", "title")
-      .sort({ createdAt: -1 })
-      .limit(10);
-
     if (pendingReviews.length > 0) {
       pendingReviews.forEach((rev) => {
         const prodName = rev.product?.title || "Product";
@@ -165,12 +198,12 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
         });
       });
     } else {
-      // Also fetch the most recent reviews if no pending ones, so admin sees recent reviews
       const recentReviews = await Review.find()
         .populate("user", "name")
         .populate("product", "title")
         .sort({ createdAt: -1 })
-        .limit(5);
+        .limit(5)
+        .lean();
 
       recentReviews.forEach((rev) => {
         const prodName = rev.product?.title || "Product";
@@ -190,13 +223,6 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     }
 
     // 6. Customer Support Tickets
-    const openTickets = await SupportTicket.find({
-      status: { $in: ["open", "in-progress"] },
-    })
-      .populate("userId", "name email")
-      .sort({ createdAt: -1 })
-      .limit(15);
-
     openTickets.forEach((ticket) => {
       const sender = ticket.userId?.name || "Customer";
       notifications.push({
@@ -213,11 +239,6 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     });
 
     // 7. Order Cancellation Notifications
-    const cancelledOrders = await Order.find({ orderStatus: "cancelled" })
-      .populate("user", "name email phone")
-      .sort({ updatedAt: -1, createdAt: -1 })
-      .limit(15);
-
     cancelledOrders.forEach((order) => {
       const customerName = order.user?.name || order.address?.fullName || "Customer";
       const orderNum = order.orderNumber || order._id.toString().slice(-8).toUpperCase();
@@ -236,12 +257,7 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
       });
     });
 
-    // 8. New Order Notifications (Item 3)
-    const newOrders = await Order.find({ orderStatus: { $in: ["pending", "confirmed", "processing"] } })
-      .populate("user", "name email phone")
-      .sort({ createdAt: -1 })
-      .limit(20);
-
+    // 8. New Order Notifications
     newOrders.forEach((order) => {
       const customerName = order.user?.name || order.address?.fullName || "Customer";
       const orderNum = order.orderNumber || order._id.toString().slice(-8).toUpperCase();
@@ -263,11 +279,14 @@ export const getAdminNotifications = asyncHandler(async (req, res) => {
     // Sort all notifications by most recent timestamp
     notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
-    res.status(200).json({
+    const payload = {
       success: true,
       count: notifications.length,
       notifications,
-    });
+    };
+    cacheService.set("notifications", "admin", payload, 15000);
+
+    res.status(200).json(payload);
   } catch (error) {
     console.error("Admin notifications fetch error:", error);
     res.status(500).json({ success: false, message: error.message });

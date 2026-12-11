@@ -28,9 +28,10 @@ const enrichWishlistProducts = async (products) => {
 
   return products.map((doc) => {
     const p = doc.toObject ? doc.toObject() : { ...doc };
-    const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
+    const revs = reviewMap.get(String(p._id)) || [];
     const { rating, count } = calculateModeRating(revs);
     p.rating = rating;
+    p.averageRating = rating;
     p.numReviews = count;
     p.reviewsCount = count;
     return p;

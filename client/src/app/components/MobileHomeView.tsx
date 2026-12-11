@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { StarRating, formatRating } from "./StarRating";
 import {
   Search,
   ShoppingCart,
@@ -517,19 +518,9 @@ export function MobileHomeView({
 
                         {/* Rating */}
                         <div className="flex items-center gap-2">
-                          <div className="flex">
-                            {[...Array(5)].map((_, i) => (
-                              <Star
-                                key={i}
-                                className={`size-3.5 ${i < Math.floor(product.rating)
-                                    ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                                    : "text-muted dark:text-muted-foreground"
-                                  }`}
-                              />
-                            ))}
-                          </div>
+                          <StarRating rating={product.rating} size="sm" />
                           <span className="text-xs text-muted-foreground font-medium">
-                            ({product.reviews})
+                            {formatRating(product.rating)} ({product.reviews || 0})
                           </span>
                         </div>
 

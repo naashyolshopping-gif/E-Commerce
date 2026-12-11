@@ -105,19 +105,24 @@ export const syncFaqsToCms = async (faqs, category = "Products") => {
 };
 
 // Helper to auto-heal inventory items whose linked product no longer exists in Product collection
-export const syncOrphanedInventoryItems = async () => {
+// Throttled to at most once every 60s so normal GET /api/inventory stays fast
+let lastOrphanSyncAt = 0;
+export const syncOrphanedInventoryItems = async (force = false) => {
   try {
-    const markedItems = await Inventory.find({ isAddedToProducts: true });
+    const now = Date.now();
+    if (!force && now - lastOrphanSyncAt < 60000) return;
+    lastOrphanSyncAt = now;
+
+    const [markedItems, allProducts] = await Promise.all([
+      Inventory.find({ isAddedToProducts: true }).select("_id product sku").lean(),
+      Product.find().select("_id variants.sku inventory").lean(),
+    ]);
     if (!markedItems.length) return;
 
-    const allProducts = await Product.find().select("_id variants inventory title");
     const existingProductIds = new Set(allProducts.map((p) => p._id.toString()));
     const linkedInventoryIds = new Set(allProducts.map((p) => p.inventory?.toString()).filter(Boolean));
     const existingSkus = new Set(
       allProducts.flatMap((p) => (p.variants || []).map((v) => v.sku).filter(Boolean))
-    );
-    const existingTitles = new Set(
-      allProducts.map((p) => (p.title || "").trim().toLowerCase()).filter(Boolean)
     );
 
     const itemsToReset = markedItems.filter((item) => {
@@ -142,6 +147,12 @@ export const syncOrphanedInventoryItems = async () => {
 // @route   GET /api/inventory
 export const getInventory = asyncHandler(async (req, res) => {
   try {
+    const cacheKey = req.originalUrl || JSON.stringify(req.query || {});
+    const cached = cacheService.get("inventory_list", cacheKey);
+    if (cached) {
+      return res.status(200).json(cached);
+    }
+
     let count = await Inventory.countDocuments();
 
     // Auto-seed / sync from existing products if Inventory collection is brand new
@@ -229,7 +240,8 @@ export const getInventory = asyncHandler(async (req, res) => {
     const inventory = await Inventory.find(filter)
       .populate("category", "name code")
       .populate(PRODUCT_SYNC_POPULATE)
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     // Live sync inventory stock from product variants if linked, then enrich with centralized valuation & authoritative payment ledger
     const descriptors = [];
@@ -295,14 +307,16 @@ export const getInventory = asyncHandler(async (req, res) => {
 
     const summary = computeInventorySummary(enrichedInventory);
 
-    res.status(200).json({
+    const payload = {
       success: true,
       count: enrichedInventory.length,
       summary,
       inventory: enrichedInventory,
       items: enrichedInventory,
       data: enrichedInventory,
-    });
+    };
+    cacheService.set("inventory_list", cacheKey, payload, 15000);
+    res.status(200).json(payload);
   } catch (error) {
     console.error("Get inventory error:", error);
     res.status(500).json({ success: false, message: error.message });

@@ -53,51 +53,147 @@ const buildHeaders = (extra = {}) => {
   return headers;
 };
 
+// Short-TTL GET cache + in-flight deduplication (cleared immediately on any mutation)
+const adminGetCache = new Map();
+const adminInFlightGets = new Map();
+
+const getAdminCacheTtl = (path) => {
+  if (
+    path.startsWith("/categories") ||
+    path.startsWith("/settings") ||
+    path.startsWith("/warehouses") ||
+    path.startsWith("/banners")
+  ) {
+    return 15_000;
+  }
+  if (
+    path.startsWith("/dashboard/admin") ||
+    path.startsWith("/notifications/admin") ||
+    path.startsWith("/products") ||
+    path.startsWith("/inventory") ||
+    path.startsWith("/vendor/admin/all")
+  ) {
+    return 8_000;
+  }
+  return 0;
+};
+
+export const clearAdminApiCache = () => {
+  adminGetCache.clear();
+};
+
+const isGhostAdminSession = () => {
+  try {
+    const raw = localStorage.getItem("adminUser") || localStorage.getItem("user");
+    if (!raw) return false;
+    const u = JSON.parse(raw);
+    return Boolean(u && (u.role === "ghost_admin" || u.isGhostAdmin === true));
+  } catch {
+    return false;
+  }
+};
+
+const isGhostMutationAllowed = (method, path, body) => {
+  if (method === "GET" || method === "HEAD") return true;
+  const cleanPath = String(path || "").split("?")[0].replace(/\/+$/, "");
+  if (method === "POST" && cleanPath === "/auth/login") return true;
+  if (method === "POST" && cleanPath === "/users") {
+    const role = String(body?.role || "admin").trim().toLowerCase();
+    return role === "admin" || role === "superadmin";
+  }
+  if (method === "DELETE" && /^\/users\/[0-9a-fA-F]{24}$/.test(cleanPath)) {
+    return true;
+  }
+  return false;
+};
+
 /**
  * Core fetch wrapper.
  * Throws a normalised Error with a `.status` property on non-2xx responses.
  */
 const request = async (method, path, body = undefined, isRetry = false) => {
-  if (!getToken() && !path.startsWith("/auth/")) {
-    await ensureAdminToken();
-  }
+  const upperMethod = String(method || "GET").toUpperCase();
 
-  const hasBody = body != null && method !== "GET" && method !== "HEAD";
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method,
-    headers: buildHeaders(),
-    ...(hasBody ? { body: JSON.stringify(body) } : {}),
-  });
-
-  if (res.status === 401 && !isRetry && !path.startsWith("/auth/")) {
-    clearToken();
-    await ensureAdminToken();
-    return request(method, path, body, true);
-  }
-
-  if (!res.ok) {
-    let message = `Request failed: ${res.status}`;
-    try {
-      const err = await res.json();
-      message = err.message || message;
-    } catch {
-      /* ignore parsing error */
-    }
-    const error = new Error(message);
-    error.status = res.status;
+  // Client-side guard matching Backend Ghost Admin read-only enforcement
+  if (isGhostAdminSession() && !isGhostMutationAllowed(upperMethod, path, body)) {
+    const error = new Error(
+      "Ghost Admin has view-only access and can only create or delete Admin / Super Admin accounts."
+    );
+    error.status = 403;
     throw error;
   }
 
-  // 204 No Content
-  if (res.status === 204) return null;
-  return res.json();
+  const ttlMs = upperMethod === "GET" ? getAdminCacheTtl(path) : 0;
+
+  if (upperMethod === "GET" && ttlMs > 0) {
+    const cached = adminGetCache.get(path);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
+    }
+    const inflight = adminInFlightGets.get(path);
+    if (inflight) {
+      return inflight;
+    }
+  } else if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+    adminGetCache.clear();
+  }
+
+  const execRequest = async () => {
+    if (!getToken() && !path.startsWith("/auth/")) {
+      await ensureAdminToken();
+    }
+
+    const hasBody = body != null && upperMethod !== "GET" && upperMethod !== "HEAD";
+    const res = await fetch(`${BASE_URL}${path}`, {
+      method: upperMethod,
+      headers: buildHeaders(),
+      ...(hasBody ? { body: JSON.stringify(body) } : {}),
+    });
+
+    if (res.status === 401 && !isRetry && !path.startsWith("/auth/")) {
+      clearToken();
+      await ensureAdminToken();
+      return request(upperMethod, path, body, true);
+    }
+
+    if (!res.ok) {
+      let message = `Request failed: ${res.status}`;
+      try {
+        const err = await res.json();
+        message = err.message || message;
+      } catch {
+        /* ignore parsing error */
+      }
+      const error = new Error(message);
+      error.status = res.status;
+      throw error;
+    }
+
+    // 204 No Content
+    if (res.status === 204) return null;
+    const data = await res.json();
+    if (upperMethod === "GET" && ttlMs > 0) {
+      adminGetCache.set(path, { data, expiresAt: Date.now() + ttlMs });
+    }
+    return data;
+  };
+
+  if (upperMethod === "GET" && ttlMs > 0) {
+    const promise = execRequest().finally(() => {
+      adminInFlightGets.delete(path);
+    });
+    adminInFlightGets.set(path, promise);
+    return promise;
+  }
+
+  return execRequest();
 };
 
 // ─────────────────────────────────────────────
 //  Auth
 // ─────────────────────────────────────────────
 export const authAPI = {
-  login: (email, password) => request("POST", "/auth/login", { email, password }),
+  login: (email, password) => request("POST", "/auth/login", { email, password, adminOnly: true }),
   register: (data) => request("POST", "/auth/register", data),
   getMe: () => request("GET", "/auth/me"),
 };
@@ -408,7 +504,7 @@ export const cmsAPI = {
   updatePage: (id, data) => request("PUT", `/cms/pages/${id}`, data),
   deletePage: (id) => request("DELETE", `/cms/pages/${id}`),
 
-  getFaqs: () => request("GET", "/cms/faqs"),
+  getFaqs: () => request("GET", "/cms/faqs?admin=true"),
   createFaq: (data) => request("POST", "/cms/faqs", data),
   updateFaq: (id, data) => request("PUT", `/cms/faqs/${id}`, data),
   deleteFaq: (id) => request("DELETE", `/cms/faqs/${id}`),

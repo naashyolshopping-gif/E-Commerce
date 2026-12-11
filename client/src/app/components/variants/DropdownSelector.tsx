@@ -36,7 +36,7 @@ export const DropdownSelector: React.FC<VariantSelectorProps> = ({
                 ? vItem
                 : { value: String(vItem), label: String(vItem) };
             const value = valObj.value;
-            const displayLabel = valObj.label || value;
+            const displayLabel = value || valObj.label || "";
             const status = getOptionStatus(attribute.name, value);
             const isUnavailable = !status.exists;
             const isOOS = status.exists && !status.inStock;

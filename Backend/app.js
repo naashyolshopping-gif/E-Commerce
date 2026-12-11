@@ -33,6 +33,7 @@ import cmsRoutes from "./routes/cmsRoutes.js";
 import homePageRoutes from "./routes/homePageRoutes.js";
 import warehouseRoutes from "./routes/warehouseRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
+import { enforceGhostAdminGuard } from "./middlewares/authMiddleware.js";
 
 const app = express();
 
@@ -86,6 +87,9 @@ app.get("/uploads/:filename", serveFile);
 app.get("/", (req, res) => {
   res.json({ message: "Backend Running Successfully 🚀" });
 });
+
+// Enforce Ghost Admin read-only + admin-account-creation-only permissions across ALL API routes
+app.use("/api", enforceGhostAdminGuard);
 
 // API routes
 app.use("/api/auth", authRoutes);

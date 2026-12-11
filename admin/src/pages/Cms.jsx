@@ -290,12 +290,27 @@ export default function ContentManagement() {
     }
   };
 
+  const isFaqActive = (faq) => {
+    if (!faq) return false;
+    if (typeof faq.status === "string" && faq.status.trim() !== "") {
+      return faq.status.trim().toLowerCase() === "active";
+    }
+    return faq.isActive !== false;
+  };
+
   const handleToggleFaqStatus = async (faq) => {
     try {
-      const currentActive = faq.status === "Active" || faq.isActive !== false;
+      const currentActive = isFaqActive(faq);
       const newStatus = currentActive ? "Inactive" : "Active";
-      await cmsAPI.updateFaq(faq._id, { status: newStatus, isActive: !currentActive });
-      toast.success(`FAQ status updated to ${newStatus}`);
+      const updated = await cmsAPI.updateFaq(faq._id, { status: newStatus });
+      setFaqData((prev) =>
+        prev.map((item) =>
+          item._id === faq._id
+            ? { ...item, ...(updated && updated._id ? updated : {}), status: newStatus }
+            : item
+        )
+      );
+      toast.success(`FAQ ${newStatus === "Active" ? "enabled" : "disabled"} successfully`);
       fetchCMSData();
     } catch (err) {
       toast.error("Failed to update FAQ status: " + err.message);
@@ -1117,12 +1132,12 @@ export default function ContentManagement() {
                             onClick={() => handleToggleFaqStatus(faq)}
                             title="Click to toggle status"
                             className={`text-xs font-bold px-3 py-1 rounded-full transition-all cursor-pointer border shadow-xs ${
-                              (faq.status === "Active" || faq.isActive !== false)
+                              isFaqActive(faq)
                                 ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
                                 : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
                             }`}
                           >
-                            {faq.status === "Active" || faq.isActive !== false ? "Active (Enabled)" : "Inactive (Disabled)"}
+                            {isFaqActive(faq) ? "Active (Enabled)" : "Inactive (Disabled)"}
                           </button>
                         </div>
                         <p className="text-sm text-gray-500 leading-relaxed">{faq.answer}</p>

@@ -10,6 +10,7 @@ import { Badge } from "../components/ui/badge";
 import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { ShareModal } from "../components/ShareModal";
+import { StarRating, formatRating } from "../components/StarRating";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 
@@ -188,19 +189,10 @@ export function WishlistPage({ hideHero = false }: WishlistPageProps = {}) {
                         {product.name}
                       </Link>
                     </h3>
-                    <div className="flex items-center gap-0.5 sm:gap-1 mb-1.5 sm:mb-2">
-                      {[...Array(5)].map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`size-3 sm:size-3.5 ${
-                            product.rating && i < Math.floor(product.rating)
-                              ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                              : "text-muted dark:text-muted-foreground"
-                          }`}
-                        />
-                      ))}
+                    <div className="flex items-center gap-1 mb-1.5 sm:mb-2">
+                      <StarRating rating={product.rating} starClassName="size-3 sm:size-3.5" />
                       <span className="text-[10px] sm:text-xs text-muted-foreground ml-0.5">
-                        {product.rating ? `${product.rating} (${product.reviews || 0})` : "0 (0)"}
+                        {formatRating(product.rating)} ({product.reviews || 0})
                       </span>
                     </div>
                     <div className="flex flex-wrap items-baseline gap-1 sm:gap-2 mb-2 sm:mb-3">

@@ -228,15 +228,7 @@ export default function SettingsPage() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState("10");
   const [freeShippingThreshold, setFreeShippingThreshold] = useState("100");
-  const [deliveryLocations, setDeliveryLocations] = useState([
-    "Dubai",
-    "Abu Dhabi",
-    "Sharjah",
-    "Ajman",
-    "Ras Al Khaimah",
-    "Fujairah",
-    "Umm Al Quwain",
-  ]);
+  const [deliveryLocations, setDeliveryLocations] = useState([]);
   const [newLocationInput, setNewLocationInput] = useState("");
 
   // Security & GDPR
@@ -276,12 +268,16 @@ export default function SettingsPage() {
         if (res.shippingOn !== undefined) setShippingOn(res.shippingOn !== false);
         if (res.shippingCharge !== undefined) setShippingCharge(String(res.shippingCharge));
         if (res.freeShippingThreshold !== undefined) setFreeShippingThreshold(String(res.freeShippingThreshold));
-        if (Array.isArray(res.deliveryLocations) && res.deliveryLocations.length > 0) {
+        if (Array.isArray(res.deliveryLocations)) {
           setDeliveryLocations(res.deliveryLocations);
         }
         if (res.gdpr !== undefined) setGdpr(res.gdpr !== false);
       })
-      .catch((err) => toast.error("Failed to load settings: " + err.message))
+      .catch((err) =>
+        toast.error("Failed to load settings: " + err.message, {
+          id: "settings-load-error",
+        })
+      )
       .finally(() => setLoading(false));
   }, []);
 

@@ -3,8 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, LogIn } from "lucide-react";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
-import { authAPI, setToken, getToken } from "../services/api";
+import { authAPI, setToken, getToken, clearToken } from "../services/api";
 import { toast } from "sonner";
+
+const ALLOWED_ADMIN_ROLES = new Set(["admin", "superadmin", "ghost_admin"]);
+const isAuthorizedAdminRole = (role, isGhostAdmin) =>
+  Boolean(isGhostAdmin) || ALLOWED_ADMIN_ROLES.has(String(role || "").toLowerCase());
 
 export default function Login() {
   const navigate = useNavigate();
@@ -13,17 +17,31 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // If already logged in, redirect directly to dashboard
+  // If already logged in with an authorized admin account, redirect directly to dashboard
   useEffect(() => {
-    if (getToken()) {
-      navigate("/dashboard", { replace: true });
+    const existingToken = getToken();
+    if (!existingToken) return;
+    try {
+      const raw = localStorage.getItem("adminUser");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && isAuthorizedAdminRole(parsed.role, parsed.isGhostAdmin)) {
+        navigate("/dashboard", { replace: true });
+      } else {
+        clearToken();
+        localStorage.removeItem("adminUser");
+        localStorage.removeItem("user");
+      }
+    } catch {
+      clearToken();
+      localStorage.removeItem("adminUser");
     }
   }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    toast.dismiss();
     if (!email.trim() || !password.trim()) {
-      toast.error("Please enter both email and password");
+      toast.error("Please enter both email/user ID and password");
       return;
     }
 
@@ -32,22 +50,33 @@ export default function Login() {
       const res = await authAPI.login(email.trim(), password);
 
       if (res?.token) {
-        setToken(res.token);
         const userData = res.user || {
           _id: res._id,
           name: res.name,
           email: res.email,
           role: res.role,
+          isGhostAdmin: Boolean(res.isGhostAdmin || res.role === "ghost_admin"),
           avatar: res.avatar,
         };
+
+        if (!isAuthorizedAdminRole(userData.role, userData.isGhostAdmin)) {
+          clearToken();
+          localStorage.removeItem("adminUser");
+          localStorage.removeItem("user");
+          toast.error("Access denied. Only Admin or Super Admin accounts can sign in to the Admin Panel.");
+          return;
+        }
+
+        setToken(res.token);
         localStorage.setItem("adminUser", JSON.stringify(userData));
+        toast.dismiss();
         toast.success("Welcome back! Signed in successfully.");
         navigate("/dashboard", { replace: true });
       } else {
         throw new Error(res?.message || "Invalid credentials. Please try again.");
       }
     } catch (err) {
-      toast.error(err.message || "Failed to sign in. Please verify your credentials.");
+      toast.error(err.message || "Invalid email or password. Please verify your credentials.");
     } finally {
       setLoading(false);
     }
@@ -76,17 +105,18 @@ export default function Login() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Email field */}
+            {/* Email / User ID field */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-gray-700 uppercase tracking-wider block">
-                Email Address
+                Email Address / User ID
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 size-4 pointer-events-none" />
                 <Input
-                  type="email"
+                  type="text"
+                  autoComplete="username"
                   required
-                  placeholder="Enter your email address"
+                  placeholder="Enter your email or user ID"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="pl-10 h-11 bg-gray-50/50 border-gray-200 focus:bg-white rounded-xl text-sm"

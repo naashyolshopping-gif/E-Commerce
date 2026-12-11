@@ -5,6 +5,38 @@ function getToken(): string | null {
   return localStorage.getItem("token");
 }
 
+// Lightweight in-memory GET cache + in-flight request deduplication for public storefront reads
+const clientGetCache = new Map<string, { data: unknown; expiresAt: number }>();
+const clientInFlightGets = new Map<string, Promise<unknown>>();
+
+function getPublicCacheTtl(pathNorm: string): number {
+  if (
+    pathNorm.startsWith("/api/settings") ||
+    pathNorm.startsWith("/api/categories") ||
+    pathNorm.startsWith("/api/banners") ||
+    pathNorm.startsWith("/api/attributes")
+  ) {
+    return 30_000;
+  }
+  if (pathNorm.startsWith("/api/cms/")) {
+    return 20_000;
+  }
+  if (pathNorm.startsWith("/api/products")) {
+    return 15_000;
+  }
+  return 0;
+}
+
+export function clearApiCache(prefix?: string) {
+  if (!prefix) {
+    clientGetCache.clear();
+    return;
+  }
+  for (const key of clientGetCache.keys()) {
+    if (key.includes(prefix)) clientGetCache.delete(key);
+  }
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {}
@@ -12,6 +44,24 @@ async function request<T>(
   const base = BASE.replace(/\/$/, "");
   const pathNorm = path.startsWith("/") ? path : `/${path}`;
   const url = path.startsWith("http") ? path : `${base}${pathNorm}`;
+  const method = (options.method || "GET").toUpperCase();
+  const ttlMs = method === "GET" ? getPublicCacheTtl(pathNorm) : 0;
+
+  // Serve fresh cached public GET immediately
+  if (method === "GET" && ttlMs > 0) {
+    const cached = clientGetCache.get(url);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data as T;
+    }
+    const existingPromise = clientInFlightGets.get(url);
+    if (existingPromise) {
+      return existingPromise as Promise<T>;
+    }
+  } else if (method !== "GET" && method !== "HEAD") {
+    // Invalidate catalog cache after any mutation
+    clientGetCache.clear();
+  }
+
   const token = getToken();
   const headers: HeadersInit = {
     "Content-Type": "application/json",
@@ -19,29 +69,49 @@ async function request<T>(
   };
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
 
-  let res: Response;
-  try {
-    res = await fetch(url, { ...options, headers, credentials: "include", cache: options.cache || "no-store" });
-  } catch (err: any) {
-    console.error(`API Connection Error [${url}]:`, err);
-    throw new Error(`Unable to connect to server at ${base}. Make sure backend is running.`);
+  const execFetch = async (): Promise<T> => {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        ...options,
+        headers,
+        credentials: "include",
+        cache: options.cache || (ttlMs > 0 ? "default" : "no-store"),
+      });
+    } catch (err: any) {
+      console.error(`API Connection Error [${url}]:`, err);
+      throw new Error(`Unable to connect to server at ${base}. Make sure backend is running.`);
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401 && typeof window !== "undefined") {
+        if (pathNorm.includes("/auth/me")) {
+          localStorage.removeItem("token");
+        }
+      }
+      const err: any = new Error(data.message || res.statusText || "Request failed");
+      err.status = res.status;
+      err.userNotFound = Boolean(data.userNotFound);
+      err.alreadyRegistered = Boolean(data.alreadyRegistered);
+      err.data = data;
+      throw err;
+    }
+    if (method === "GET" && ttlMs > 0) {
+      clientGetCache.set(url, { data, expiresAt: Date.now() + ttlMs });
+    }
+    return data as T;
+  };
+
+  if (method === "GET" && ttlMs > 0) {
+    const promise = execFetch().finally(() => {
+      clientInFlightGets.delete(url);
+    });
+    clientInFlightGets.set(url, promise);
+    return promise;
   }
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined") {
-      if (pathNorm.includes("/auth/me")) {
-        localStorage.removeItem("token");
-      }
-    }
-    const err: any = new Error(data.message || res.statusText || "Request failed");
-    err.status = res.status;
-    err.userNotFound = Boolean(data.userNotFound);
-    err.alreadyRegistered = Boolean(data.alreadyRegistered);
-    err.data = data;
-    throw err;
-  }
-  return data as T;
+  return execFetch();
 }
 
 // Auth

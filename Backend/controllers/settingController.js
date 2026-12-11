@@ -1,11 +1,17 @@
 import asyncHandler from "express-async-handler";
 import Setting from "../models/Setting.js";
+import cacheService from "../services/cacheService.js";
 
 // @desc    Get all settings
 // @route   GET /api/settings
 // @access  Public
 export const getSettings = asyncHandler(async (req, res) => {
-  const settingsList = await Setting.find();
+  const cached = cacheService.get("settings", "all");
+  if (cached) {
+    res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+    return res.json(cached);
+  }
+  const settingsList = await Setting.find().lean();
   const settingsMap = {};
   settingsList.forEach((s) => {
     settingsMap[s.key] = s.value;
@@ -28,6 +34,8 @@ export const getSettings = asyncHandler(async (req, res) => {
   // Default rewardPointsEnabled to true unless explicitly turned off by admin
   settingsMap.rewardPointsEnabled = settingsMap.rewardPointsEnabled !== false;
 
+  cacheService.set("settings", "all", settingsMap, 30000);
+  res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
   res.json(settingsMap);
 });
 
@@ -82,5 +90,6 @@ export const updateSettings = asyncHandler(async (req, res) => {
     updated.footerEmail = finalEmail;
   }
 
+  cacheService.invalidateSettings();
   res.json(updated);
 });

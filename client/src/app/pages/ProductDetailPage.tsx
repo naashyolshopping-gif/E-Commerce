@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Star, ShoppingCart, Heart, Share2, Truck, Shield, RotateCcw, ChevronLeft, ChevronRight, Plus, Minus, Zap, Check, AlertCircle, MessageSquare, X, Loader2, Sliders, Info, Tag, Maximize2, ZoomIn, ZoomOut, Upload, ImagePlus, Scale } from "lucide-react";
+import { Star, ShoppingCart, Heart, Share2, Truck, Shield, BadgeCheck, RotateCcw, ChevronLeft, ChevronRight, Plus, Minus, Zap, Check, AlertCircle, MessageSquare, X, Loader2, Sliders, Info, Tag, Maximize2, ZoomIn, ZoomOut, Upload, ImagePlus, Scale } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { ShareModal } from "../components/ShareModal";
 import { ProductCard } from "../components/ProductCard";
+import { StarRating, formatRating } from "../components/StarRating";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { useAuth } from "../contexts/AuthContext";
@@ -630,13 +631,13 @@ export function ProductDetailPage() {
     setQuantity(1);
   };
 
-  // Average rating calculated from real reviews
+  // Average rating calculated identically to Backend (authoritative approved reviews)
   const avgRating = useMemo(() => {
     if (reviews.length === 0) {
-      return product?.rating ? Number(product.rating).toFixed(1) : "0.0";
+      return formatRating(product?.rating ?? product?.averageRating ?? 0);
     }
     const sum = reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0);
-    return (sum / reviews.length).toFixed(1);
+    return formatRating(sum / reviews.length);
   }, [reviews, product]);
 
   const handleOpenReviewModal = async () => {
@@ -1066,9 +1067,9 @@ export function ProductDetailPage() {
                     const el = document.getElementById("product-tabs");
                     if (el) el.scrollIntoView({ behavior: "smooth" });
                   }}
-                  className="flex items-center gap-1 hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-none p-0"
+                  className="flex items-center gap-1.5 hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-none p-0"
                 >
-                  <Star className={`size-3 sm:size-4 ${Number(avgRating) > 0 ? "fill-yellow-400 text-yellow-400" : "text-muted"}`} />
+                  <StarRating rating={Number(avgRating)} starClassName="size-3 sm:size-3.5" />
                   <span className="font-bold text-[11px] sm:text-sm text-foreground">{avgRating}</span>
                   <span className="text-[11px] sm:text-sm text-muted-foreground">({reviews.length})</span>
                 </button>
@@ -1321,7 +1322,7 @@ export function ProductDetailPage() {
             {/* Service Highlights */}
             <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-2 sm:pt-3">
               {[
-                { icon: Truck, label: "Free Shipping", sub: "Orders over AED 100" },
+                { icon: BadgeCheck, label: "Trusted Shopping", sub: "Trust in Every Purchase" },
                 { icon: Shield, label: "Secure Payment", sub: "100% Secure" },
                 { icon: RotateCcw, label: "Easy Returns", sub: "30-day policy" },
               ].map((item, idx) => (
@@ -1547,16 +1548,8 @@ export function ProductDetailPage() {
                 <div className="space-y-4">
                   <div className="bg-muted p-6 text-center rounded-2xl border border-border">
                     <h3 className="text-5xl font-black text-foreground mb-2">{avgRating}</h3>
-                    <div className="flex justify-center gap-1 mb-4">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star
-                          key={s}
-                          className={`size-5 ${s <= Math.round(Number(avgRating))
-                            ? "fill-yellow-400 text-yellow-400"
-                            : "text-muted"
-                            }`}
-                        />
-                      ))}
+                    <div className="flex justify-center mb-4">
+                      <StarRating rating={Number(avgRating)} size="lg" className="gap-1" />
                     </div>
                     <p className="text-muted-foreground font-bold uppercase tracking-wider text-sm">
                       Based on {reviews.length} {reviews.length === 1 ? "review" : "reviews"}
@@ -1598,14 +1591,8 @@ export function ProductDetailPage() {
                                 </span>
                               )}
                             </div>
-                            <div className="flex gap-1 mt-1">
-                              {[1, 2, 3, 4, 5].map((s) => (
-                                <Star
-                                  key={s}
-                                  className={`size-3 ${s <= review.rating ? "fill-yellow-400 text-yellow-400" : "text-muted"
-                                    }`}
-                                />
-                              ))}
+                            <div className="mt-1">
+                              <StarRating rating={review.rating} size="xs" className="gap-1" />
                             </div>
                           </div>
                           <span className="text-sm text-muted-foreground font-medium">
@@ -1771,8 +1758,8 @@ export function ProductDetailPage() {
                         price: simPrice,
                         originalPrice: simOrig && simOrig > simPrice ? simOrig : undefined,
                         category: sim.category?.name || (typeof sim.category === "string" ? sim.category : categoryName || "Featured"),
-                        rating: Number(sim.modeRating || sim.averageRating || sim.rating || 0),
-                        reviews: Number(sim.totalReviews || sim.reviewsCount || 0),
+                        rating: Number(sim.rating ?? sim.averageRating ?? 0),
+                        reviews: Number(sim.numReviews ?? sim.reviewsCount ?? sim.totalReviews ?? 0),
                         inStock: totalStock > 0 && sim.isActive !== false,
                         sku: firstVar?.sku || sim._id,
                         defaultVariant: firstVar ? { sku: firstVar.sku } : undefined,
@@ -1965,8 +1952,8 @@ export function ProductDetailPage() {
                           >
                             <Star
                               className={`size-7 ${active
-                                ? "text-yellow-400 fill-yellow-400"
-                                : "text-gray-300 dark:text-gray-600 fill-gray-100 dark:fill-slate-800"
+                                ? "text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400"
+                                : "text-slate-500 dark:text-slate-400 fill-transparent"
                                 }`}
                             />
                           </button>

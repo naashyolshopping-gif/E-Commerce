@@ -23,6 +23,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
+import { StarRating, formatRating } from "../components/StarRating";
 import {
   Select,
   SelectContent,
@@ -981,12 +982,10 @@ function CategoryPageInner() {
                       </Link>
                     </h3>
                     <div className="flex items-center gap-1 mb-2">
-                      <div className="flex">
-                        {[...Array(5)].map((_, i) => (
-                          <Star key={i} className={`size-2.5 ${i < Math.floor(product.rating) ? "fill-[var(--primary-color)] text-[var(--primary-color)]" : "text-muted-foreground/40"}`} />
-                        ))}
-                      </div>
-                      <span className="text-[10px] text-muted-foreground">({product.reviewsCount ?? product.reviews ?? 0})</span>
+                      <StarRating rating={product.rating} starClassName="size-2.5 sm:size-3" />
+                      <span className="text-[10px] text-muted-foreground">
+                        {formatRating(product.rating)} ({product.reviewsCount ?? product.reviews ?? 0})
+                      </span>
                     </div>
                     <div className="flex flex-wrap items-baseline gap-1.5 mb-2 mt-auto">
                       {product.originalPrice && product.originalPrice > product.price && (

@@ -29,7 +29,7 @@ export const ButtonSelector: React.FC<VariantSelectorProps> = ({
               ? vItem
               : { value: String(vItem), label: String(vItem) };
           const value = valObj.value;
-          const displayLabel = valObj.label || value;
+          const displayLabel = value || valObj.label || "";
           const status = getOptionStatus(attribute.name, value);
           const isSelected = (selectedValue || "").toLowerCase() === value.toLowerCase();
           const isUnavailable = !status.exists;

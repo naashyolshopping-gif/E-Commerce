@@ -13,9 +13,12 @@ import {
 } from "../components/ui/dropdown-menu";
 import { NotificationDropdown } from "../components/NotificationDropdown";
 import { AdminSearchBar } from "../components/AdminSearchBar";
-import { Toaster } from "../components/ui/sonner";
 import { getToken, clearToken, authAPI } from "../services/api";
 import { toast } from "sonner";
+
+const ALLOWED_ADMIN_ROLES = new Set(["admin", "superadmin", "ghost_admin"]);
+const isAuthorizedAdminUser = (u) =>
+  Boolean(u && (ALLOWED_ADMIN_ROLES.has(String(u.role || "").toLowerCase()) || u.isGhostAdmin === true));
 
 export function AdminLayout() {
   const token = getToken();
@@ -40,17 +43,40 @@ export function AdminLayout() {
     authAPI.getMe()
       .then((res) => {
         const u = res?.user || res?.data || res;
+        if (!isAuthorizedAdminUser(u)) {
+          clearToken();
+          localStorage.removeItem("adminUser");
+          localStorage.removeItem("user");
+          toast.error("Access denied. Only Admin or Super Admin accounts can access the Admin Panel.");
+          navigate("/login", { replace: true });
+          return;
+        }
         if (u && u.name) {
           setCurrentUser(u);
           localStorage.setItem("adminUser", JSON.stringify(u));
         }
       })
-      .catch(() => { });
-  }, [token]);
+      .catch((err) => {
+        if (err?.status === 401 || err?.status === 403) {
+          clearToken();
+          localStorage.removeItem("adminUser");
+          localStorage.removeItem("user");
+          navigate("/login", { replace: true });
+        }
+      });
+  }, [token, navigate]);
 
-  if (!token) {
+  if (!token || (currentUser && !isAuthorizedAdminUser(currentUser))) {
+    if (currentUser && !isAuthorizedAdminUser(currentUser)) {
+      clearToken();
+      localStorage.removeItem("adminUser");
+      localStorage.removeItem("user");
+    }
     return <Navigate to="/login" replace />;
   }
+
+  const isGhostAdmin =
+    currentUser?.role === "ghost_admin" || Boolean(currentUser?.isGhostAdmin);
 
   const initials = currentUser?.name
     ? currentUser.name
@@ -100,7 +126,7 @@ export function AdminLayout() {
           {menuItems
             .filter((item) => {
               if (item.path === "/admin-users") {
-                return currentUser?.role === "superadmin";
+                return currentUser?.role === "superadmin" || isGhostAdmin;
               }
               return true;
             })
@@ -158,7 +184,9 @@ export function AdminLayout() {
                       {currentUser?.name || "Admin User"}
                     </p>
                     <p className="text-xs text-gray-500">
-                      {currentUser?.role === "superadmin"
+                      {isGhostAdmin
+                        ? "Ghost Admin (View Only)"
+                        : currentUser?.role === "superadmin"
                         ? "Super Admin"
                         : currentUser?.role === "admin"
                         ? "Admin"
@@ -216,6 +244,23 @@ export function AdminLayout() {
             </DropdownMenu>
           </div>
         </header>
+
+        {/* Ghost Admin View-Only Notice Bar */}
+        {isGhostAdmin && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-center justify-between gap-3 flex-wrap shrink-0">
+            <p className="text-xs font-medium text-amber-900 m-0">
+              <span className="font-bold">Ghost Admin Mode (View Only):</span> You can view all admin panel sections, and create or delete Admin / Super Admin accounts. Editing other data is disabled.
+            </p>
+            {location.pathname !== "/admin-users" && (
+              <Link
+                to="/admin-users"
+                className="text-xs font-semibold px-3 py-1 rounded-lg bg-[#F7931A] hover:bg-[#e58512] text-white transition-colors shrink-0"
+              >
+                Create Admin Account
+              </Link>
+            )}
+          </div>
+        )}
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto p-6 min-h-0">
@@ -278,8 +323,6 @@ export function AdminLayout() {
           </div>
         </div>
       )}
-
-      <Toaster position="top-right" richColors />
     </div>
   );
 }

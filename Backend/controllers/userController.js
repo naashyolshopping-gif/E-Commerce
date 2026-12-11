@@ -145,6 +145,7 @@ import User from "../models/User.js";
 import Order from "../models/Order.js";
 import Address from "../models/Address.js";
 import Cart from "../models/Cart.js";
+import { isGhostAdminEmail, isGhostAdminUser } from "../config/ghostAdmin.js";
 
 // @desc    Get all customers with aggregated order stats (for Customers admin page)
 // @route   GET /api/users/customers
@@ -372,6 +373,12 @@ export const deleteUser = asyncHandler(async (req, res) => {
     throw new Error("User not found");
   }
 
+  // Ghost Admin may ONLY delete admin or superadmin accounts (never customers/vendors)
+  if (isGhostAdminUser(req.user) && !["admin", "superadmin"].includes(String(user.role || "").toLowerCase())) {
+    res.status(403);
+    throw new Error("Ghost Admin can only delete Admin or Super Admin accounts.");
+  }
+
   // Clean up user-specific references while preserving historical order records
   await Promise.all([
     Cart.deleteMany({ user: user._id }),
@@ -393,17 +400,34 @@ export const createUser = asyncHandler(async (req, res) => {
     throw new Error("Name and email are required");
   }
 
-  const existing = await User.findOne({ email });
+  const normalizedEmail = String(email).trim().toLowerCase();
+  if (isGhostAdminEmail(normalizedEmail)) {
+    res.status(403);
+    throw new Error("This email is reserved by the system");
+  }
+
+  const normalizedRole = String(role || "admin").trim().toLowerCase();
+  if (isGhostAdminUser(req.user) && !["admin", "superadmin"].includes(normalizedRole)) {
+    res.status(403);
+    throw new Error("Ghost Admin can only create Admin or Super Admin accounts");
+  }
+
+  if (isGhostAdminUser(req.user) && (!password || String(password).length < 6)) {
+    res.status(400);
+    throw new Error("Password must be at least 6 characters");
+  }
+
+  const existing = await User.findOne({ email: normalizedEmail });
   if (existing) {
     res.status(400);
     throw new Error("User with this email already exists");
   }
 
   const user = await User.create({
-    name,
-    email,
+    name: String(name).trim(),
+    email: normalizedEmail,
     password: password || "123456",
-    role: role || "admin",
+    role: normalizedRole,
     isVerified: true,
   });
 

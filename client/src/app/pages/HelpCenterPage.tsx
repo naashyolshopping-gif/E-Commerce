@@ -152,7 +152,7 @@ export function HelpCenterPage() {
     cmsApi
       .getFaqs()
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setFaqs(data.map((f: any) => ({
             question: f.question,
             answer: f.answer,

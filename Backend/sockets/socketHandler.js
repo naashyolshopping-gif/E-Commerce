@@ -18,7 +18,7 @@ export const registerSocketHandlers = (io) => {
       socket.join(ROOMS.customer(userId));
 
       // Join admin rooms if authorized
-      if (role === "admin" || role === "superadmin") {
+      if (role === "admin" || role === "superadmin" || role === "ghost_admin") {
         socket.join(ROOMS.ADMINS);
         socket.join(ROOMS.LEGACY_ADMIN_ROOM);
       }

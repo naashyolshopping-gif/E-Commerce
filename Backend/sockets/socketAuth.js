@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { GHOST_ADMIN_USER, isGhostAdminTokenPayload } from "../config/ghostAdmin.js";
 
 /**
  * Socket.IO authentication middleware.
@@ -31,6 +32,10 @@ export const socketAuthMiddleware = async (socket, next) => {
 
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET || "naashyol_production_super_secret_key_2026");
+      if (isGhostAdminTokenPayload(decoded)) {
+        socket.user = { ...GHOST_ADMIN_USER };
+        return next();
+      }
       const userId = decoded.id || decoded.userId || decoded._id;
 
       if (userId) {

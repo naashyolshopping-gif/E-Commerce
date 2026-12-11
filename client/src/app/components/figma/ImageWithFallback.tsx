@@ -60,11 +60,11 @@ export function ImageWithFallback(props: ImageWithFallbackProps) {
       style={style}
     >
       <div className="flex items-center justify-center w-full h-full">
-        <img src={ERROR_IMG_SRC} alt={alt || "Image"} {...rest} data-original-url={typeof src === "string" ? src : ""} />
+        <img src={ERROR_IMG_SRC} alt={alt || "Image"} loading="lazy" decoding="async" {...rest} data-original-url={typeof src === "string" ? src : ""} />
       </div>
     </div>
   ) : (
-    <img {...rest} src={activeUrl} alt={alt || ""} className={className} style={style} onError={handleError} />
+    <img loading={rest.loading || "lazy"} decoding={rest.decoding || "async"} {...rest} src={activeUrl} alt={alt || ""} className={className} style={style} onError={handleError} />
   )
 }
 

@@ -3,10 +3,27 @@ import { toast } from "sonner";
 import {
   Star, Trash2, Eye, EyeOff, CheckCircle, XCircle,
   Filter, Search, ThumbsUp, Calendar, Package,
-  ChevronDown, X, RefreshCw, MessageSquare,
+  ChevronDown, X, RefreshCw, MessageSquare, Image as ImageIcon,
 } from "lucide-react";
 import { reviewsAPI } from "../services/api";
 import { useRealtimeReviews } from "../context/SocketContext";
+
+const resolveReviewImageUrl = (raw) => {
+  if (!raw) return "";
+  const url = typeof raw === "string" ? raw.trim() : String(raw?.url || raw?.src || "").trim();
+  if (!url) return "";
+  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+  const backendBase = (
+    import.meta.env.VITE_BACKEND_URL ||
+    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
+    "https://naashyol-backend.onrender.com"
+  ).replace(/\/+$/, "");
+  if (url.includes("localhost:5000") || url.includes("127.0.0.1:5000")) {
+    return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
+  }
+  if (url.startsWith("http://") || url.startsWith("https://")) return url;
+  return `${backendBase}${url.startsWith("/") ? "" : "/"}${url}`;
+};
 
 /* ─── Small reusable components ─────────────────────────────────────── */
 function StarRating({ rating, size = 14 }) {
@@ -51,7 +68,9 @@ function Avatar({ initials, color, size = 38 }) {
 
 /* ─── Modal ─────────────────────────────────────────────────────────── */
 function ReviewDetailModal({ review, onClose, onAction }) {
+  const [lightboxImg, setLightboxImg] = useState(null);
   if (!review) return null;
+  const reviewImages = Array.isArray(review.images) ? review.images.filter(Boolean) : [];
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl relative">
@@ -98,6 +117,35 @@ function ReviewDetailModal({ review, onClose, onAction }) {
             <StarRating rating={review.rating} size={15} />
             <h3 className="text-sm font-bold text-gray-900 mt-2 mb-1">{review.title}</h3>
             <p className="text-sm text-gray-600 leading-relaxed m-0">{review.body}</p>
+
+            {reviewImages.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-gray-200/80">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 mb-2">
+                  <ImageIcon size={13} className="text-orange-500" />
+                  <span>Customer Photos ({reviewImages.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  {reviewImages.map((imgUrl, idx) => (
+                    <button
+                      key={`${imgUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setLightboxImg(imgUrl)}
+                      className="group relative w-20 h-20 rounded-xl overflow-hidden border border-gray-200 bg-white shadow-xs hover:ring-2 hover:ring-orange-400 transition-all cursor-pointer p-0"
+                      title="Click to view full image"
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={`Review photo ${idx + 1}`}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {review.helpful > 0 && (
               <div className="flex items-center gap-1.5 mt-3 text-orange-500 text-xs">
                 <ThumbsUp size={13} />
@@ -134,6 +182,29 @@ function ReviewDetailModal({ review, onClose, onAction }) {
           </div>
         </div>
       </div>
+
+      {/* Full-size image lightbox */}
+      {lightboxImg && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightboxImg(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImg(null)}
+            className="absolute top-4 right-4 text-white/90 hover:text-white bg-black/50 hover:bg-black/70 rounded-full p-2 border-none cursor-pointer"
+            aria-label="Close image preview"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxImg}
+            alt="Full review attachment"
+            className="max-w-[92vw] max-h-[88vh] rounded-xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -171,6 +242,9 @@ export default function Reviews() {
           rating: r.rating ?? 5,
           title: r.title || (r.comment ? `${r.comment.slice(0, 30)}...` : "Product Review"),
           body: r.comment || "",
+          images: (Array.isArray(r.images) ? r.images : [])
+            .map(resolveReviewImageUrl)
+            .filter(Boolean),
           helpful: r.helpful || 0,
           color: "#F97316",
         };
@@ -396,6 +470,11 @@ export default function Reviews() {
                         <div className="flex items-center gap-3 text-xs text-gray-500 flex-wrap">
                           <span className="flex items-center gap-1"><Package size={10} /> {review.product}</span>
                           <span className="flex items-center gap-1"><Calendar size={10} /> {review.date}</span>
+                          {review.images?.length > 0 && (
+                            <span className="flex items-center gap-1 text-orange-600 font-medium">
+                              <ImageIcon size={10} /> {review.images.length} {review.images.length === 1 ? "photo" : "photos"}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1"><StarRating rating={review.rating} size={13} /></div>
                         <p className="text-sm font-semibold text-gray-800 mt-1 mb-0.5">{review.title}</p>

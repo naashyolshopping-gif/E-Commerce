@@ -3,7 +3,8 @@ import mongoose from "mongoose";
 import Review from "../models/Review.js";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
-import { calculateModeRating } from "./productController.js";
+import { calculateAverageRating } from "./productController.js";
+import cacheService from "../services/cacheService.js";
 import {
   notifyReviewCreated,
   notifyReviewUpdated,
@@ -18,17 +19,17 @@ export const recalculateProductRatings = async (productId) => {
       isApproved: { $ne: false },
       status: { $ne: "disabled" },
     });
-    const { rating: modeVal, count } = calculateModeRating(reviews);
-    const avg = count > 0 ? (reviews.reduce((sum, r) => sum + (r.rating || 0), 0) / count) : 0;
+    const { rating: avgRating, count } = calculateAverageRating(reviews);
     const updatedProduct = await Product.findByIdAndUpdate(
       productId,
       {
-        modeRating: modeVal,
-        averageRating: Math.round(avg * 10) / 10,
+        modeRating: avgRating,
+        averageRating: avgRating,
         totalReviews: count,
       },
       { new: true }
     );
+    cacheService.invalidateProduct(productId);
     return updatedProduct;
   } catch (err) {
     console.error("Error recalculating product ratings:", err);

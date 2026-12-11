@@ -72,6 +72,10 @@ export default function AdminUsers() {
       toast.error("Name and email are required");
       return;
     }
+    if (isGhostAdmin && (!formData.password || formData.password.length < 6)) {
+      toast.error("Password must be at least 6 characters");
+      return;
+    }
     try {
       const roleToSave = formData.role === "Super Admin" ? "superadmin" : "admin";
       await customersAPI.create({
@@ -117,10 +121,11 @@ export default function AdminUsers() {
   })();
 
   const isSuperAdmin = currentUser?.role === "superadmin";
+  const isGhostAdmin = currentUser?.role === "ghost_admin" || Boolean(currentUser?.isGhostAdmin);
 
   const superAdminsCount = adminList.filter((a) => a.role === "Super Admin").length;
 
-  if (!isSuperAdmin) {
+  if (!isSuperAdmin && !isGhostAdmin) {
     return (
       <div className="bg-gray-100 min-h-screen p-8 flex items-center justify-center">
         <div className="bg-white border border-gray-200 rounded-2xl p-8 max-w-md w-full text-center shadow-sm">
@@ -230,7 +235,7 @@ export default function AdminUsers() {
                           <button onClick={() => { setSelectedAdmin(admin); setOpenDropdown(null); }} className="flex items-center gap-2 px-4 py-2 hover:bg-gray-100 w-full text-left text-sm">
                             <Eye size={14} /> View Details
                           </button>
-                          <button onClick={() => handleDeleteAdmin(admin._id)} className="flex items-center gap-2 px-4 py-2 hover:bg-red-50 text-red-600 w-full text-left text-sm">
+                          <button onClick={() => { setOpenDropdown(null); handleDeleteAdmin(admin._id); }} className="flex items-center gap-2 px-4 py-2 hover:bg-red-50 text-red-600 w-full text-left text-sm">
                             <Trash2 size={14} /> Remove Admin
                           </button>
                         </div>
@@ -277,7 +282,7 @@ export default function AdminUsers() {
                       <button onClick={() => { setSelectedAdmin(admin); setOpenDropdown(null); }} className="flex items-center gap-2 px-4 py-2 hover:bg-gray-100 w-full text-left text-sm">
                         <Eye size={14} /> View Details
                       </button>
-                      <button onClick={() => handleDeleteAdmin(admin._id)} className="flex items-center gap-2 px-4 py-2 hover:bg-red-50 text-red-600 w-full text-left text-sm">
+                      <button onClick={() => { setOpenDropdown(null); handleDeleteAdmin(admin._id); }} className="flex items-center gap-2 px-4 py-2 hover:bg-red-50 text-red-600 w-full text-left text-sm">
                         <Trash2 size={14} /> Remove Admin
                       </button>
                     </div>

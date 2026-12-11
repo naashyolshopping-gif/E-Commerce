@@ -1,77 +1,88 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AdminLayout } from "./layout/AdminLayout";
 import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
-import Products from "./pages/Products";
-import Payments from "./pages/Payments";
-import Customers from "./pages/Customers"
-import Reports from "./pages/Reports"
-import Reviews from"./pages/Reviews"
-import Marketing from "./pages/Marketing";
-import Orders from "./pages/Orders";
-import Returns from "./pages/Returns";
-import Settings from "./pages/Settings";
-import VendorDashboard from "./pages/Vendors";
-import VendorDetail from "./pages/VendorDetail";
-import Warehouses from "./pages/Warehouses";
-import AdminUsers from "./pages/Adminusers";
-import Cms from "./pages/Cms";
-import Support from "./pages/Support";
-import DeliveryStatus from "./pages/Deliverystatus";
-import ReferralSystem from "./pages/Referralsystem";
-import Categories from "./pages/Categories";
-import Inventory from "./pages/Inventory";
-import Coupons from "./pages/Coupons";
-import Referrers from "./pages/Referrers";
-import NewsletterSubscribers from "./pages/NewsletterSubscribers";
-import TopOffers from "./pages/TopOffers";
 import { SocketProvider } from "./context/SocketContext";
+import { Toaster } from "./components/ui/sonner";
 
+// Route-level code splitting: load each admin page chunk on demand
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Products = lazy(() => import("./pages/Products"));
+const Payments = lazy(() => import("./pages/Payments"));
+const Customers = lazy(() => import("./pages/Customers"));
+const Reports = lazy(() => import("./pages/Reports"));
+const Reviews = lazy(() => import("./pages/Reviews"));
+const Marketing = lazy(() => import("./pages/Marketing"));
+const Orders = lazy(() => import("./pages/Orders"));
+const Returns = lazy(() => import("./pages/Returns"));
+const Settings = lazy(() => import("./pages/Settings"));
+const VendorDashboard = lazy(() => import("./pages/Vendors"));
+const VendorDetail = lazy(() => import("./pages/VendorDetail"));
+const Warehouses = lazy(() => import("./pages/Warehouses"));
+const AdminUsers = lazy(() => import("./pages/Adminusers"));
+const Cms = lazy(() => import("./pages/Cms"));
+const Support = lazy(() => import("./pages/Support"));
+const DeliveryStatus = lazy(() => import("./pages/Deliverystatus"));
+const ReferralSystem = lazy(() => import("./pages/Referralsystem"));
+const Categories = lazy(() => import("./pages/Categories"));
+const Inventory = lazy(() => import("./pages/Inventory"));
+const Coupons = lazy(() => import("./pages/Coupons"));
+const Referrers = lazy(() => import("./pages/Referrers"));
+const NewsletterSubscribers = lazy(() => import("./pages/NewsletterSubscribers"));
+const TopOffers = lazy(() => import("./pages/TopOffers"));
+
+function PageLoader() {
+  return (
+    <div className="flex items-center justify-center min-h-[50vh]">
+      <div className="flex items-center gap-3 text-sm text-gray-500">
+        <div className="h-5 w-5 rounded-full border-2 border-[#F7931A] border-t-transparent animate-spin" />
+        <span>Loading...</span>
+      </div>
+    </div>
+  );
+}
 
 function App() {
   return (
     <BrowserRouter>
+      <Toaster position="top-right" richColors />
       <SocketProvider>
         <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<Navigate to="/dashboard" />} />
 
-        <Route path="/login" element={<Login />} />
-        <Route path="/" element={<Navigate to="/dashboard" />} />
-
-        <Route element={<AdminLayout />}>
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/products" element={<Products />} />
-          <Route path="/payments" element={<Payments />} />
-          <Route path="/customers" element={<Customers/>}/>
-          <Route path="/reports" element={<Reports/>}/>
-          <Route path="/reviews" element={<Reviews/>}/>
-          <Route path="/marketing" element={<Marketing/>}/>
-          <Route path="/orders" element={<Orders/>}/>
-          <Route path="/orders/:id" element={<Navigate to="/orders" replace />} />
-          <Route path="/returns" element={<Returns/>}/>
-           <Route path="/settings" element={<Settings/>}/>
-           <Route path="/vendors"  element={<VendorDashboard/>}/>
-           <Route path="/vendors/:id" element={<VendorDetail />} />
-           <Route path="/vendors/:id/purchase-history" element={<VendorDetail initialTab="purchase-history" />} />
-           <Route path="/vendorsdetails/:id" element={<VendorDetail />} />
-           <Route path="/vendorsdetails/:id/payments" element={<VendorDetail initialTab="payments" />} />
-           <Route path="/vendorsdetails/:id/purchase-history" element={<VendorDetail initialTab="purchase-history" />} />
-           <Route path="/warehouses" element={<Warehouses />} />
-           <Route path="/admin-users"  element={<AdminUsers/>}/>
-           <Route path="/cms"  element={<Cms/>}/>
-           <Route path="/top-offers" element={<TopOffers />} />
-           <Route path="/delivery"  element={<DeliveryStatus/>}/>
-           <Route path="/referrals"  element={<ReferralSystem/>}/>
-           <Route path="/support"  element={<Support/>}/>
-           <Route path="/categories" element={<Categories/>}/>
-           <Route path="/inventory" element={<Inventory/>}/>
-           <Route path="/coupons" element={<Coupons/>}/>
-           <Route path="/referrers" element={<Referrers/>}/>
-           <Route path="/newsletter-subscribers" element={<NewsletterSubscribers/>}/>
-        
-        </Route>
-
-
-      </Routes>
+          <Route element={<AdminLayout />}>
+            <Route path="/dashboard" element={<Suspense fallback={<PageLoader />}><Dashboard /></Suspense>} />
+            <Route path="/products" element={<Suspense fallback={<PageLoader />}><Products /></Suspense>} />
+            <Route path="/payments" element={<Suspense fallback={<PageLoader />}><Payments /></Suspense>} />
+            <Route path="/customers" element={<Suspense fallback={<PageLoader />}><Customers /></Suspense>} />
+            <Route path="/reports" element={<Suspense fallback={<PageLoader />}><Reports /></Suspense>} />
+            <Route path="/reviews" element={<Suspense fallback={<PageLoader />}><Reviews /></Suspense>} />
+            <Route path="/marketing" element={<Suspense fallback={<PageLoader />}><Marketing /></Suspense>} />
+            <Route path="/orders" element={<Suspense fallback={<PageLoader />}><Orders /></Suspense>} />
+            <Route path="/orders/:id" element={<Navigate to="/orders" replace />} />
+            <Route path="/returns" element={<Suspense fallback={<PageLoader />}><Returns /></Suspense>} />
+            <Route path="/settings" element={<Suspense fallback={<PageLoader />}><Settings /></Suspense>} />
+            <Route path="/vendors" element={<Suspense fallback={<PageLoader />}><VendorDashboard /></Suspense>} />
+            <Route path="/vendors/:id" element={<Suspense fallback={<PageLoader />}><VendorDetail /></Suspense>} />
+            <Route path="/vendors/:id/purchase-history" element={<Suspense fallback={<PageLoader />}><VendorDetail initialTab="purchase-history" /></Suspense>} />
+            <Route path="/vendorsdetails/:id" element={<Suspense fallback={<PageLoader />}><VendorDetail /></Suspense>} />
+            <Route path="/vendorsdetails/:id/payments" element={<Suspense fallback={<PageLoader />}><VendorDetail initialTab="payments" /></Suspense>} />
+            <Route path="/vendorsdetails/:id/purchase-history" element={<Suspense fallback={<PageLoader />}><VendorDetail initialTab="purchase-history" /></Suspense>} />
+            <Route path="/warehouses" element={<Suspense fallback={<PageLoader />}><Warehouses /></Suspense>} />
+            <Route path="/admin-users" element={<Suspense fallback={<PageLoader />}><AdminUsers /></Suspense>} />
+            <Route path="/cms" element={<Suspense fallback={<PageLoader />}><Cms /></Suspense>} />
+            <Route path="/top-offers" element={<Suspense fallback={<PageLoader />}><TopOffers /></Suspense>} />
+            <Route path="/delivery" element={<Suspense fallback={<PageLoader />}><DeliveryStatus /></Suspense>} />
+            <Route path="/referrals" element={<Suspense fallback={<PageLoader />}><ReferralSystem /></Suspense>} />
+            <Route path="/support" element={<Suspense fallback={<PageLoader />}><Support /></Suspense>} />
+            <Route path="/categories" element={<Suspense fallback={<PageLoader />}><Categories /></Suspense>} />
+            <Route path="/inventory" element={<Suspense fallback={<PageLoader />}><Inventory /></Suspense>} />
+            <Route path="/coupons" element={<Suspense fallback={<PageLoader />}><Coupons /></Suspense>} />
+            <Route path="/referrers" element={<Suspense fallback={<PageLoader />}><Referrers /></Suspense>} />
+            <Route path="/newsletter-subscribers" element={<Suspense fallback={<PageLoader />}><NewsletterSubscribers /></Suspense>} />
+          </Route>
+        </Routes>
       </SocketProvider>
     </BrowserRouter>
   );

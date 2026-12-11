@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { ArrowRight, Star, Heart, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
+import { StarRating, formatRating } from "./StarRating";
 import { productsApi } from "@/services/api";
 
 export function FeaturedProductsSection() {
@@ -76,20 +77,9 @@ export function FeaturedProductsSection() {
                   {product.name}
                 </h3>
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="flex">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`size-3 ${
-                          i < Math.floor(product.rating)
-                            ? "fill-[var(--primary-color)] text-[var(--primary-color)]"
-                            : "text-muted dark:text-muted-foreground"
-                        }`}
-                      />
-                    ))}
-                  </div>
+                  <StarRating rating={product.rating} size="xs" />
                   <span className="text-xs text-muted-foreground">
-                    {product.rating} ({product.reviews})
+                    {formatRating(product.rating)} ({product.reviews || 0})
                   </span>
                 </div>
                 <div className="flex flex-wrap items-baseline gap-2 mb-3">

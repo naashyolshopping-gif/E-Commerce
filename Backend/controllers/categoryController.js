@@ -2,6 +2,7 @@ import asyncHandler from "express-async-handler";
 import mongoose from "mongoose";
 import Category from "../models/Category.js";
 import Product from "../models/Product.js";
+import cacheService from "../services/cacheService.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
 
@@ -63,6 +64,7 @@ export const createCategory = asyncHandler(async (req, res) => {
     await parent.save();
 
     const createdSub = parent.subCategories[parent.subCategories.length - 1];
+    cacheService.invalidateCategories();
 
     return res.status(201).json({
       success: true,
@@ -106,6 +108,8 @@ export const createCategory = asyncHandler(async (req, res) => {
     attributes: Array.isArray(req.body.attributes) ? req.body.attributes : [],
   });
 
+  cacheService.invalidateCategories();
+
   res.status(201).json({
     success: true,
     message: "Category created successfully",
@@ -118,6 +122,14 @@ export const createCategory = asyncHandler(async (req, res) => {
 export const getCategories = asyncHandler(async (req, res) => {
   const query = {};
   const includeDisabled = req.query.all === "true" || req.query.includeDisabled === "true";
+  const cacheKey = includeDisabled ? "all" : "active";
+  const cached = cacheService.get("categories", cacheKey);
+  if (cached) {
+    if (!includeDisabled) {
+      res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+    }
+    return res.json(cached);
+  }
   if (!includeDisabled) {
     query.isActive = { $ne: false };
   }
@@ -202,11 +214,16 @@ export const getCategories = asyncHandler(async (req, res) => {
     };
   });
 
-  res.json({
+  const payload = {
     success: true,
     count: enrichedCategories.length,
     data: enrichedCategories,
-  });
+  };
+  cacheService.set("categories", cacheKey, payload, 25000);
+  if (!includeDisabled) {
+    res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+  }
+  res.json(payload);
 });
 
 /* ================= GET CATEGORY BY ID ================= */
@@ -287,6 +304,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
 
     const updatedCategory = await category.save();
 
+    cacheService.invalidateCategories();
     return res.json({
       success: true,
       message: "Category updated successfully",
@@ -322,6 +340,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
         newParent.subCategories.push(sub);
         await newParent.save();
 
+        cacheService.invalidateCategories();
         return res.json({
           success: true,
           message: "Subcategory moved and updated successfully",
@@ -331,6 +350,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
     }
 
     await parent.save();
+    cacheService.invalidateCategories();
 
     return res.json({
       success: true,
@@ -363,6 +383,7 @@ export const deleteCategory = asyncHandler(async (req, res) => {
       });
     }
     await category.deleteOne();
+    cacheService.invalidateCategories();
     return res.json({
       success: true,
       message: "Category deleted successfully",
@@ -391,6 +412,7 @@ export const deleteCategory = asyncHandler(async (req, res) => {
     }
     parent.subCategories.pull({ _id: id });
     await parent.save();
+    cacheService.invalidateCategories();
     return res.json({
       success: true,
       message: "Subcategory deleted successfully",
@@ -434,6 +456,7 @@ export const toggleCategoryStatus = asyncHandler(async (req, res) => {
     }
 
     await category.save();
+    cacheService.invalidateCategories();
 
     return res.json({
       success: true,
@@ -455,6 +478,7 @@ export const toggleCategoryStatus = asyncHandler(async (req, res) => {
 
     sub.isActive = !sub.isActive;
     await parent.save();
+    cacheService.invalidateCategories();
 
     return res.json({
       success: true,

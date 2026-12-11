@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { getSocket, disconnectSocket, playNotificationSound } from "../services/socketService";
 import { SOCKET_EVENTS } from "../constants/socketEvents";
+import { clearAdminApiCache } from "../services/api";
 
 const SocketContext = createContext({
   socket: null,
@@ -56,6 +57,8 @@ export const SocketProvider = ({ children }) => {
             seenEventIdsRef.current.delete(first);
           }
         }
+        // Invalidate short-TTL GET cache before handler refetches live data
+        clearAdminApiCache();
         // Unwrap payload if it adheres to standard envelope { eventId, entityId, eventType, data }
         const unwrapped = payload && typeof payload === "object" && "data" in payload && "eventType" in payload
           ? payload.data

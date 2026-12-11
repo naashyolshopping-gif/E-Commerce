@@ -13,6 +13,7 @@ import {
 } from "../../services/socketService";
 import { SOCKET_EVENTS } from "../../constants/socketEvents";
 import { useAuth } from "./AuthContext";
+import { clearApiCache } from "../../services/api";
 
 interface SocketContextType {
   socket: Socket | null;
@@ -73,6 +74,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
       const wrappedHandler = (payload: any) => {
         try {
+          // Clear short-TTL public GET cache so real-time refetches always load fresh data
+          clearApiCache();
           const unwrapped =
             payload && typeof payload === "object" && "data" in payload && "eventType" in payload
               ? payload.data

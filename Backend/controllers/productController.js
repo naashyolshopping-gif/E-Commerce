@@ -58,31 +58,27 @@ const normalizeProductReferral = (raw) => {
   };
 };
 
-export const calculateModeRating = (reviews = []) => {
+export const calculateAverageRating = (reviews = []) => {
   if (!Array.isArray(reviews) || reviews.length === 0) {
     return { rating: 0, count: 0 };
   }
-  const freq = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let sum = 0;
   let count = 0;
   reviews.forEach((r) => {
-    const star = Math.round(Number(r?.rating));
-    if (star >= 1 && star <= 5) {
-      freq[star] = (freq[star] || 0) + 1;
+    const val = Number(r?.rating);
+    if (!Number.isNaN(val) && val >= 1 && val <= 5) {
+      sum += val;
       count++;
     }
   });
   if (count === 0) return { rating: 0, count: 0 };
+  const avg = Math.round((sum / count) * 10) / 10;
+  return { rating: avg, count };
+};
 
-  let maxFreq = 0;
-  let modeStar = 0;
-  // Ties prefer higher star rating
-  for (let s = 5; s >= 1; s--) {
-    if (freq[s] > maxFreq) {
-      maxFreq = freq[s];
-      modeStar = s;
-    }
-  }
-  return { rating: modeStar, count };
+export const calculateModeRating = (reviews = []) => {
+  // Unified with authoritative 1-decimal arithmetic average so cards and specs always agree
+  return calculateAverageRating(reviews);
 };
 
 export const COLOR_HEX_MAP = {
@@ -174,7 +170,7 @@ export const normalizeAttributeConfig = (rawAttributes = [], variants = []) => {
           valColorCode = COLOR_HEX_MAP[valStr.toLowerCase()] || "";
         } else if (valItem && typeof valItem === "object") {
           valStr = String(valItem.value || valItem.label || "").trim();
-          valLabel = String(valItem.label || valStr).trim();
+          valLabel = valStr;
           valImage = String(valItem.image || "").trim();
           valColorCode = String(valItem.colorCode || COLOR_HEX_MAP[valStr.toLowerCase()] || "").trim();
           valSecondary = String(valItem.secondaryColorCode || "").trim();
@@ -367,6 +363,14 @@ export const generateVariantsFromAttributes = ({
 
 // ── Get All Products ──
 export const getProducts = asyncHandler(async (req, res) => {
+  const cacheKey = req.originalUrl || JSON.stringify(req.query || {});
+  const cachedResp = cacheService.get("product_list", cacheKey);
+  if (cachedResp) {
+    if (req.query.includeInactive !== "true") {
+      res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+    }
+    return res.json(cachedResp);
+  }
 
   const {
     search,
@@ -525,23 +529,62 @@ export const getProducts = asyncHandler(async (req, res) => {
 
   const skip = (page - 1) * limit;
 
-  const products = await Product.find(filter)
-    .populate("category", "name")
-    .populate("variants.currentVendor", "storeName")
-    .sort(sort)
-    .skip(skip)
-    .limit(Number(limit));
+  const [products, total] = await Promise.all([
+    Product.find(filter)
+      .populate("category", "name")
+      .populate("variants.currentVendor", "storeName")
+      .sort(sort)
+      .skip(skip)
+      .limit(Number(limit))
+      .lean(),
+    Product.countDocuments(filter),
+  ]);
 
-  const total = await Product.countDocuments(filter);
+  if (products.length === 0) {
+    const emptyPayload = { products: [], total, page: Number(page), limit: Number(limit) };
+    cacheService.set("product_list", cacheKey, emptyPayload, 15000);
+    return res.json(emptyPayload);
+  }
 
-  // Compute dynamic mode ratings based on real reviews
+  // Batch-load reviews, targeted order purchase counts, and linked inventories in parallel
   const pIds = products.map((p) => p._id);
-  const Review = (await import("../models/Review.js")).default;
-  const dbReviews = await Review.find({
-    product: { $in: pIds },
-    isApproved: { $ne: false },
-    status: { $ne: "disabled" },
-  }).select("product rating").lean();
+  const invIds = products.map((doc) => doc.inventory).filter(Boolean);
+  const [{ default: Review }, { default: Order }] = await Promise.all([
+    import("../models/Review.js"),
+    import("../models/Order.js"),
+  ]);
+
+  const [dbReviews, orderPurchaseAgg, linkedInventories] = await Promise.all([
+    Review.find({
+      product: { $in: pIds },
+      isApproved: { $ne: false },
+      status: { $ne: "disabled" },
+    }).select("product rating").lean(),
+    Order.aggregate([
+      {
+        $match: {
+          $or: [{ orderStatus: "delivered" }, { paymentStatus: "paid" }],
+          status: { $ne: "cancelled" },
+          orderStatus: { $ne: "cancelled" },
+          "items.productId": { $in: pIds },
+        },
+      },
+      { $unwind: "$items" },
+      { $match: { "items.productId": { $in: pIds } } },
+      {
+        $group: {
+          _id: "$items.productId",
+          count: { $sum: { $ifNull: ["$items.quantity", 1] } },
+        },
+      },
+    ]),
+    Inventory.find({
+      $or: [
+        ...(invIds.length > 0 ? [{ _id: { $in: invIds } }] : []),
+        { product: { $in: pIds } },
+      ],
+    }).lean(),
+  ]);
 
   const reviewMap = new Map();
   dbReviews.forEach((r) => {
@@ -550,44 +593,17 @@ export const getProducts = asyncHandler(async (req, res) => {
     reviewMap.get(k).push(r);
   });
 
-  // Compute real completed purchases (100% completed: delivered/paid, not cancelled)
-  const Order = (await import("../models/Order.js")).default;
-  const completedOrders = await Order.find({
-    $or: [
-      { orderStatus: "delivered" },
-      { paymentStatus: "paid" },
-    ],
-    status: { $ne: "cancelled" },
-    orderStatus: { $ne: "cancelled" },
-  }).select("items.productId items.quantity").lean();
-
   const purchaseCountMap = new Map();
-  completedOrders.forEach((o) => {
-    if (Array.isArray(o.items)) {
-      o.items.forEach((item) => {
-        const pid = String(item.productId || "");
-        if (pid) {
-          purchaseCountMap.set(pid, (purchaseCountMap.get(pid) || 0) + (Number(item.quantity) || 1));
-        }
-      });
-    }
+  orderPurchaseAgg.forEach((row) => {
+    if (row?._id) purchaseCountMap.set(String(row._id), Number(row.count) || 0);
   });
 
-  // Batch-load linked inventories and authoritative VendorPayment totals (zero N+1 queries)
-  const productIds = products.map((doc) => doc._id);
-  const invIds = products.map((doc) => doc.inventory).filter(Boolean);
-  const linkedInventories = await Inventory.find({
-    $or: [
-      ...(invIds.length > 0 ? [{ _id: { $in: invIds } }] : []),
-      ...(productIds.length > 0 ? [{ product: { $in: productIds } }] : []),
-    ],
-  }).lean();
   const invById = new Map(linkedInventories.map((i) => [String(i._id), i]));
   const invByProductId = new Map(linkedInventories.filter((i) => i.product).map((i) => [String(i.product), i]));
 
   const payDescriptors = [];
   const productWithVal = products.map((doc) => {
-    const p = doc.toObject ? doc.toObject() : { ...doc };
+    const p = { ...doc };
     const linkedInv = (p.inventory && invById.get(String(p.inventory))) || invByProductId.get(String(p._id)) || null;
     const valuation = computeItemValuation(linkedInv, p);
     const skus = [
@@ -610,8 +626,9 @@ export const getProducts = asyncHandler(async (req, res) => {
   const paymentsMap = await computeAuthoritativePaymentsMap(payDescriptors);
 
   const enrichedProducts = productWithVal.map(({ p, valuation, linkedInv }) => {
-    const revs = [...(reviewMap.get(String(p._id)) || []), ...(p.reviews || [])];
-    const { rating, count } = calculateModeRating(revs);
+    // Use ONLY authoritative Review collection records (never double-count legacy embedded p.reviews)
+    const revs = reviewMap.get(String(p._id)) || [];
+    const { rating, count } = calculateAverageRating(revs);
     const payInfo = paymentsMap.get(String(p._id)) || {
       paidAmount: 0,
       pendingAmount: valuation.totalPurchasedValue,
@@ -619,6 +636,7 @@ export const getProducts = asyncHandler(async (req, res) => {
       paymentTransactionsCount: 0,
     };
     p.rating = rating;
+    p.averageRating = rating;
     p.numReviews = count;
     p.reviewsCount = count;
     p.salesCount = purchaseCountMap.get(String(p._id)) || 0;
@@ -640,12 +658,17 @@ export const getProducts = asyncHandler(async (req, res) => {
     return p;
   });
 
-  res.json({
+  const payload = {
     products: enrichedProducts,
     total,
     page: Number(page),
     limit: Number(limit),
-  });
+  };
+  cacheService.set("product_list", cacheKey, payload, 15000);
+  if (req.query.includeInactive !== "true") {
+    res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  }
+  res.json(payload);
 
 });
 
@@ -677,15 +700,11 @@ export const getProductById = asyncHandler(async (req, res) => {
     status: { $ne: "disabled" },
   }).select("product rating").lean();
 
-  const revs = [...dbReviews, ...(product.reviews || [])];
-  const { rating, count } = calculateModeRating(revs);
-  const avgRating = revs.length > 0
-    ? (revs.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / revs.length).toFixed(1)
-    : 0;
+  const { rating, count } = calculateAverageRating(dbReviews);
 
   const pObj = product.toObject ? product.toObject() : { ...product };
   pObj.rating = rating;
-  pObj.averageRating = Number(avgRating);
+  pObj.averageRating = rating;
   pObj.numReviews = count;
   pObj.reviewsCount = count;
 
@@ -806,7 +825,7 @@ export const getProductById = asyncHandler(async (req, res) => {
     totalUnitsSold,
     totalOrdersCount: productOrders.length,
     completedPurchases,
-    averageRating: Number(avgRating),
+    averageRating: rating,
     modeRating: rating,
     totalReviews: count,
     salesReport: salesByMonth.map(({ month, sales, revenue, orders }) => ({
@@ -863,24 +882,52 @@ export const getProductById = asyncHandler(async (req, res) => {
 });
 
 
+// ── Helper: Attach authoritative Review ratings to product lists ──
+const attachRatingsToProducts = async (products = []) => {
+  if (!Array.isArray(products) || products.length === 0) return [];
+  const Review = (await import("../models/Review.js")).default;
+  const pIds = products.map((p) => p._id);
+  const dbReviews = await Review.find({
+    product: { $in: pIds },
+    isApproved: { $ne: false },
+    status: { $ne: "disabled" },
+  }).select("product rating").lean();
+
+  const reviewMap = new Map();
+  dbReviews.forEach((r) => {
+    const k = String(r.product);
+    if (!reviewMap.has(k)) reviewMap.set(k, []);
+    reviewMap.get(k).push(r);
+  });
+
+  return products.map((p) => {
+    const obj = p.toObject ? p.toObject() : { ...p };
+    const { rating, count } = calculateAverageRating(reviewMap.get(String(obj._id)) || []);
+    obj.rating = rating;
+    obj.averageRating = rating;
+    obj.numReviews = count;
+    obj.reviewsCount = count;
+    return obj;
+  });
+};
+
 // ── Featured Products ──
 export const getFeaturedProducts = asyncHandler(async (req, res) => {
-
   const products = await Product.find({
     isActive: true,
     featured: true,
   })
     .populate("category", "name")
-    .limit(12);
+    .limit(12)
+    .lean();
 
-  res.json(products);
-
+  const enriched = await attachRatingsToProducts(products);
+  res.json(enriched);
 });
 
 
 // ── Offer Products ──
 export const getOffers = asyncHandler(async (req, res) => {
-
   const products = await Product.find({
     isActive: true,
     $or: [
@@ -889,10 +936,11 @@ export const getOffers = asyncHandler(async (req, res) => {
     ],
   })
     .populate("category", "name")
-    .limit(12);
+    .limit(12)
+    .lean();
 
-  res.json(products);
-
+  const enriched = await attachRatingsToProducts(products);
+  res.json(enriched);
 });
 
 

@@ -1324,7 +1324,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
             return {
               id: v.id || `val-${aIdx}-${vIdx}`,
               value: valStr,
-              label: String(v.label || valStr).trim(),
+              label: valStr,
               image: v.image || "",
               colorCode: v.colorCode || COLOR_HEX_MAP[valStr.toLowerCase()] || "",
               secondaryColorCode: v.secondaryColorCode || "",
@@ -1528,8 +1528,9 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   const handleAttributeFieldChange = (attrIndex, field, value) => {
     setProductAttributes(prev => {
       const updated = [...prev];
-      updated[attrIndex] = { ...updated[attrIndex], [field]: value };
-      if (field === "name" && !updated[attrIndex].label) {
+      const prevAttr = updated[attrIndex];
+      updated[attrIndex] = { ...prevAttr, [field]: value };
+      if (field === "name" && (!prevAttr.label || prevAttr.label === prevAttr.name)) {
         updated[attrIndex].label = value;
       }
       return updated;
@@ -1568,13 +1569,44 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   };
 
   const handleValueFieldChange = (attrIndex, valIndex, field, value) => {
+    let renamedMeta = null;
     setProductAttributes(prev => {
       const updated = [...prev];
-      const curVals = [...(updated[attrIndex].values || [])];
-      curVals[valIndex] = { ...curVals[valIndex], [field]: value };
-      updated[attrIndex] = { ...updated[attrIndex], values: curVals };
+      const targetAttr = updated[attrIndex];
+      const curVals = [...(targetAttr.values || [])];
+      const existingVal = curVals[valIndex] || {};
+      const nextVal = { ...existingVal, [field]: value };
+
+      if (field === "value") {
+        const oldStr = String(existingVal.value || "").trim();
+        const newStr = String(value || "").trim();
+        nextVal.label = value;
+
+        const oldAutoHex = COLOR_HEX_MAP[oldStr.toLowerCase()] || "";
+        const newAutoHex = COLOR_HEX_MAP[newStr.toLowerCase()] || "";
+        if (newAutoHex && (!existingVal.colorCode || existingVal.colorCode.toLowerCase() === oldAutoHex.toLowerCase())) {
+          nextVal.colorCode = newAutoHex;
+        }
+
+        if (targetAttr?.name && oldStr) {
+          renamedMeta = { attrName: targetAttr.name, oldStr, newStr: value };
+        }
+      }
+
+      curVals[valIndex] = nextVal;
+      updated[attrIndex] = { ...targetAttr, values: curVals };
       return updated;
     });
+
+    if (renamedMeta) {
+      setPreviewSelectedAttrs(prev => {
+        const curSel = prev[renamedMeta.attrName];
+        if (curSel && curSel.toLowerCase() === renamedMeta.oldStr.toLowerCase()) {
+          return { ...prev, [renamedMeta.attrName]: renamedMeta.newStr };
+        }
+        return prev;
+      });
+    }
   };
 
   const removeAttributeValue = (attrIndex, valIndex) => {
@@ -2493,7 +2525,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
               return {
                 id: v.id || `val-${aIdx}-${vIdx}`,
                 value: valStr,
-                label: String(v.label || valStr).trim(),
+                label: valStr,
                 image: v.image || "",
                 colorCode: v.colorCode || "",
                 secondaryColorCode: v.secondaryColorCode || "",
@@ -3788,7 +3820,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                                       )}
                                     </div>
                                     <span style={{ fontSize: 10, fontWeight: isSel ? 700 : 500, color: isSel ? "#c2410c" : "#374151", marginTop: 4 }}>
-                                      {val.label || val.value}
+                                      {val.value || val.label}
                                     </span>
                                   </button>
                                 );
@@ -3851,7 +3883,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                                       cursor: "pointer",
                                     }}
                                   >
-                                    {val.label || val.value}
+                                    {val.value || val.label}
                                   </button>
                                 );
                               })}
@@ -3879,7 +3911,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                                   >
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                                       <span style={{ fontSize: 13, fontWeight: 700, color: isSel ? "#ea580c" : "#111827" }}>
-                                        {val.label || val.value}
+                                        {val.value || val.label}
                                       </span>
                                       <span style={{ fontSize: 10, fontWeight: 700, color: "#16a34a", background: "#dcfce7", padding: "1px 6px", borderRadius: 4 }}>
                                         In Stock
@@ -3904,7 +3936,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                               >
                                 {attr.values.map((val, vIdx) => (
                                   <option key={vIdx} value={val.value}>
-                                    {val.label || val.value}
+                                    {val.value || val.label}
                                   </option>
                                 ))}
                               </select>
@@ -3963,7 +3995,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                                       cursor: "pointer",
                                     }}
                                   >
-                                    {val.label || val.value}
+                                    {val.value || val.label}
                                   </button>
                                 );
                               })}
@@ -3999,7 +4031,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                                       )}
                                     </div>
                                     <span style={{ fontSize: 12, fontWeight: 700, color: isSel ? "#ea580c" : "#111827" }}>
-                                      {val.label || val.value}
+                                      {val.value || val.label}
                                     </span>
                                   </button>
                                 );
