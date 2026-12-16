@@ -1355,7 +1355,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     dimUnit: product?.dimensions?.unit || "cm",
     fragile: Boolean(product?.fragile),
     packageSize: product?.packageSize || "",
-    status: product?.status === "approved" ? "Approved" : product?.status === "pending" ? "Pending" : "Out of Stock",
+    status: !product ? "Approved" : product?.status === "approved" ? "Approved" : product?.status === "pending" ? "Pending" : "Out of Stock",
   });
   const [images, setImages] = useState(() => {
     const raw = product?.images || (product?.image ? [product.image] : []);
@@ -2393,10 +2393,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       fragile: Boolean(draft?.fragile),
       packageSize: draft?.packageSize || "",
       description: draft?.description ?? item.description ?? prev.description,
-      status:
-        draft && draft.isActive === false
-          ? "Pending"
-          : (liveStockNum > 0 ? "Approved" : "Out of Stock"),
+      status: liveStockNum > 0 ? "Approved" : "Out of Stock",
     }));
 
     const sourceSpecs = Array.isArray(draft?.specifications) && draft.specifications.length > 0

@@ -40,6 +40,7 @@ export const buildProductDraftSnapshot = (productDoc, invDoc = null) => {
       : (p.originalPrice != null && Number(p.originalPrice) > derivedSelling ? Number(p.originalPrice) : null);
 
   return {
+    previousProductId: p._id ? String(p._id) : null,
     title: p.title || invDoc?.title || "",
     brand: p.brand || invDoc?.brand || "",
     category: p.category?._id || p.category || invDoc?.category || null,

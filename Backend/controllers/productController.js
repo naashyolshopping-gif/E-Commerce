@@ -1233,8 +1233,25 @@ export const createProduct = asyncHandler(async (req, res) => {
       ? Math.min(...activeVarVendorPrices)
       : resolvedPurchasePrice;
 
+  // If re-adding from a restored Inventory item that preserved its previous Product ID,
+  // reuse that ObjectId (when free) so CMS Featured Products, Reviews, Wishlists & links reconnect seamlessly.
+  let preservedProductId = null;
+  const candidatePrevId = inventoryDoc?.savedProductDraft?.previousProductId;
+  if (candidatePrevId && mongoose.Types.ObjectId.isValid(candidatePrevId)) {
+    const idTaken = await Product.exists({ _id: candidatePrevId });
+    if (!idTaken) {
+      preservedProductId = new mongoose.Types.ObjectId(candidatePrevId);
+    }
+  }
+
   const productData = {
     ...req.body,
+    ...(preservedProductId ? { _id: preservedProductId } : {}),
+    isActive: req.body.isActive !== undefined ? Boolean(req.body.isActive) : true,
+    featured:
+      req.body.featured !== undefined
+        ? Boolean(req.body.featured)
+        : Boolean(inventoryDoc?.savedProductDraft?.featured),
     images: productImages,
     title,
     brand: brand || inventoryDoc?.brand || "Generic",
