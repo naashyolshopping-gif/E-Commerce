@@ -108,6 +108,37 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
     );
   });
 
+  // Lookup map of historical vendor purchase unit prices (from explicit vendor_purchase records only)
+  // Used strictly as a fallback for legacy records created before Inventory.purchaseCost was separated.
+  const histPriceByInvId = new Map();
+  const histPriceByProdId = new Map();
+  const histPriceBySku = new Map();
+  for (const h of purchaseHistoryDocs) {
+    if (h.purchaseStatus === "cancelled") continue;
+    const uPrice = Number(h.unitPrice);
+    if (!Number.isFinite(uPrice) || uPrice < 0) continue;
+    if (h.source === "vendor_purchase" || uPrice > 0) {
+      const iid = getStrId(h.inventory);
+      const pid = getStrId(h.product);
+      const skuKey = String(h.parentSku || h.sku || "").trim().toLowerCase();
+      if (iid && !histPriceByInvId.has(iid)) histPriceByInvId.set(iid, uPrice);
+      if (pid && !histPriceByProdId.has(pid)) histPriceByProdId.set(pid, uPrice);
+      if (skuKey && !histPriceBySku.has(skuKey)) histPriceBySku.set(skuKey, uPrice);
+    }
+  }
+
+  const resolveHistoricalPurchasePrice = ({ inventoryId, productId, skus = [] }) => {
+    const iid = getStrId(inventoryId);
+    if (iid && histPriceByInvId.has(iid)) return histPriceByInvId.get(iid);
+    const pid = getStrId(productId);
+    if (pid && histPriceByProdId.has(pid)) return histPriceByProdId.get(pid);
+    for (const s of skus) {
+      const k = String(s || "").trim().toLowerCase();
+      if (k && histPriceBySku.has(k)) return histPriceBySku.get(k);
+    }
+    return null;
+  };
+
   // 2. Identify inventory-only items belonging to this vendor (not yet linked to a Product)
   const inventoryOnlyItems = allInventories
     .filter((inv) => {
@@ -136,6 +167,17 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
       );
       const purchasedQty = Number(inv.purchasedStock || initialIntake?.units || inv.currentStock || 0);
       const receivedQty = Number(inv.receivedStock || inv.currentStock || purchasedQty || 0);
+      // Strictly use vendor purchaseCost (never selling price inv.price)
+      const histPrice = resolveHistoricalPurchasePrice({
+        inventoryId: inv._id,
+        skus: [inv.sku],
+      });
+      const purchasePrice =
+        inv.purchaseCost !== null && inv.purchaseCost !== undefined && Number(inv.purchaseCost) >= 0
+          ? Number(inv.purchaseCost)
+          : histPrice != null
+            ? histPrice
+            : 0;
       return {
         _id: inv._id,
         id: inv._id,
@@ -145,7 +187,9 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
         category: inv.categoryName || inv.category,
         subCategory: inv.subCategory || "",
         warehouse: inv.warehouse || "Central Warehouse",
-        price: Number(inv.price || 0),
+        price: purchasePrice,
+        purchasePrice,
+        sellingPrice: Number(inv.price || 0),
         stock: Number(inv.currentStock || 0),
         purchasedStock: purchasedQty,
         purchasedQty,
@@ -154,10 +198,14 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
         description: inv.description || "",
         images: inv.images || [],
         movements: inv.movements || [],
-        variants: [],
+        variants: Array.isArray(inv.variants) ? inv.variants : [],
+        attributes: Array.isArray(inv.attributes) ? inv.attributes : [],
         sku: inv.sku || "",
         isInventoryItem: true,
         inventoryId: inv._id.toString(),
+        deletedFromInventory: Boolean(inv.deletedFromInventory),
+        deletedFromInventoryAt: inv.deletedFromInventoryAt || null,
+        hasSavedProductDraft: Boolean(inv.savedProductDraft),
         createdAt: inv.createdAt,
       };
     });
@@ -166,6 +214,29 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
   const normalizedItems = [];
   for (const p of vendorProducts) {
     const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : [];
+    const matchingInv = allInventories.find(
+      (inv) =>
+        (p.inventory && String(inv._id) === String(p.inventory)) ||
+        (inv.product && String(inv.product) === String(p._id)) ||
+        (inv.sku && (inv.sku === p.sku || variants.some((v) => v.sku === inv.sku)))
+    );
+
+    const histPrice = resolveHistoricalPurchasePrice({
+      inventoryId: matchingInv?._id || p.inventory,
+      productId: p._id,
+      skus: [matchingInv?.sku, p.sku, ...variants.map((v) => v.sku)],
+    });
+
+    // Authoritative vendor purchase cost fallback (NEVER customer sellingPrice)
+    const productPurchaseFallback =
+      matchingInv && matchingInv.purchaseCost !== null && matchingInv.purchaseCost !== undefined && Number(matchingInv.purchaseCost) >= 0
+        ? Number(matchingInv.purchaseCost)
+        : p.purchasePrice !== null && p.purchasePrice !== undefined && Number(p.purchasePrice) >= 0
+          ? Number(p.purchasePrice)
+          : histPrice != null
+            ? histPrice
+            : 0;
+
     let totalStock = 0;
     let variantValueFils = 0;
     let minPrice = Infinity;
@@ -173,33 +244,31 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
 
     if (variants.length > 0) {
       for (const v of variants) {
-        const vStock = Number(v.currentStock || 0);
-        const vPrice = Number(v.sellingPrice != null ? v.sellingPrice : p.price || 0);
+        const isActive = v.isActive !== false;
+        const vStock = isActive ? Math.max(0, Number(v.currentStock || 0)) : 0;
+        const vPurchasePrice =
+          v.currentVendorPrice !== null && v.currentVendorPrice !== undefined && Number(v.currentVendorPrice) >= 0
+            ? Number(v.currentVendorPrice)
+            : productPurchaseFallback;
         totalStock += vStock;
-        variantValueFils += toFils(vPrice) * vStock;
-        if (vPrice < minPrice) minPrice = vPrice;
-        if (vPrice > maxPrice) maxPrice = vPrice;
+        variantValueFils += toFils(vPurchasePrice) * vStock;
+        if (isActive) {
+          if (vPurchasePrice < minPrice) minPrice = vPurchasePrice;
+          if (vPurchasePrice > maxPrice) maxPrice = vPurchasePrice;
+        }
       }
     } else {
-      const pPrice = Number(p.price || 0);
-      const pStock = Number(p.stock ?? p.currentStock ?? 0);
+      const pStock = Math.max(0, Number(matchingInv?.currentStock ?? p.stock ?? p.currentStock ?? 0));
       totalStock = pStock;
-      variantValueFils = toFils(pPrice) * pStock;
-      minPrice = pPrice;
-      maxPrice = pPrice;
+      variantValueFils = toFils(productPurchaseFallback) * pStock;
+      minPrice = productPurchaseFallback;
+      maxPrice = productPurchaseFallback;
     }
 
     if (minPrice === Infinity) {
-      minPrice = Number(p.price || 0);
-      maxPrice = Number(p.price || 0);
+      minPrice = productPurchaseFallback;
+      maxPrice = productPurchaseFallback;
     }
-
-    const matchingInv = allInventories.find(
-      (inv) =>
-        (p.inventory && String(inv._id) === String(p.inventory)) ||
-        (inv.product && String(inv.product) === String(p._id)) ||
-        (inv.sku && (inv.sku === p.sku || variants.some((v) => v.sku === inv.sku)))
-    );
 
     const purchasedQty = Number(
       p.purchasedStock > 0
@@ -217,12 +286,12 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
         : purchasedQty
     );
 
-    // Calculate total purchase cost using integer fils
+    // Calculate total purchase cost using integer fils (strictly from vendor purchase price)
     let productTotalFils = variantValueFils;
     if (purchasedQty > 0 && totalStock > 0 && purchasedQty !== totalStock) {
       const avgUnitFils = Math.round(variantValueFils / totalStock);
       productTotalFils = avgUnitFils * purchasedQty;
-    } else if (purchasedQty > 0 && totalStock === 0 && minPrice > 0) {
+    } else if (purchasedQty > 0 && totalStock === 0 && minPrice >= 0) {
       productTotalFils = toFils(minPrice) * purchasedQty;
     }
 
@@ -241,6 +310,13 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
         ? `AED ${minPrice.toFixed(2)}`
         : `AED ${minPrice.toFixed(2)} - AED ${maxPrice.toFixed(2)}`;
 
+    const primarySellingPrice = Number(
+      (variants.find((v) => v.isActive !== false) || variants[0])?.sellingPrice ??
+        p.offerPrice ??
+        p.originalPrice ??
+        0
+    );
+
     normalizedItems.push({
       _id: p._id,
       id: p._id,
@@ -252,6 +328,8 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
       inventoryId: matchingInv ? matchingInv._id.toString() : getStrId(p.inventory),
       productId: p._id.toString(),
       price: minPrice,
+      purchasePrice: minPrice,
+      sellingPrice: primarySellingPrice,
       priceDisplay,
       minPrice,
       maxPrice,
@@ -276,24 +354,75 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
           ? p.movements
           : matchingInv?.movements || [],
       isInventoryItem: false,
+      deletedFromInventory: Boolean(matchingInv?.deletedFromInventory),
+      deletedFromInventoryAt: matchingInv?.deletedFromInventoryAt || null,
+      hasSavedProductDraft: Boolean(matchingInv?.savedProductDraft),
       createdAt: p.createdAt,
     });
   }
 
   for (const inv of inventoryOnlyItems) {
-    const invTotalFils = toFils(inv.price) * (inv.purchasedQty || 0);
+    const invVars = Array.isArray(inv.variants) && inv.variants.length > 0 ? inv.variants : [];
+    let minInvPrice = inv.purchasePrice;
+    let maxInvPrice = inv.purchasePrice;
+    let invTotalFils = toFils(inv.purchasePrice) * (inv.purchasedQty || 0);
+    const invAllSkus = new Set([inv.sku].filter(Boolean).map((s) => String(s).trim().toLowerCase()));
+
+    if (invVars.length > 0) {
+      let varStockSum = 0;
+      let varCostFilsSum = 0;
+      let minP = Infinity;
+      let maxP = -Infinity;
+      for (const v of invVars) {
+        if (v.sku) invAllSkus.add(String(v.sku).trim().toLowerCase());
+        const isActive = v.isActive !== false;
+        const vStock = isActive ? Math.max(0, Number(v.currentStock || 0)) : 0;
+        const vCost =
+          v.currentVendorPrice != null && v.currentVendorPrice !== "" && Number(v.currentVendorPrice) >= 0
+            ? Number(v.currentVendorPrice)
+            : inv.purchasePrice;
+        varStockSum += vStock;
+        varCostFilsSum += toFils(vCost) * vStock;
+        if (isActive) {
+          if (vCost < minP) minP = vCost;
+          if (vCost > maxP) maxP = vCost;
+        }
+      }
+      if (minP !== Infinity) {
+        minInvPrice = minP;
+        maxInvPrice = maxP;
+      }
+      if (varStockSum > 0) {
+        invTotalFils = varCostFilsSum;
+        if (inv.purchasedQty > 0 && inv.purchasedQty !== varStockSum) {
+          invTotalFils = Math.round(varCostFilsSum / varStockSum) * inv.purchasedQty;
+        }
+      } else if (inv.purchasedQty > 0) {
+        invTotalFils = toFils(minInvPrice) * inv.purchasedQty;
+      }
+    }
+
+    const invPriceDisplay =
+      minInvPrice === maxInvPrice
+        ? `AED ${minInvPrice.toFixed(2)}`
+        : `AED ${minInvPrice.toFixed(2)} - AED ${maxInvPrice.toFixed(2)}`;
+
     normalizedItems.push({
       _id: inv._id,
       id: inv._id,
       name: String(inv.title || "Product"),
       sku: String(inv.sku || ""),
-      allSkus: new Set([inv.sku].filter(Boolean).map((s) => String(s).trim().toLowerCase())),
+      parentSku: String(inv.sku || ""),
+      variantCount: invVars.length,
+      allSkus: invAllSkus,
       inventoryId: inv._id.toString(),
       productId: "",
-      price: inv.price,
-      priceDisplay: `AED ${inv.price.toFixed(2)}`,
-      minPrice: inv.price,
-      maxPrice: inv.price,
+      price: minInvPrice,
+      purchasePrice: minInvPrice,
+      sellingPrice: inv.sellingPrice,
+      priceDisplay: invPriceDisplay,
+      minPrice: minInvPrice,
+      maxPrice: maxInvPrice,
       stock: inv.stock,
       purchasedQty: inv.purchasedQty,
       purchasedStock: inv.purchasedQty,
@@ -303,12 +432,15 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
       warehouse: inv.warehouse,
       category: typeof inv.category === "object" && inv.category !== null ? inv.category.name || "General" : inv.category || "General",
       subCategory: inv.subCategory || "",
-      variants: [],
-      attributes: [],
+      variants: invVars,
+      attributes: Array.isArray(inv.attributes) ? inv.attributes : [],
       images: inv.images || [],
       description: inv.description || "",
       movements: inv.movements || [],
       isInventoryItem: true,
+      deletedFromInventory: Boolean(inv.deletedFromInventory),
+      deletedFromInventoryAt: inv.deletedFromInventoryAt || null,
+      hasSavedProductDraft: Boolean(inv.hasSavedProductDraft),
       createdAt: inv.createdAt,
     });
   }
@@ -443,6 +575,8 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
       parentSku: it.parentSku || it.sku,
       variantCount: it.variantCount || (Array.isArray(it.variants) ? it.variants.length : 0),
       price: it.price,
+      purchasePrice: it.purchasePrice ?? it.price,
+      sellingPrice: it.sellingPrice ?? 0,
       priceDisplay: it.priceDisplay,
       minPrice: it.minPrice,
       maxPrice: it.maxPrice,
@@ -467,6 +601,9 @@ export const computeVendorFinancials = async (vendorId, { skipCache = false } = 
       movements: it.movements,
       isInventoryItem: it.isInventoryItem,
       inventoryId: it.inventoryId,
+      deletedFromInventory: Boolean(it.deletedFromInventory),
+      deletedFromInventoryAt: it.deletedFromInventoryAt || null,
+      hasSavedProductDraft: Boolean(it.hasSavedProductDraft),
     };
   });
 

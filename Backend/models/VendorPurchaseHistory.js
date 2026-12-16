@@ -212,7 +212,7 @@ const vendorPurchaseHistorySchema = new mongoose.Schema(
     },
     source: {
       type: String,
-      enum: ["vendor_purchase", "inventory_adjust"],
+      enum: ["vendor_purchase", "inventory_adjust", "inventory_create"],
       required: true,
     },
     reason: {

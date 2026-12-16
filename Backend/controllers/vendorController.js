@@ -1,8 +1,10 @@
+import mongoose from "mongoose";
 import Vendor from "../models/Vendor.js";
 import User from "../models/User.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import Inventory from "../models/Inventory.js";
+import Category from "../models/Category.js";
 import Warehouse from "../models/Warehouse.js";
 import VendorPayment from "../models/VendorPayment.js";
 import VendorPurchaseHistory from "../models/VendorPurchaseHistory.js";
@@ -13,7 +15,11 @@ import {
   fromFils,
   roundMoney,
 } from "../services/vendorFinancialService.js";
-import { buildMovementEntry, calculateStockStatus } from "../services/stockService.js";
+import {
+  buildMovementEntry,
+  calculateStockStatus,
+  syncInventoryDeltaToLinkedProducts,
+} from "../services/stockService.js";
 import {
   notifyVendorPaymentRecorded,
   notifyVendorPaymentReversed,
@@ -873,16 +879,289 @@ export const getVendorPurchaseHistory = async (req, res) => {
       return res.status(404).json({ message: "Vendor not found." });
     }
 
-    const history = await VendorPurchaseHistory.find({ vendor: vendorId })
-      .sort({ purchaseDate: -1, createdAt: -1 })
-      .lean();
+    const escapeRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const vendorNameClean = String(vendor.storeName || vendor.name || "").trim();
 
+    // Load existing history, vendor inventories, products, and valid payments in parallel
+    const [existingHistory, vendorInventories, vendorProducts, vendorPayments] = await Promise.all([
+      VendorPurchaseHistory.find({ vendor: vendor._id })
+        .sort({ purchaseDate: -1, createdAt: -1 })
+        .lean(),
+      Inventory.find({
+        $or: [
+          { vendor: vendor._id },
+          ...(vendorNameClean ? [{ brand: { $regex: new RegExp(`^${escapeRx(vendorNameClean)}$`, "i") } }] : []),
+        ],
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
+      Product.find({
+        $or: [
+          { vendor: vendor._id },
+          ...(vendorNameClean ? [{ brand: { $regex: new RegExp(`^${escapeRx(vendorNameClean)}$`, "i") } }] : []),
+        ],
+      }).lean(),
+      VendorPayment.find({
+        vendor: vendor._id,
+        isReversal: { $ne: true },
+        status: { $nin: ["Reversed", "Cancelled", "Failed"] },
+      }).lean(),
+    ]);
+
+    const productById = new Map();
+    const productByInvId = new Map();
+    for (const p of vendorProducts) {
+      productById.set(String(p._id), p);
+      if (p.inventory) productByInvId.set(String(p.inventory), p);
+    }
+
+    // Idempotent self-healing backfill for any vendor Inventory item missing its initial purchase record
+    const newBackfillDocs = [];
+    for (const inv of vendorInventories) {
+      const invIdStr = String(inv._id);
+      const invSkuLower = String(inv.sku || "").trim().toLowerCase();
+      const linkedProd =
+        (inv.product && productById.get(String(inv.product))) ||
+        productByInvId.get(invIdStr) ||
+        null;
+
+      const relatedHistory = existingHistory.filter((h) => {
+        const hInv = h.inventory ? String(h.inventory) : "";
+        const hProd = h.product ? String(h.product) : "";
+        const hParentSku = String(h.parentSku || "").trim().toLowerCase();
+        const hSku = String(h.sku || "").trim().toLowerCase();
+        if (hInv && hInv === invIdStr) return true;
+        if (linkedProd && hProd && hProd === String(linkedProd._id)) return true;
+        if (invSkuLower && (hParentSku === invSkuLower || hSku === invSkuLower)) return true;
+        return false;
+      });
+
+      const hasInitialEntry = relatedHistory.some(
+        (h) => h.source === "vendor_purchase" || h.source === "inventory_create"
+      );
+      if (hasInitialEntry) continue;
+
+      const adjustedUnitsAlreadyLogged = relatedHistory
+        .filter((h) => h.source === "inventory_adjust" && h.purchaseStatus !== "cancelled")
+        .reduce((sum, h) => sum + (Number(h.purchasedQuantity || h.quantity) || 0), 0);
+
+      const basePurchasedQty = Math.max(
+        0,
+        Number(inv.purchasedStock || inv.receivedStock || inv.currentStock || 0) - adjustedUnitsAlreadyLogged
+      );
+      if (basePurchasedQty <= 0) continue;
+
+      // Resolve variants (Inventory variants first if product not linked yet, else Product variants)
+      const sourceVariants =
+        Array.isArray(inv.variants) && inv.variants.length > 0
+          ? inv.variants
+          : Array.isArray(linkedProd?.variants) && linkedProd.variants.length > 0
+            ? linkedProd.variants
+            : [];
+
+      const fallbackCost =
+        inv.purchaseCost != null && Number(inv.purchaseCost) >= 0
+          ? Number(inv.purchaseCost)
+          : linkedProd?.purchasePrice != null && Number(linkedProd.purchasePrice) >= 0
+            ? Number(linkedProd.purchasePrice)
+            : 0;
+
+      const lineItems = sourceVariants
+        .filter((v) => v.isActive !== false && Number(v.currentStock || 0) > 0)
+        .map((v) => {
+          const vQty = Number(v.currentStock || 0);
+          const vCost =
+            v.currentVendorPrice != null && Number(v.currentVendorPrice) >= 0
+              ? roundMoney(v.currentVendorPrice)
+              : roundMoney(fallbackCost);
+          return {
+            variantId: v._id || null,
+            sku: String(v.sku || ""),
+            attributes: Array.isArray(v.attributes) ? v.attributes : [],
+            purchasedQuantity: vQty,
+            receivedQuantity: vQty,
+            unitCost: vCost,
+            subtotal: roundMoney(vQty * vCost),
+          };
+        });
+
+      const lineItemsQtySum = lineItems.reduce((s, li) => s + li.purchasedQuantity, 0);
+      const lineItemsCostSum = roundMoney(lineItems.reduce((s, li) => s + li.subtotal, 0));
+
+      let totalCost = roundMoney(basePurchasedQty * fallbackCost);
+      if (lineItems.length > 0 && lineItemsQtySum > 0) {
+        if (lineItemsQtySum === basePurchasedQty) {
+          totalCost = lineItemsCostSum;
+        } else {
+          totalCost = roundMoney((lineItemsCostSum / lineItemsQtySum) * basePurchasedQty);
+        }
+      }
+      const unitPrice = basePurchasedQty > 0 ? roundMoney(totalCost / basePurchasedQty) : roundMoney(fallbackCost);
+
+      // Determine source & initial payment amount from initial movement
+      const initialMov = (inv.movements || []).find((m) => m.type === "in");
+      const isVendorPurchaseOrigin =
+        initialMov?.movementCategory === "purchase_received" ||
+        String(initialMov?.reason || "").toLowerCase().includes("supplier shipment from " + vendorNameClean.toLowerCase());
+      const initialPaid = Math.max(0, roundMoney(initialMov?.paymentAmount || 0));
+
+      try {
+        const createdDoc = await VendorPurchaseHistory.create({
+          vendor: vendor._id,
+          vendorName: vendorNameClean || "Vendor",
+          inventory: inv._id,
+          product: linkedProd?._id || null,
+          productName: inv.title || linkedProd?.title || "Product",
+          sku: inv.sku || "",
+          parentSku: inv.sku || "",
+          lineItems: lineItemsQtySum === basePurchasedQty ? lineItems : [],
+          warehouse: inv.warehouse || "Central Warehouse",
+          quantity: basePurchasedQty,
+          purchasedQuantity: basePurchasedQty,
+          receivedQuantity: basePurchasedQty,
+          receipts: [
+            {
+              quantity: basePurchasedQty,
+              warehouse: inv.warehouse || "Central Warehouse",
+              receivedAt: inv.createdAt || new Date(),
+              receivedBy: initialMov?.by || "Admin User",
+              notes: initialMov?.notes || "",
+            },
+          ],
+          unitPrice,
+          totalCost,
+          currency: "AED",
+          paymentAmount: initialPaid,
+          paymentMethod: initialMov?.paymentMethod || "Bank Transfer",
+          purchaseStatus: "received",
+          source: isVendorPurchaseOrigin ? "vendor_purchase" : "inventory_create",
+          reason: initialMov?.reason || (isVendorPurchaseOrigin ? "Vendor product purchase" : "Initial inventory intake"),
+          notes: initialMov?.notes || "",
+          recordedBy: initialMov?.by || "Admin User",
+          purchaseDate: inv.createdAt || new Date(),
+        });
+        newBackfillDocs.push(createdDoc.toObject());
+      } catch (bfErr) {
+        console.error("VendorPurchaseHistory backfill skipped for", inv.sku, bfErr.message);
+      }
+    }
+
+    const historyRaw =
+      newBackfillDocs.length > 0
+        ? await VendorPurchaseHistory.find({ vendor: vendor._id })
+            .sort({ purchaseDate: -1, createdAt: -1 })
+            .lean()
+        : existingHistory;
+
+    // Build authoritative paid-per-item lookup from verified VendorPayment transactions
+    const paidByPurchaseId = new Map();
+    const paidByInvId = new Map();
+    const paidByProdId = new Map();
+    const paidBySku = new Map();
+    const addToMap = (map, key, fils) => {
+      if (!key || fils <= 0) return;
+      map.set(key, (map.get(key) || 0) + fils);
+    };
+    for (const pm of vendorPayments) {
+      const allocs = Array.isArray(pm.allocations) && pm.allocations.length > 0 ? pm.allocations : null;
+      if (allocs) {
+        for (const a of allocs) {
+          const f = toFils(a.amount);
+          if (a.purchaseId) addToMap(paidByPurchaseId, String(a.purchaseId), f);
+          else if (a.inventoryId) addToMap(paidByInvId, String(a.inventoryId), f);
+          else if (a.productId) addToMap(paidByProdId, String(a.productId), f);
+          else if (a.sku) addToMap(paidBySku, String(a.sku).trim().toLowerCase(), f);
+        }
+      } else {
+        const f = toFils(pm.amount);
+        if (pm.purchase) addToMap(paidByPurchaseId, String(pm.purchase), f);
+        else if (pm.inventory) addToMap(paidByInvId, String(pm.inventory), f);
+        else if (pm.product) addToMap(paidByProdId, String(pm.product), f);
+        else if (pm.sku) addToMap(paidBySku, String(pm.sku).trim().toLowerCase(), f);
+      }
+    }
+
+    // Track remaining item-level payment pool so multiple purchase rows for the same inventory don't double-count payments
+    const invPoolRemaining = new Map(paidByInvId);
+    const prodPoolRemaining = new Map(paidByProdId);
+    const skuPoolRemaining = new Map(paidBySku);
+
+    // Enrich chronologically oldest-first for FIFO payment attribution, then restore newest-first order
+    const chronoEntries = [...historyRaw].reverse();
+    const enrichedMap = new Map();
+
+    for (const h of chronoEntries) {
+      const hIdStr = String(h._id);
+      const hCostFils = toFils(h.totalCost);
+      let paidFils = paidByPurchaseId.get(hIdStr) || 0;
+
+      if (h.purchaseStatus !== "cancelled") {
+        const needFils = Math.max(0, hCostFils - paidFils);
+        if (needFils > 0 && h.inventory) {
+          const invKey = String(h.inventory);
+          const avail = invPoolRemaining.get(invKey) || 0;
+          const take = Math.min(needFils, avail);
+          if (take > 0) {
+            paidFils += take;
+            invPoolRemaining.set(invKey, avail - take);
+          }
+        }
+        const needAfterInv = Math.max(0, hCostFils - paidFils);
+        if (needAfterInv > 0 && h.product) {
+          const prodKey = String(h.product);
+          const avail = prodPoolRemaining.get(prodKey) || 0;
+          const take = Math.min(needAfterInv, avail);
+          if (take > 0) {
+            paidFils += take;
+            prodPoolRemaining.set(prodKey, avail - take);
+          }
+        }
+        const needAfterProd = Math.max(0, hCostFils - paidFils);
+        const skuKey = String(h.parentSku || h.sku || "").trim().toLowerCase();
+        if (needAfterProd > 0 && skuKey) {
+          const avail = skuPoolRemaining.get(skuKey) || 0;
+          const take = Math.min(needAfterProd, avail);
+          if (take > 0) {
+            paidFils += take;
+            skuPoolRemaining.set(skuKey, avail - take);
+          }
+        }
+      }
+
+      const effectivePaid = paidFils > 0 ? fromFils(paidFils) : Number(h.paymentAmount || 0);
+      const pendingAmount =
+        h.purchaseStatus === "cancelled"
+          ? 0
+          : fromFils(Math.max(0, hCostFils - toFils(effectivePaid)));
+
+      const lineItemCosts = (Array.isArray(h.lineItems) ? h.lineItems : [])
+        .map((li) => Number(li.unitCost))
+        .filter((n) => Number.isFinite(n) && n >= 0);
+      const minUnitCost = lineItemCosts.length > 0 ? Math.min(...lineItemCosts) : Number(h.unitPrice || 0);
+      const maxUnitCost = lineItemCosts.length > 0 ? Math.max(...lineItemCosts) : Number(h.unitPrice || 0);
+      const unitPriceDisplay =
+        minUnitCost === maxUnitCost
+          ? `AED ${minUnitCost.toFixed(2)}/unit`
+          : `AED ${minUnitCost.toFixed(2)} – AED ${maxUnitCost.toFixed(2)}/unit`;
+
+      enrichedMap.set(hIdStr, {
+        ...h,
+        paidAmount: effectivePaid,
+        pendingAmount,
+        unitPriceDisplay,
+      });
+    }
+
+    const history = historyRaw.map((h) => enrichedMap.get(String(h._id)) || h);
     const activeHistory = history.filter((h) => h.purchaseStatus !== "cancelled");
     const totalEntries = activeHistory.length;
     const totalUnits = activeHistory.reduce((sum, h) => sum + (Number(h.purchasedQuantity || h.quantity) || 0), 0);
     const totalReceivedUnits = activeHistory.reduce((sum, h) => sum + (Number(h.receivedQuantity ?? h.quantity) || 0), 0);
-    const totalCost = fromFils(activeHistory.reduce((sum, h) => sum + toFils(h.totalCost), 0));
-    const totalPaid = fromFils(activeHistory.reduce((sum, h) => sum + toFils(h.paymentAmount), 0));
+    const totalCostFils = activeHistory.reduce((sum, h) => sum + toFils(h.totalCost), 0);
+    const totalCost = fromFils(totalCostFils);
+    const totalPaidAtPurchase = fromFils(activeHistory.reduce((sum, h) => sum + toFils(h.paymentAmount), 0));
+    const totalPaid = fromFils(activeHistory.reduce((sum, h) => sum + toFils(h.paidAmount ?? h.paymentAmount), 0));
+    const totalPending = fromFils(activeHistory.reduce((sum, h) => sum + toFils(h.pendingAmount), 0));
 
     res.status(200).json({
       success: true,
@@ -894,9 +1173,12 @@ export const getVendorPurchaseHistory = async (req, res) => {
         totalReceivedUnits,
         totalCost,
         totalPaid,
+        totalPaidAtPurchase,
+        totalPending,
       },
     });
   } catch (error) {
+    console.error("getVendorPurchaseHistory error:", error);
     res.status(500).json({ message: "Server error.", error: error.message });
   }
 };
@@ -972,6 +1254,16 @@ export const receiveVendorPurchaseStock = async (req, res) => {
           })
         );
         await inv.save();
+
+        // Sync received stock directly to linked Product and its Variants
+        await syncInventoryDeltaToLinkedProducts({
+          inventoryItem: inv,
+          type: "in",
+          qty: receiveQty,
+          delta: receiveQty,
+          variantId: req.body.variantId || null,
+          variantSku: req.body.variantSku || "",
+        });
 
         if (inv.warehouse) {
           await Warehouse.findOneAndUpdate(
@@ -1051,6 +1343,14 @@ export const cancelVendorPurchase = async (req, res) => {
         );
         await inv.save();
 
+        // Sync cancelled stock reversal to linked Product and its Variants
+        await syncInventoryDeltaToLinkedProducts({
+          inventoryItem: inv,
+          type: "out",
+          qty: receivedQty,
+          delta: -receivedQty,
+        });
+
         if (inv.warehouse) {
           await Warehouse.findOneAndUpdate(
             { $or: [{ name: inv.warehouse }, { code: inv.warehouse }] },
@@ -1082,6 +1382,243 @@ export const cancelVendorPurchase = async (req, res) => {
       purchase,
     });
   } catch (error) {
+    res.status(500).json({ message: "Server error.", error: error.message });
+  }
+};
+
+/**
+ * PUT /api/vendor/:id/purchased-products/:itemId
+ * Update a vendor purchased product's details and VENDOR PURCHASE PRICE strictly separately
+ * from the storefront product selling price.
+ *
+ * INVARIANT:
+ *  - Updates ONLY `Inventory.purchaseCost`, `Product.purchasePrice`, and `Product.variants[].currentVendorPrice`.
+ *  - NEVER modifies `Product.variants[].sellingPrice`, `Product.originalPrice`, `Product.offerPrice`, or `Inventory.price`.
+ */
+export const updateVendorPurchasedProduct = async (req, res) => {
+  try {
+    const { id: vendorId, itemId } = req.params;
+    const {
+      name,
+      title,
+      sku,
+      category,
+      subCategory,
+      warehouse,
+      purchasePrice,
+      purchaseCost,
+      price,
+      paymentMethod,
+      description,
+      inventoryId,
+      variantPurchasePrices,
+    } = req.body;
+
+    const rawPurchasePrice =
+      purchasePrice !== undefined && purchasePrice !== "" && purchasePrice !== null
+        ? Number(purchasePrice)
+        : purchaseCost !== undefined && purchaseCost !== "" && purchaseCost !== null
+          ? Number(purchaseCost)
+          : price !== undefined && price !== "" && price !== null
+            ? Number(price)
+            : undefined;
+
+    if (rawPurchasePrice !== undefined && (!Number.isFinite(rawPurchasePrice) || rawPurchasePrice < 0)) {
+      return res.status(400).json({ message: "Valid purchase price (0 or greater) is required." });
+    }
+
+    const nextTitle = (title || name || "").trim();
+    const escapeRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    // Resolve category ObjectId/name if provided
+    let resolvedCatDoc = null;
+    if (category) {
+      if (mongoose.Types.ObjectId.isValid(category)) {
+        resolvedCatDoc = await Category.findById(category).lean();
+      } else {
+        const cleanCat = String(category).trim();
+        resolvedCatDoc = await Category.findOne({
+          $or: [
+            { name: { $regex: new RegExp(`^${escapeRx(cleanCat)}$`, "i") } },
+            { slug: { $regex: new RegExp(`^${escapeRx(cleanCat)}$`, "i") } },
+          ],
+        }).lean();
+      }
+    }
+
+    // Locate target Product and/or Inventory document
+    let invDoc = null;
+    let prodDoc = null;
+
+    if (inventoryId && mongoose.Types.ObjectId.isValid(inventoryId)) {
+      invDoc = await Inventory.findById(inventoryId);
+    }
+    if (mongoose.Types.ObjectId.isValid(itemId)) {
+      prodDoc = await Product.findById(itemId);
+      if (!invDoc) {
+        invDoc = await Inventory.findById(itemId);
+      }
+    }
+    if (prodDoc && !invDoc) {
+      invDoc = await Inventory.findOne({
+        $or: [
+          ...(prodDoc.inventory ? [{ _id: prodDoc.inventory }] : []),
+          { product: prodDoc._id },
+          ...(sku ? [{ sku: String(sku).trim() }] : []),
+        ],
+      });
+    }
+    if (invDoc && !prodDoc) {
+      prodDoc = await Product.findOne({
+        $or: [
+          ...(invDoc.product ? [{ _id: invDoc.product }] : []),
+          { inventory: invDoc._id },
+          ...(invDoc.sku ? [{ "variants.sku": invDoc.sku }] : []),
+        ],
+      });
+    }
+
+    if (!invDoc && !prodDoc) {
+      return res.status(404).json({ message: "Purchased product not found." });
+    }
+
+    // 1. Update Inventory document (ONLY purchaseCost — NEVER selling price `invDoc.price`)
+    if (invDoc) {
+      if (nextTitle) invDoc.title = nextTitle;
+      if (warehouse !== undefined && String(warehouse).trim()) invDoc.warehouse = String(warehouse).trim();
+      if (description !== undefined) invDoc.description = String(description ?? "");
+      if (subCategory !== undefined) invDoc.subCategory = String(subCategory || "").trim();
+      if (resolvedCatDoc) {
+        invDoc.category = resolvedCatDoc._id;
+        invDoc.categoryName = resolvedCatDoc.name;
+        invDoc.categoryCode = resolvedCatDoc.code || "";
+      }
+      if (Array.isArray(variantPurchasePrices) && variantPurchasePrices.length > 0 && Array.isArray(invDoc.variants) && invDoc.variants.length > 0) {
+        const vpById = new Map();
+        const vpBySku = new Map();
+        for (const entry of variantPurchasePrices) {
+          const val = Number(entry?.purchasePrice ?? entry?.currentVendorPrice);
+          if (!Number.isFinite(val) || val < 0) continue;
+          const rounded = roundMoney(val);
+          if (entry.variantId || entry._id) vpById.set(String(entry.variantId || entry._id), rounded);
+          if (entry.sku) vpBySku.set(String(entry.sku).trim().toLowerCase(), rounded);
+        }
+        const activeInvCosts = [];
+        invDoc.variants.forEach((v) => {
+          const matchById = v._id ? vpById.get(String(v._id)) : undefined;
+          const matchBySku = v.sku ? vpBySku.get(String(v.sku).trim().toLowerCase()) : undefined;
+          const matchedCost = matchById !== undefined ? matchById : matchBySku;
+          if (matchedCost !== undefined) {
+            v.currentVendorPrice = matchedCost;
+          } else if (rawPurchasePrice !== undefined) {
+            v.currentVendorPrice = roundMoney(rawPurchasePrice);
+          }
+          if (v.isActive !== false && v.currentVendorPrice != null && Number(v.currentVendorPrice) >= 0) {
+            activeInvCosts.push(Number(v.currentVendorPrice));
+          }
+        });
+        invDoc.markModified("variants");
+        if (activeInvCosts.length > 0) {
+          invDoc.purchaseCost = roundMoney(Math.min(...activeInvCosts));
+        }
+      } else if (rawPurchasePrice !== undefined) {
+        invDoc.purchaseCost = roundMoney(rawPurchasePrice);
+        if (Array.isArray(invDoc.variants) && invDoc.variants.length > 0) {
+          invDoc.variants.forEach((v) => {
+            v.currentVendorPrice = roundMoney(rawPurchasePrice);
+          });
+          invDoc.markModified("variants");
+        }
+      }
+      await invDoc.save();
+      cacheService.invalidateInventory(invDoc._id);
+      notifyInventoryUpdated({
+        inventoryId: invDoc._id,
+        productId: prodDoc?._id || invDoc.product || null,
+        currentStock: invDoc.currentStock,
+      });
+    }
+
+    // 2. Update linked Product document (ONLY purchasePrice & variants[].currentVendorPrice — NEVER sellingPrice/originalPrice/offerPrice!)
+    if (prodDoc) {
+      if (nextTitle) prodDoc.title = nextTitle;
+      if (warehouse !== undefined && String(warehouse).trim()) {
+        prodDoc.warehouse = String(warehouse).trim();
+        if (Array.isArray(prodDoc.variants)) {
+          prodDoc.variants.forEach((v) => {
+            v.warehouse = prodDoc.warehouse;
+          });
+        }
+      }
+      if (description !== undefined) prodDoc.description = String(description ?? "");
+      if (paymentMethod !== undefined && String(paymentMethod).trim()) {
+        prodDoc.paymentMethod = String(paymentMethod).trim();
+      }
+      if (subCategory !== undefined) prodDoc.subCategory = String(subCategory || "").trim();
+      if (resolvedCatDoc) prodDoc.category = resolvedCatDoc._id;
+      if (Array.isArray(variantPurchasePrices) && variantPurchasePrices.length > 0 && Array.isArray(prodDoc.variants)) {
+        const vpById = new Map();
+        const vpBySku = new Map();
+        for (const entry of variantPurchasePrices) {
+          const val = Number(entry?.purchasePrice ?? entry?.currentVendorPrice);
+          if (!Number.isFinite(val) || val < 0) continue;
+          const rounded = roundMoney(val);
+          if (entry.variantId || entry._id) vpById.set(String(entry.variantId || entry._id), rounded);
+          if (entry.sku) vpBySku.set(String(entry.sku).trim().toLowerCase(), rounded);
+        }
+        const activeCosts = [];
+        prodDoc.variants.forEach((v) => {
+          const matchById = v._id ? vpById.get(String(v._id)) : undefined;
+          const matchBySku = v.sku ? vpBySku.get(String(v.sku).trim().toLowerCase()) : undefined;
+          const matchedCost = matchById !== undefined ? matchById : matchBySku;
+          if (matchedCost !== undefined) {
+            v.currentVendorPrice = matchedCost;
+          } else if (rawPurchasePrice !== undefined) {
+            v.currentVendorPrice = roundMoney(rawPurchasePrice);
+          }
+          if (v.isActive !== false && v.currentVendorPrice != null && Number(v.currentVendorPrice) >= 0) {
+            activeCosts.push(Number(v.currentVendorPrice));
+          }
+        });
+        if (activeCosts.length > 0) {
+          const minCost = roundMoney(Math.min(...activeCosts));
+          prodDoc.purchasePrice = minCost;
+          if (invDoc) {
+            invDoc.purchaseCost = minCost;
+            await invDoc.save();
+          }
+        }
+      } else if (rawPurchasePrice !== undefined) {
+        const roundedCost = roundMoney(rawPurchasePrice);
+        prodDoc.purchasePrice = roundedCost;
+        if (Array.isArray(prodDoc.variants)) {
+          prodDoc.variants.forEach((v) => {
+            v.currentVendorPrice = roundedCost;
+          });
+        }
+      }
+      prodDoc.markModified("variants");
+      await prodDoc.save();
+      cacheService.invalidateProduct(prodDoc._id);
+      notifyProductUpdated(prodDoc);
+    }
+
+    cacheService.invalidateVendor(vendorId);
+    const updatedFinancials = await computeVendorFinancials(vendorId, { skipCache: true });
+
+    res.status(200).json({
+      success: true,
+      message: "Vendor purchase details updated without affecting product selling price.",
+      inventory: invDoc,
+      product: prodDoc,
+      summary: {
+        totalPurchases: updatedFinancials.totalPurchases,
+        totalPaid: updatedFinancials.totalPaid,
+        totalPending: updatedFinancials.totalPending,
+      },
+    });
+  } catch (error) {
+    console.error("updateVendorPurchasedProduct error:", error);
     res.status(500).json({ message: "Server error.", error: error.message });
   }
 };

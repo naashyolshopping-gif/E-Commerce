@@ -19,6 +19,7 @@ import {
   receiveVendorPurchaseStock,
   cancelVendorPurchase,
   getVendorReconciliation,
+  updateVendorPurchasedProduct,
 } from "../controllers/vendorController.js";
 import { protect, authorize } from "../middlewares/authMiddleware.js";
 
@@ -41,6 +42,7 @@ router.post("/:id/payments", protect, authorize("admin", "superadmin"), recordVe
 router.post("/:id/payments/:paymentId/reverse", protect, authorize("admin", "superadmin"), reverseVendorPayment);
 router.delete("/:id/payments/:paymentId", protect, authorize("admin", "superadmin"), reverseVendorPayment); // Non-destructive reversal alias
 router.get("/:id/reconciliation", protect, authorize("admin", "superadmin"), getVendorReconciliation);
+router.put("/:id/purchased-products/:itemId", protect, authorize("admin", "superadmin"), updateVendorPurchasedProduct);
 
 // Immutable Vendor Purchase History & Delivery/Cancellation Workflows (No edit/delete routes by design)
 router.get("/:id/purchase-history", protect, authorize("admin", "superadmin"), getVendorPurchaseHistory);

@@ -1,14 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { vendorsAPI, productsAPI, ordersAPI, categoriesAPI, warehousesAPI, inventoryAPI, uploadAPI } from "../services/api";
 import { useRealtimeVendor } from "../context/SocketContext";
 import { toast } from "sonner";
 import { downloadCSV } from "../utils/exportCSV";
+import VendorAddProductModal from "../components/VendorAddProductModal";
 import {
   TrendingUp, Download, Pencil, Star, Package, DollarSign,
   Phone, Calendar, MapPin, Mail, CheckCircle, AlertCircle,
   Eye, Trash2, Plus, CreditCard, Upload, FileText, Menu, X, ShieldAlert,
-  History, Lock, RotateCcw, Search, AlertTriangle
+  History, Lock, RotateCcw, Search, AlertTriangle, ChevronDown, ChevronRight
 } from "lucide-react";
 
 const initialProducts = [];
@@ -18,18 +19,18 @@ const businessDocuments = [];
 
 const categoryColors = {
   License: { bg: "#dbeafe", color: "#1d4ed8" },
-  Tax:     { bg: "#fef9c3", color: "#a16207" },
+  Tax: { bg: "#fef9c3", color: "#a16207" },
   Banking: { bg: "#fce7f3", color: "#be185d" },
 };
 const statusStyle = {
-  "Paid":               { bg: "#dcfce7", color: "#15803d" },
-  "Partially Paid":     { bg: "#ffedd5", color: "#c2410c" },
-  "Pending":            { bg: "#fee2e2", color: "#b91c1c" },
-  "Unpaid":             { bg: "#fee2e2", color: "#b91c1c" },
+  "Paid": { bg: "#dcfce7", color: "#15803d" },
+  "Partially Paid": { bg: "#ffedd5", color: "#c2410c" },
+  "Pending": { bg: "#fee2e2", color: "#b91c1c" },
+  "Unpaid": { bg: "#fee2e2", color: "#b91c1c" },
   "Overpaid / Advance": { bg: "#dbeafe", color: "#1d4ed8" },
-  "Reversed":           { bg: "#f3f4f6", color: "#6b7280" },
-  "Cancelled":          { bg: "#f3f4f6", color: "#6b7280" },
-  "Failed":             { bg: "#fee2e2", color: "#b91c1c" },
+  "Reversed": { bg: "#f3f4f6", color: "#6b7280" },
+  "Cancelled": { bg: "#f3f4f6", color: "#6b7280" },
+  "Failed": { bg: "#fee2e2", color: "#b91c1c" },
 };
 
 /* ─────────────────────────── Mobile Responsive CSS ─────────────────────────── */
@@ -44,7 +45,7 @@ const STYLES = `
   .vd2-nav-actions{display:flex;gap:10px;flex-wrap:wrap;}
 
   /* body */
-  .vd2-body{max-width:1080px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:20px;}
+  .vd2-body{max-width:1320px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:20px;}
 
   /* vendor card */
   .vd2-info-meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 32px;}
@@ -57,12 +58,12 @@ const STYLES = `
   .vd2-tabs{display:flex;gap:4px;background:#fff;border-radius:12px;
     border:1px solid #e5e7eb;padding:4px;width:fit-content;flex-wrap:wrap;}
 
-  /* table wrapper — horizontal scroll on mobile */
-  .vd2-tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -20px;padding:0 20px;}
-  .vd2-tbl{width:100%;border-collapse:collapse;min-width:600px;}
-  .vd2-th{text-align:left;padding:12px 16px;font-size:12px;color:#9ca3af;font-weight:600;border-bottom:1px solid #f3f4f6;}
-  .vd2-td{padding:14px 16px;font-size:13px;}
-  .vd2-tr{border-bottom:1px solid #f9fafb;}
+  /* table wrapper — clean horizontal scroll only on smaller screens */
+  .vd2-tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;border-bottom-left-radius:18px;border-bottom-right-radius:18px;}
+  .vd2-tbl{width:100%;border-collapse:collapse;}
+  .vd2-th{text-align:left;padding:11px 10px;font-size:11px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #e5e7eb;background:#f9fafb;white-space:nowrap;}
+  .vd2-td{padding:12px 10px;font-size:13px;vertical-align:middle;}
+  .vd2-tr{border-bottom:1px solid #f3f4f6;}
   .vd2-tr:last-child{border-bottom:none;}
   .vd2-tr:hover{background:#fafafa;}
 
@@ -259,18 +260,33 @@ function FormField({ label, error, children }) {
 
 /** Edit Purchased Product from Vendor modal (Items 6, 7) */
 function EditProductModal({ product, vendorName, categories = [], warehouses = [], onClose, onSave }) {
+  const hasMultipleVariants = Array.isArray(product.variants) && product.variants.length > 1;
   const [form, setForm] = useState({
     name: product.name,
     sku: product.sku,
     category: product.category,
     subCategory: product.subCategory || "",
     warehouse: product.warehouse || (warehouses[0]?.name || ""),
-    price: product.price,
+    price: product.purchasePrice ?? product.price ?? 0,
     stock: product.stock,
     paidAmount: product.paidAmount || "",
     paymentMethod: product.paymentMethod || "Bank Transfer",
     description: product.description || ""
   });
+  const [variantPrices, setVariantPrices] = useState(() =>
+    (Array.isArray(product.variants) ? product.variants : []).map((v) => ({
+      variantId: v._id,
+      sku: v.sku || "",
+      label:
+        Array.isArray(v.attributes) && v.attributes.length > 0
+          ? v.attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")
+          : v.combinationKey || v.sku || "Standard",
+      purchasePrice:
+        v.currentVendorPrice != null && v.currentVendorPrice !== ""
+          ? String(v.currentVendorPrice)
+          : String(product.purchasePrice ?? product.price ?? 0),
+    }))
+  );
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const valid = form.name && form.sku && form.category && form.price !== "" && form.stock !== "";
 
@@ -325,9 +341,12 @@ function EditProductModal({ product, vendorName, categories = [], warehouses = [
           </div>
 
           <div className="vd2-modal-grid">
-            <FormField label="Price (AED) *">
+            <FormField label={hasMultipleVariants ? "Default Vendor Purchase Price (AED) *" : "Vendor Purchase Price (AED) *"}>
               <input value={form.price} onChange={e => set("price", e.target.value)}
-                placeholder="e.g., 89.99" type="number" className="vd2-inp" />
+                placeholder="e.g., 89.99" type="number" min="0" step="any" className="vd2-inp" />
+              <span style={{ fontSize: 11, color: "#9ca3af", marginTop: 3, display: "block" }}>
+                Managed independently — does not change the product&apos;s selling price.
+              </span>
             </FormField>
             <FormField label="Current Stock (Read-Only)">
               <input value={form.stock} disabled readOnly
@@ -337,6 +356,41 @@ function EditProductModal({ product, vendorName, categories = [], warehouses = [
               </span>
             </FormField>
           </div>
+
+          {hasMultipleVariants && (
+            <div style={{ border: "1px solid #fed7aa", borderRadius: 12, padding: "12px 14px", background: "#fffbf5" }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#9a3412", marginBottom: 8 }}>
+                Per-Variant Vendor Purchase Prices ({variantPrices.length} Variants)
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 190, overflowY: "auto" }}>
+                {variantPrices.map((vp, idx) => (
+                  <div key={vp.variantId || vp.sku || idx} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "#111", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {vp.label}
+                      </div>
+                      <div style={{ fontSize: 10, color: "#9ca3af", fontFamily: "monospace" }}>{vp.sku}</div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7280" }}>AED</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={vp.purchasePrice}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setVariantPrices((prev) => prev.map((item, i) => (i === idx ? { ...item, purchasePrice: val } : item)));
+                        }}
+                        className="vd2-inp"
+                        style={{ width: 100, padding: "6px 10px", fontSize: 13 }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="vd2-modal-grid">
             <FormField label="Paid Amount to Vendor (AED) (Read-Only)">
@@ -366,7 +420,24 @@ function EditProductModal({ product, vendorName, categories = [], warehouses = [
         <div className="vd2-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 24 }}>
           <button className="vd2-btn-cancel" onClick={onClose}>Cancel</button>
           <button className="vd2-btn-save" disabled={!valid}
-            onClick={() => { onSave({ ...product, ...form, price: parseFloat(form.price), stock: parseInt(form.stock) }); onClose(); }}>
+            onClick={() => {
+              onSave({
+                ...product,
+                ...form,
+                price: parseFloat(form.price),
+                stock: parseInt(form.stock),
+                ...(hasMultipleVariants
+                  ? {
+                    variantPurchasePrices: variantPrices.map((vp) => ({
+                      variantId: vp.variantId,
+                      sku: vp.sku,
+                      purchasePrice: parseFloat(vp.purchasePrice) || 0,
+                    })),
+                  }
+                  : {}),
+              });
+              onClose();
+            }}>
             Update Purchased Product
           </button>
         </div>
@@ -397,7 +468,7 @@ function ViewProductModal({ product, onClose }) {
             ["Category", product.category],
             ["Subcategory", product.subCategory || "—"],
             ["Warehouse", product.warehouse || "Central Warehouse"],
-            ["Unit Price / Pricing", product.priceDisplay || `AED ${(Number(product.price) || 0).toFixed(2)}`],
+            ["Vendor Purchase Price", product.priceDisplay || `AED ${(Number(product.purchasePrice ?? product.price) || 0).toFixed(2)}`],
             ["Purchased Quantity", `${product.purchasedQty || product.purchasedStock || product.stock || 0} units`],
             ["Current In-Stock", `${product.stock} units`],
             ["Units Sold", `${product.sold || 0} units`],
@@ -432,7 +503,7 @@ function ViewProductModal({ product, onClose }) {
                   <tr style={{ borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontSize: 11, textTransform: "uppercase" }}>
                     <th style={{ padding: "8px 12px" }}>Variant / SKU</th>
                     <th style={{ padding: "8px 12px" }}>Attributes</th>
-                    <th style={{ padding: "8px 12px" }}>Price (AED)</th>
+                    <th style={{ padding: "8px 12px" }}>Vendor Purchase Price (AED)</th>
                     <th style={{ padding: "8px 12px" }}>Stock</th>
                     <th style={{ padding: "8px 12px" }}>Subtotal</th>
                     <th style={{ padding: "8px 12px" }}>Status</th>
@@ -441,7 +512,11 @@ function ViewProductModal({ product, onClose }) {
                 <tbody>
                   {product.variants.map((v, vIdx) => {
                     const vStock = Number(v.currentStock || 0);
-                    const vPrice = Number(v.sellingPrice != null ? v.sellingPrice : product.price || 0);
+                    const vPrice = Number(
+                      v.currentVendorPrice != null
+                        ? v.currentVendorPrice
+                        : (product.purchasePrice ?? product.price ?? 0)
+                    );
                     const vTotal = vStock * vPrice;
                     const attrStr = Array.isArray(v.attributes) && v.attributes.length > 0
                       ? v.attributes.map(a => `${a.name}: ${a.value}`).join(" | ")
@@ -756,7 +831,7 @@ function AddPaymentModal({ product, onClose, onSave }) {
           <FormField label="Purchased Product">
             <input value={`${product.name} (${product.sku || "SKU"})`} disabled className="vd2-inp vd2-inp-disabled" />
           </FormField>
-          
+
           <div className="vd2-modal-grid">
             <FormField label="Total Cost">
               <input value={`AED ${totalAmount.toFixed(2)}`} disabled className="vd2-inp vd2-inp-disabled" />
@@ -979,6 +1054,8 @@ export default function VendorDetail({ initialTab }) {
   const [activeTab, setActiveTab] = useState(initialTab || location.state?.tab || queryTab || "products");
   const [vendorData, setVendorData] = useState(location.state?.vendor || null);
   const [products, setProducts] = useState([]);
+  const [expandedProducts, setExpandedProducts] = useState({});
+  const [expandedHistory, setExpandedHistory] = useState({});
   const [paymentHistory, setPaymentHistory] = useState([]);
   const [purchaseHistory, setPurchaseHistory] = useState([]);
   const [purchaseSummary, setPurchaseSummary] = useState({ totalEntries: 0, totalUnits: 0, totalReceivedUnits: 0, totalCost: 0, totalPaid: 0 });
@@ -1058,17 +1135,17 @@ export default function VendorDetail({ initialTab }) {
       // Use authoritative products & financial allocations directly from centralized backend service
       const allCombinedVendorProducts = Array.isArray(paymentsRes?.products)
         ? paymentsRes.products.map((p, idx) => ({
-            ...p,
-            id: p._id || p.id || `p-${idx}`,
-            _id: p._id || p.id,
-            total: `AED ${(Number(p.totalValue ?? p.total ?? 0)).toFixed(2)}`,
-            totalValue: Number(p.totalValue ?? p.total ?? 0),
-            paidAmount: Number(p.paidAmount || 0),
-            pendingAmount: Number(p.pendingAmount || 0),
-            receivedQty: Number(p.receivedQty ?? p.purchasedQty ?? p.stock ?? 0),
-            stockStatus: p.stockStatus || (Number(p.stock || 0) <= 0 ? "Out of Stock" : Number(p.stock || 0) <= 10 ? "Low Stock" : "In Stock"),
-            hasPay: true,
-          }))
+          ...p,
+          id: p._id || p.id || `p-${idx}`,
+          _id: p._id || p.id,
+          total: `AED ${(Number(p.totalValue ?? p.total ?? 0)).toFixed(2)}`,
+          totalValue: Number(p.totalValue ?? p.total ?? 0),
+          paidAmount: Number(p.paidAmount || 0),
+          pendingAmount: Number(p.pendingAmount || 0),
+          receivedQty: Number(p.receivedQty ?? p.purchasedQty ?? p.stock ?? 0),
+          stockStatus: p.stockStatus || (Number(p.stock || 0) <= 0 ? "Out of Stock" : Number(p.stock || 0) <= 10 ? "Low Stock" : "In Stock"),
+          hasPay: true,
+        }))
         : [];
 
       if (isMountedRef.current) setProducts(allCombinedVendorProducts);
@@ -1152,13 +1229,13 @@ export default function VendorDetail({ initialTab }) {
       if (!isMountedRef.current) return;
       const list = Array.isArray(res) ? res : (res?.data || res?.categories || []);
       setCategories(list.filter(c => c.status !== "disabled" && c.status !== "inactive" && c.isActive !== false));
-    }).catch(() => {});
+    }).catch(() => { });
 
     warehousesAPI.getAll().then(res => {
       if (!isMountedRef.current) return;
       const list = Array.isArray(res) ? res : (res?.data || res?.warehouses || []);
       setWarehouses(list.filter(w => w.status === "active" || !w.status));
-    }).catch(() => {});
+    }).catch(() => { });
 
     loadVendorDetails();
   }, [loadVendorDetails]);
@@ -1169,40 +1246,40 @@ export default function VendorDetail({ initialTab }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const vendor = {
-    name:         typeof vendorData?.storeName === "object" ? (vendorData?.storeName?.name || "") : String(vendorData?.storeName || vendorData?.name || "N/A"),
-    initial:      String(vendorData?.storeName || vendorData?.name || "N").charAt(0).toUpperCase(),
-    owner:        typeof vendorData?.ownerName === "object" ? (vendorData?.ownerName?.name || "") : String(vendorData?.ownerName || vendorData?.owner?.name || "N/A"),
-    email:        typeof vendorData?.email === "object" ? (vendorData?.email?.email || "") : String(vendorData?.email || vendorData?.owner?.email || "N/A"),
-    phone:        typeof vendorData?.phone === "object" ? (vendorData?.phone?.phone || "") : String(vendorData?.phone || "N/A"),
-    address:      typeof vendorData?.address === "object" && vendorData?.address !== null ? Object.values(vendorData.address).filter(Boolean).join(", ") : String(vendorData?.address || "N/A"),
-    joined:       vendorData?.createdAt ? new Date(vendorData.createdAt).toLocaleDateString() : "N/A",
-    rating:       vendorData?.rating ?? 4.8,
-    reviews:      vendorData?.reviewsCount ?? 12,
-    products:     products.length > 0 ? products.length : (vendorData?.productsCount || vendorData?.productCount || 0),
-    totalSales:   (stats.totalRevenue || 0) > 0 ? `AED ${Number(stats.totalRevenue).toLocaleString("en-IN")}` : `AED ${Number(vendorData?.totalSales || vendorData?.totalRevenue || 0).toLocaleString("en-IN")}`,
-    verified:     vendorData?.approvalStatus === "approved" || vendorData?.status === "verified",
-    status:       typeof vendorStatus === "object" && vendorStatus !== null ? (vendorStatus?.name || String(vendorStatus)) : String(vendorStatus || vendorData?.approvalStatus || vendorData?.status || "active"),
+    name: typeof vendorData?.storeName === "object" ? (vendorData?.storeName?.name || "") : String(vendorData?.storeName || vendorData?.name || "N/A"),
+    initial: String(vendorData?.storeName || vendorData?.name || "N").charAt(0).toUpperCase(),
+    owner: typeof vendorData?.ownerName === "object" ? (vendorData?.ownerName?.name || "") : String(vendorData?.ownerName || vendorData?.owner?.name || "N/A"),
+    email: typeof vendorData?.email === "object" ? (vendorData?.email?.email || "") : String(vendorData?.email || vendorData?.owner?.email || "N/A"),
+    phone: typeof vendorData?.phone === "object" ? (vendorData?.phone?.phone || "") : String(vendorData?.phone || "N/A"),
+    address: typeof vendorData?.address === "object" && vendorData?.address !== null ? Object.values(vendorData.address).filter(Boolean).join(", ") : String(vendorData?.address || "N/A"),
+    joined: vendorData?.createdAt ? new Date(vendorData.createdAt).toLocaleDateString() : "N/A",
+    rating: vendorData?.rating ?? 4.8,
+    reviews: vendorData?.reviewsCount ?? 12,
+    products: products.length > 0 ? products.length : (vendorData?.productsCount || vendorData?.productCount || 0),
+    totalSales: (stats.totalRevenue || 0) > 0 ? `AED ${Number(stats.totalRevenue).toLocaleString("en-IN")}` : `AED ${Number(vendorData?.totalSales || vendorData?.totalRevenue || 0).toLocaleString("en-IN")}`,
+    verified: vendorData?.approvalStatus === "approved" || vendorData?.status === "verified",
+    status: typeof vendorStatus === "object" && vendorStatus !== null ? (vendorStatus?.name || String(vendorStatus)) : String(vendorStatus || vendorData?.approvalStatus || vendorData?.status || "active"),
   };
 
   const isVendorDisabled = vendorStatus === "pending" || vendorStatus === "suspended" || vendorStatus === "rejected";
 
-  const [docs,             setDocs]             = useState(businessDocuments);
+  const [docs, setDocs] = useState(businessDocuments);
 
   // modal states
-  const [showStatusModal,  setShowStatusModal]  = useState(false);
-  const [showAddProduct,   setShowAddProduct]   = useState(false);
-  const [showEditProduct,  setShowEditProduct]  = useState(false);
-  const [showViewProduct,  setShowViewProduct]  = useState(false);
-  const [showEditVendor,   setShowEditVendor]   = useState(false);
-  const [showPayment,      setShowPayment]      = useState(false);
+  const [showStatusModal, setShowStatusModal] = useState(false);
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [showEditProduct, setShowEditProduct] = useState(false);
+  const [showViewProduct, setShowViewProduct] = useState(false);
+  const [showEditVendor, setShowEditVendor] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
   const [showRecordPayment, setShowRecordPayment] = useState(false);
-  const [showUploadDoc,    setShowUploadDoc]    = useState(false);
-  const [selectedProduct,  setSelectedProduct]  = useState(null);
-  const [selectedStatus,   setSelectedStatus]   = useState(vendorStatus);
-  const [uploadFile,       setUploadFile]       = useState(null);
-  const [uploadCategory,   setUploadCategory]   = useState("");
-  const [uploadingDoc,     setUploadingDoc]     = useState(false);
-  const [newProduct,       setNewProduct]       = useState({
+  const [showUploadDoc, setShowUploadDoc] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedStatus, setSelectedStatus] = useState(vendorStatus);
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploadCategory, setUploadCategory] = useState("");
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [newProduct, setNewProduct] = useState({
     name: "", sku: "", category: "", subCategory: "", warehouse: "", price: "", stock: "", paidAmount: "", paymentMethod: "Bank Transfer", description: "", notes: ""
   });
 
@@ -1230,48 +1307,48 @@ export default function VendorDetail({ initialTab }) {
     }
   };
 
-  const handleAddProduct = async () => {
+  const handleAddProduct = async (formData) => {
     if (isVendorDisabled) {
       toast.error(`Vendor is ${vendorStatus}. Cannot add products or record payments.`);
       return;
     }
-    if (!newProduct.name || !newProduct.sku || !newProduct.category || !newProduct.price || !newProduct.stock) {
-      toast.error("Please fill in all required fields");
-      return;
-    }
-    const pPrice = parseFloat(newProduct.price) || 0;
-    const pStock = parseInt(newProduct.stock) || 0;
-    const pPaid = parseFloat(newProduct.paidAmount) || 0;
-    const selectedWh = newProduct.warehouse || (warehouses[0]?.name || "Central Warehouse");
+    const pPrice = parseFloat(formData.purchaseCost ?? formData.price) || 0;
+    const pStock = parseInt(formData.stock, 10) || 0;
+    const pPaid = parseFloat(formData.paidAmount) || 0;
+    const selectedWh = formData.warehouse || (warehouses[0]?.name || "Central Warehouse");
     const vendorId = id || vendorData?._id || vendorData?.id;
     const vendorName = vendorData?.storeName || vendorData?.name || vendor?.name || "Vendor";
 
-    const catObj = categories.find(c => c.name === newProduct.category || c._id === newProduct.category);
-    const categoryId = catObj?._id || newProduct.category;
+    const catObj = categories.find(c => c.name === formData.category || c._id === formData.category);
+    const categoryId = catObj?._id || formData.category;
 
     setSavingProduct(true);
     try {
-      // 1. Create in Inventory with source="vendor_purchase" so an immutable VendorPurchaseHistory record is logged
+      // 1. Create in Inventory with source="vendor_purchase" (preserving variants, per-variant Vendor Purchase Prices & standard images)
       const invRes = await inventoryAPI.create({
-        title: newProduct.name,
-        sku: newProduct.sku,
+        title: formData.name,
+        sku: formData.sku,
         brand: vendorName,
         vendor: vendorId,
         category: categoryId,
-        categoryName: newProduct.category,
-        subCategory: newProduct.subCategory || "",
+        categoryName: formData.category,
+        subCategory: formData.subCategory || "",
         warehouse: selectedWh,
         currentStock: pStock,
         purchasedStock: pStock,
         purchasedQuantity: pStock,
         receivedQuantity: pStock,
-        price: pPrice,
+        purchaseCost: pPrice,
+        price: 0,
         // Let VendorPayment ledger be the single source of truth for paid amounts
         paidAmount: 0,
         initialPaidAmount: pPaid,
-        paymentMethod: newProduct.paymentMethod || "Bank Transfer",
-        description: newProduct.description || "",
-        notes: (newProduct.notes || "").trim(),
+        paymentMethod: formData.paymentMethod || "Bank Transfer",
+        description: formData.description || "",
+        notes: (formData.notes || "").trim(),
+        images: Array.isArray(formData.images) ? formData.images : [],
+        attributes: Array.isArray(formData.attributes) ? formData.attributes : [],
+        variants: Array.isArray(formData.variants) ? formData.variants : [],
         source: "vendor_purchase",
         reason: `Supplier shipment from ${vendorName}`,
       });
@@ -1285,16 +1362,15 @@ export default function VendorDetail({ initialTab }) {
             amount: pPaid,
             productId: invId,
             purchaseId: purchaseHistId,
-            paymentMethod: newProduct.paymentMethod || "Bank Transfer",
+            paymentMethod: formData.paymentMethod || "Bank Transfer",
             referenceNumber: `INIT-VP-${Date.now().toString().slice(-6)}`,
-            notes: (newProduct.notes || "").trim() || `Initial advance payment on purchase of ${newProduct.name}`,
+            notes: (formData.notes || "").trim() || `Initial advance payment on purchase of ${formData.name}`,
             idempotencyKey: `INIT-VP-${invId || Date.now()}-${pPaid}`,
-          }).catch(() => {});
-        } catch (_) {}
+          }).catch(() => { });
+        } catch (_) { }
       }
 
       toast.success("Purchased product recorded to Inventory & Purchase History!");
-      setNewProduct({ name:"", sku:"", category:"", subCategory:"", warehouse:"", price:"", stock:"", paidAmount:"", paymentMethod:"Bank Transfer", description:"", notes:"" });
       setShowAddProduct(false);
 
       // 3. Reload from database so state is permanently synchronized
@@ -1309,62 +1385,24 @@ export default function VendorDetail({ initialTab }) {
   const handleEditSave = async (updated) => {
     try {
       const prodId = updated._id || updated.id;
-      if (prodId) {
-        if (updated.isInventoryItem) {
-          await inventoryAPI.update(prodId, {
-            title: updated.name,
-            warehouse: updated.warehouse,
-            price: Number(updated.price) || 0,
-            paidAmount: Number(updated.paidAmount) || 0,
-            currentStock: Number(updated.stock) || 0,
-            purchasedStock: Number(updated.purchasedStock || updated.stock || 0),
-          });
-          toast.success("Purchased inventory product updated successfully");
-          await loadVendorDetails();
-          return;
-        }
-
-        const hasMultipleVariants = Array.isArray(updated.variants) && updated.variants.length > 1;
-        await productsAPI.update(prodId, {
+      const vendorId = id || vendorData?._id || vendorData?.id;
+      if (prodId && vendorId) {
+        await vendorsAPI.updatePurchasedProduct(vendorId, prodId, {
+          name: updated.name,
           title: updated.name,
+          sku: updated.sku,
           category: updated.category,
           subCategory: updated.subCategory,
           warehouse: updated.warehouse,
-          price: Number(updated.price) || 0,
-          paidAmount: Number(updated.paidAmount) || 0,
+          purchasePrice: Number(updated.price) || 0,
+          ...(Array.isArray(updated.variantPurchasePrices) && updated.variantPurchasePrices.length > 0
+            ? { variantPurchasePrices: updated.variantPurchasePrices }
+            : {}),
           paymentMethod: updated.paymentMethod || "Bank Transfer",
-          purchasedStock: Number(updated.purchasedStock || updated.purchasedQty || updated.stock || 0),
-          ...(hasMultipleVariants ? {} : {
-            variants: [
-              {
-                sku: updated.sku,
-                sellingPrice: Number(updated.price) || 0,
-                currentStock: Number(updated.stock) || 0,
-                currentVendor: id || vendorData?._id,
-                warehouse: updated.warehouse,
-              }
-            ]
-          })
+          description: updated.description || "",
+          inventoryId: updated.inventoryId || (updated.isInventoryItem ? prodId : undefined),
         });
-
-        // Also sync linked inventory item if present
-        try {
-          if (updated.sku) {
-            const invData = await inventoryAPI.getAll({ search: updated.sku });
-            const matchingInv = (invData.items || invData || []).find(i => i.sku === updated.sku);
-            if (matchingInv) {
-              await inventoryAPI.update(matchingInv._id, {
-                title: updated.name,
-                warehouse: updated.warehouse,
-                currentStock: Number(updated.stock) || 0,
-                price: Number(updated.price) || 0,
-                paidAmount: Number(updated.paidAmount) || 0,
-              });
-            }
-          }
-        } catch (_) {}
-
-        toast.success("Purchased product updated successfully");
+        toast.success("Vendor purchase price & details updated (product selling price unchanged)");
         await loadVendorDetails();
       }
     } catch (err) {
@@ -1420,20 +1458,30 @@ export default function VendorDetail({ initialTab }) {
   };
 
   const handleDeleteProduct = async (prod) => {
-    if (!window.confirm(`Are you sure you want to delete "${prod.name}"?`)) return;
+    if (!window.confirm(`Are you sure you want to permanently delete "${prod.name}"? This cannot be undone.`)) return;
     try {
-      const prodId = prod._id || prod.id;
-      if (prodId) {
-        if (prod.isInventoryItem) {
-          await inventoryAPI.delete(prodId);
-        } else {
-          await productsAPI.delete(prodId);
-        }
-        toast.success("Purchased product deleted from database");
-        await loadVendorDetails();
+      const targetInvId = prod.inventoryId || (prod.isInventoryItem ? (prod._id || prod.id) : null);
+      if (targetInvId) {
+        await inventoryAPI.delete(targetInvId, { permanent: true });
+      } else if (prod._id || prod.id) {
+        await productsAPI.delete(prod._id || prod.id);
       }
+      toast.success(`"${prod.name}" permanently deleted`);
+      await loadVendorDetails();
     } catch (err) {
       toast.error("Failed to delete product: " + (err.message || "Unknown error"));
+    }
+  };
+
+  const handleRestoreToInventory = async (prod) => {
+    const targetInvId = prod.inventoryId || prod._id || prod.id;
+    if (!targetInvId) return;
+    try {
+      const res = await inventoryAPI.restore(targetInvId);
+      toast.success(res?.message || `"${prod.name}" added back to inventory!`);
+      await loadVendorDetails();
+    } catch (err) {
+      toast.error("Failed to add back to inventory: " + (err.message || "Unknown error"));
     }
   };
 
@@ -1525,7 +1573,7 @@ export default function VendorDetail({ initialTab }) {
     }
   };
 
-  const activeCount   = products.filter(p => p.stock > 0).length;
+  const activeCount = products.filter(p => p.stock > 0).length;
   const inactiveCount = products.filter(p => p.stock === 0).length;
 
   const exportVendorProducts = () => {
@@ -1609,11 +1657,11 @@ export default function VendorDetail({ initialTab }) {
   });
 
   const statusBadgeStyle = {
-    verified:  { bg:"#10b981", color:"#fff" },
-    active:    { bg:"#10b981", color:"#fff" },
-    pending:   { bg:"#f59e0b", color:"#fff" },
-    suspended: { bg:"#ef4444", color:"#fff" },
-  }[vendorStatus] || { bg:"#9ca3af", color:"#fff" };
+    verified: { bg: "#10b981", color: "#fff" },
+    active: { bg: "#10b981", color: "#fff" },
+    pending: { bg: "#f59e0b", color: "#fff" },
+    suspended: { bg: "#ef4444", color: "#fff" },
+  }[vendorStatus] || { bg: "#9ca3af", color: "#fff" };
 
   return (
     <div className="vd2-page">
@@ -1702,30 +1750,30 @@ export default function VendorDetail({ initialTab }) {
       <div className="vd2-body">
 
         {/* ── Vendor Info Card ── */}
-        <div style={{ background:"#fff", borderRadius:18, border:"1px solid #f0f0f0", boxShadow:"0 1px 6px rgba(0,0,0,0.06)", padding:"20px" }}>
-          <div className="vd2-vendor-hero" style={{ display:"flex", alignItems:"flex-start", gap:18 }}>
-            <div style={{ width:60, height:60, borderRadius:"50%", background:"#f97316", color:"#fff", fontSize:24, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+        <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #f0f0f0", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", padding: "20px" }}>
+          <div className="vd2-vendor-hero" style={{ display: "flex", alignItems: "flex-start", gap: 18 }}>
+            <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#f97316", color: "#fff", fontSize: 24, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               {vendor.initial}
             </div>
-            <div style={{ flex:1, width:"100%" }}>
-              <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", marginBottom:8 }}>
-                <h1 style={{ margin:0, fontSize:22, fontWeight:800, color:"#111" }}>{vendor.name}</h1>
+            <div style={{ flex: 1, width: "100%" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+                <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#111" }}>{vendor.name}</h1>
                 {vendor.verified && <Badge label="✓ Verified" bg="#10b981" color="#fff" />}
                 <Badge label={vendorStatus === "verified" ? "active" : vendorStatus} bg={statusBadgeStyle.bg} color={statusBadgeStyle.color} />
               </div>
-              <p style={{ margin:"0 0 12px", fontSize:13, color:"#6b7280" }}>Owner: {vendor.owner}</p>
+              <p style={{ margin: "0 0 12px", fontSize: 13, color: "#6b7280" }}>Owner: {vendor.owner}</p>
               <div className="vd2-info-meta">
-                <div style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:"#4b5563", padding:"4px 0" }}><Mail size={14}/>{vendor.email}</div>
-                <div style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:"#4b5563", padding:"4px 0" }}><Phone size={14}/>{vendor.phone}</div>
-                <div style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:"#4b5563", padding:"4px 0" }}><MapPin size={14}/>{vendor.address}</div>
-                <div style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:"#4b5563", padding:"4px 0" }}><Calendar size={14}/>Joined: {vendor.joined}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#4b5563", padding: "4px 0" }}><Mail size={14} />{vendor.email}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#4b5563", padding: "4px 0" }}><Phone size={14} />{vendor.phone}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#4b5563", padding: "4px 0" }}><MapPin size={14} />{vendor.address}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#4b5563", padding: "4px 0" }}><Calendar size={14} />Joined: {vendor.joined}</div>
               </div>
-              <div className="vd2-info-stats" style={{ marginTop:12 }}>
-                <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:13 }}><Star size={14} style={{color:"#f59e0b"}}/><span><strong>{vendor.rating}</strong> ({vendor.reviews} reviews)</span></div>
-                <span style={{color:"#e5e7eb"}}>|</span>
-                <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:13 }}><Package size={14}/><strong>{vendor.products} Purchased Items</strong></div>
-                <span style={{color:"#e5e7eb"}}>|</span>
-                <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:13 }}><DollarSign size={14}/><strong>{vendor.totalSales} Revenue</strong></div>
+              <div className="vd2-info-stats" style={{ marginTop: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}><Star size={14} style={{ color: "#f59e0b" }} /><span><strong>{vendor.rating}</strong> ({vendor.reviews} reviews)</span></div>
+                <span style={{ color: "#e5e7eb" }}>|</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}><Package size={14} /><strong>{vendor.products} Purchased Items</strong></div>
+                <span style={{ color: "#e5e7eb" }}>|</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}><DollarSign size={14} /><strong>{vendor.totalSales} Revenue</strong></div>
               </div>
             </div>
           </div>
@@ -1757,15 +1805,15 @@ export default function VendorDetail({ initialTab }) {
               iconBg: "#fef9c3"
             },
           ].map(c => (
-            <div key={c.label} style={{ background:"#fff", borderRadius:18, border:"1px solid #f0f0f0", boxShadow:"0 1px 6px rgba(0,0,0,0.06)", padding:"20px", display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+            <div key={c.label} style={{ background: "#fff", borderRadius: 18, border: "1px solid #f0f0f0", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", padding: "20px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
               <div>
-                <p style={{ margin:"0 0 6px", fontSize:13, color:"#6b7280" }}>{c.label}</p>
-                <p style={{ margin:"0 0 8px", fontSize:26, fontWeight:800, color:"#111", lineHeight:1 }}>{c.value}</p>
+                <p style={{ margin: "0 0 6px", fontSize: 13, color: "#6b7280" }}>{c.label}</p>
+                <p style={{ margin: "0 0 8px", fontSize: 26, fontWeight: 800, color: "#111", lineHeight: 1 }}>{c.value}</p>
                 {typeof c.sub === "string"
-                  ? <p style={{ margin:0, fontSize:12, color:c.subColor, fontWeight:500 }}>{c.sub}</p>
+                  ? <p style={{ margin: 0, fontSize: 12, color: c.subColor, fontWeight: 500 }}>{c.sub}</p>
                   : c.sub}
               </div>
-              <div style={{ width:46, height:46, borderRadius:14, background:c.iconBg, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+              <div style={{ width: 46, height: 46, borderRadius: 14, background: c.iconBg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 {c.icon}
               </div>
             </div>
@@ -1775,20 +1823,20 @@ export default function VendorDetail({ initialTab }) {
         {/* ── Tabs ── */}
         <div className="vd2-tabs">
           {[
-            { key:"products", label:`Purchased Products (${products.length})` },
-            { key:"purchase-history", label:`Purchase History (${purchaseHistory.length})` },
-            { key:"payments", label:`Amount Paid & Pending (${stats.paidPaymentsCount})` },
-            { key:"business", label:"Business Info" },
-            { key:"documents", label:`Documents (${docs.length})` },
+            { key: "products", label: `Purchased Products (${products.length})` },
+            { key: "purchase-history", label: `Purchase History (${purchaseHistory.length})` },
+            { key: "payments", label: `Amount Paid & Pending (${stats.paidPaymentsCount})` },
+            { key: "business", label: "Business Info" },
+            { key: "documents", label: `Documents (${docs.length})` },
           ].map(t => (
             <button key={t.key} onClick={() => setActiveTab(t.key)}
               style={{
-                padding:"10px 16px", fontSize:13, borderRadius:8, border:"none", cursor:"pointer",
-                fontFamily:"inherit", transition:"all 0.15s",
-                background: activeTab===t.key ? "#f3f4f6" : "transparent",
-                fontWeight: activeTab===t.key ? 700 : 400,
-                color: activeTab===t.key ? "#111" : "#6b7280",
-                whiteSpace:"nowrap"
+                padding: "10px 16px", fontSize: 13, borderRadius: 8, border: "none", cursor: "pointer",
+                fontFamily: "inherit", transition: "all 0.15s",
+                background: activeTab === t.key ? "#f3f4f6" : "transparent",
+                fontWeight: activeTab === t.key ? 700 : 400,
+                color: activeTab === t.key ? "#111" : "#6b7280",
+                whiteSpace: "nowrap"
               }}>
               {t.label}
             </button>
@@ -1797,15 +1845,15 @@ export default function VendorDetail({ initialTab }) {
 
         {/* ══════════ PRODUCTS TAB ══════════ */}
         {activeTab === "products" && (
-          <div style={{ background:"#fff", borderRadius:18, border:"1px solid #f0f0f0", boxShadow:"0 1px 6px rgba(0,0,0,0.06)" }}>
-            <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"16px 20px", borderBottom:"1px solid #f3f4f6", flexWrap:"wrap", gap:10 }}>
+          <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #f0f0f0", boxShadow: "0 1px 6px rgba(0,0,0,0.06)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #f3f4f6", flexWrap: "wrap", gap: 10 }}>
               <div>
-                <h2 style={{ margin:0, fontSize:16, fontWeight:700, color:"#111" }}>Purchased Products from Vendor</h2>
-                <p style={{ margin:"4px 0 0", fontSize:12, color:"#6b7280" }}>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#111" }}>Purchased Products from Vendor</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#6b7280" }}>
                   Product financials automatically update based on purchase and payment history
                 </p>
               </div>
-              <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <Badge label={`${activeCount} In Stock`} bg="#dcfce7" color="#15803d" />
                 <Badge label={`${inactiveCount} Out of Stock`} bg="#f3f4f6" color="#4b5563" />
                 <button
@@ -1824,17 +1872,20 @@ export default function VendorDetail({ initialTab }) {
               </div>
             </div>
             <div className="vd2-tbl-wrap">
-              <table className="vd2-tbl">
+              <table className="vd2-tbl" style={{ minWidth: 920 }}>
                 <thead>
                   <tr>
                     {[
-                      "Purchased Product from Vendor",
+                      "Purchased Product",
                       "Category",
-                      "Purchased Qty",
-                      "Total Cost",
-                      "Payment Status",
+                      "Vendor Price",
+                      "Qty",
+                      "Receivable",
+                      "Paid",
+                      "Pending",
+                      "Status",
                       "Actions"
-                    ].map(h=>(
+                    ].map(h => (
                       <th key={h} className="vd2-th">{h}</th>
                     ))}
                   </tr>
@@ -1842,56 +1893,255 @@ export default function VendorDetail({ initialTab }) {
                 <tbody>
                   {products.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: "30px", color: "#9ca3af" }}>
+                      <td colSpan={9} style={{ textAlign: "center", padding: "30px", color: "#9ca3af" }}>
                         No purchased products found for this vendor.
                       </td>
                     </tr>
                   ) : (
-                    products.map(p => (
-                      <tr key={p.id} className="vd2-tr">
-                        <td className="vd2-td">
-                          <div style={{ fontWeight:600, color:"#111" }}>{p.name}</div>
-                          <div style={{ fontSize:11, color:"#9ca3af" }}>{p.warehouse} • SKU: {p.sku}</div>
-                        </td>
-                        <td className="vd2-td">
-                          <Badge label={p.category}
-                            bg="#eff6ff"
-                            color="#1d4ed8" />
-                        </td>
-                        <td className="vd2-td" style={{ fontWeight:700, color:"#111" }}>
-                          {p.purchasedQty || p.purchasedStock || p.stock || 0}
-                        </td>
-                        <td className="vd2-td" style={{ fontWeight:700, color:"#111" }}>
-                          AED {(Number(p.totalValue || (p.price * (p.purchasedQty || p.stock))) || 0).toFixed(2)}
-                        </td>
-                        <td className="vd2-td">
-                          <Badge
-                            label={p.paymentStatus || (p.paidAmount >= (p.price * (p.purchasedQty || p.stock)) ? "Paid" : p.paidAmount > 0 ? "Partially Paid" : "Pending")}
-                            bg={statusStyle[p.paymentStatus]?.bg || "#fee2e2"}
-                            color={statusStyle[p.paymentStatus]?.color || "#b91c1c"}
-                          />
-                        </td>
-                        <td className="vd2-td">
-                          <div style={{ display:"flex", alignItems:"center", gap:4 }}>
-                            <IconBtn icon={<Eye size={16}/>} title="View Details"
-                              onClick={() => { setSelectedProduct(p); setShowViewProduct(true); }} />
-                            <IconBtn icon={<Pencil size={16}/>} title="Edit Product"
-                              onClick={() => { setSelectedProduct(p); setShowEditProduct(true); }} />
-                            <IconBtn icon={<DollarSign size={16}/>} color={isVendorDisabled ? "#9ca3af" : "#f97316"} title="Add Payment to Vendor"
-                              onClick={() => {
-                                if (isVendorDisabled) {
-                                  toast.error(`Vendor is ${vendorStatus}. Cannot record payments.`);
-                                  return;
-                                }
-                                setSelectedProduct(p);
-                                setShowPayment(true);
-                              }} />
-                            <IconBtn icon={<Trash2 size={16}/>} color="#ef4444" title="Delete"
-                              onClick={() => handleDeleteProduct(p)} />
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                    products.map(p => {
+                      const productVariants = Array.isArray(p.variants) ? p.variants : [];
+                      const hasVariantsToShow = productVariants.length > 0 && (
+                        productVariants.length > 1 ||
+                        (Array.isArray(productVariants[0]?.attributes) && productVariants[0].attributes.length > 0)
+                      );
+                      const isExpanded = hasVariantsToShow && Boolean(expandedProducts[p.id]);
+                      const totalPayable = Number(p.totalValue ?? ((Number(p.purchasePrice ?? p.price) || 0) * (Number(p.purchasedQty || p.stock) || 0))) || 0;
+                      const receivedPaid = Number(p.paidAmount || 0);
+                      const pendingBal = p.pendingAmount != null ? Number(p.pendingAmount) : Math.max(0, totalPayable - receivedPaid);
+
+                      return (
+                        <Fragment key={p.id}>
+                          <tr className="vd2-tr" style={isExpanded ? { background: "#fffbf5" } : undefined}>
+                            <td className="vd2-td" style={{ minWidth: 240, maxWidth: 300 }}>
+                              <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                                {hasVariantsToShow ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedProducts(prev => ({ ...prev, [p.id]: !prev[p.id] }))}
+                                    title={isExpanded ? "Hide variants" : "Show all variants"}
+                                    style={{
+                                      marginTop: 2,
+                                      width: 22,
+                                      height: 22,
+                                      borderRadius: 6,
+                                      border: "1px solid #e5e7eb",
+                                      background: isExpanded ? "#fff7ed" : "#fff",
+                                      color: isExpanded ? "#ea580c" : "#374151",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      cursor: "pointer",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                  </button>
+                                ) : (
+                                  <span style={{ width: 22, flexShrink: 0 }} />
+                                )}
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ fontWeight: 700, color: "#111", lineHeight: 1.35, wordBreak: "break-word" }}>
+                                    {p.name}
+                                  </div>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                    <span style={{ fontSize: 11, color: "#9ca3af" }}>{p.warehouse} • SKU: {p.sku}</span>
+                                    {p.deletedFromInventory && (
+                                      <span
+                                        title={p.hasSavedProductDraft ? "All product details, images & delivery/shipping info are saved and will restore when re-added to inventory." : "Removed from inventory"}
+                                        style={{
+                                          fontSize: 10,
+                                          fontWeight: 700,
+                                          padding: "2px 8px",
+                                          borderRadius: 999,
+                                          background: "#fef2f2",
+                                          border: "1px solid #fecaca",
+                                          color: "#b91c1c",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        Removed from Inventory
+                                      </span>
+                                    )}
+                                    {hasVariantsToShow && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedProducts(prev => ({ ...prev, [p.id]: !prev[p.id] }))}
+                                        style={{
+                                          fontSize: 11,
+                                          fontWeight: 700,
+                                          padding: "1px 8px",
+                                          borderRadius: 999,
+                                          border: "1px solid #fed7aa",
+                                          background: isExpanded ? "#ea580c" : "#fff7ed",
+                                          color: isExpanded ? "#fff" : "#c2410c",
+                                          cursor: "pointer",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {productVariants.length} {productVariants.length === 1 ? "Variant" : "Variants"} {isExpanded ? "▾" : "▸"}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                              <Badge label={p.category}
+                                bg="#eff6ff"
+                                color="#1d4ed8" />
+                            </td>
+                            <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                              <div style={{ fontWeight: 700, color: "#c2410c" }}>
+                                {p.priceDisplay || `AED ${(Number(p.purchasePrice ?? p.price) || 0).toFixed(2)}`}
+                              </div>
+                            </td>
+                            <td className="vd2-td" style={{ fontWeight: 700, color: "#111", whiteSpace: "nowrap" }}>
+                              {p.purchasedQty || p.purchasedStock || p.stock || 0}
+                            </td>
+                            <td className="vd2-td" style={{ fontWeight: 700, color: "#111", whiteSpace: "nowrap" }}>
+                              AED {totalPayable.toFixed(2)}
+                            </td>
+                            <td className="vd2-td" style={{ fontWeight: 700, color: receivedPaid > 0 ? "#16a34a" : "#6b7280", whiteSpace: "nowrap" }}>
+                              AED {receivedPaid.toFixed(2)}
+                            </td>
+                            <td className="vd2-td" style={{ fontWeight: 700, color: pendingBal > 0 ? "#ea580c" : "#16a34a", whiteSpace: "nowrap" }}>
+                              AED {pendingBal.toFixed(2)}
+                            </td>
+                            <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                              <Badge
+                                label={p.paymentStatus || (receivedPaid >= totalPayable && totalPayable > 0 ? "Paid" : receivedPaid > 0 ? "Partially Paid" : "Unpaid")}
+                                bg={statusStyle[p.paymentStatus]?.bg || "#fee2e2"}
+                                color={statusStyle[p.paymentStatus]?.color || "#b91c1c"}
+                              />
+                            </td>
+                            <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                {p.deletedFromInventory ? (
+                                  <>
+                                    <IconBtn icon={<Eye size={15} />} title="View Details"
+                                      onClick={() => { setSelectedProduct(p); setShowViewProduct(true); }} />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRestoreToInventory(p)}
+                                      title={p.hasSavedProductDraft ? "Restore to Inventory with all saved product details, images & shipping info" : "Restore product back to Inventory"}
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 4,
+                                        padding: "5px 10px",
+                                        borderRadius: 8,
+                                        border: "1px solid #86efac",
+                                        background: "#f0fdf4",
+                                        color: "#15803d",
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      <RotateCcw size={12} /> Add to Inventory
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteProduct(p)}
+                                      title="Permanently Delete Product"
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 4,
+                                        padding: "5px 9px",
+                                        borderRadius: 8,
+                                        border: "1px solid #fecaca",
+                                        background: "#fef2f2",
+                                        color: "#dc2626",
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      <Trash2 size={12} /> Delete
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <IconBtn icon={<Eye size={15} />} title="View Details"
+                                      onClick={() => { setSelectedProduct(p); setShowViewProduct(true); }} />
+                                    <IconBtn icon={<Pencil size={15} />} title="Edit Product"
+                                      onClick={() => { setSelectedProduct(p); setShowEditProduct(true); }} />
+                                    <IconBtn icon={<DollarSign size={15} />} color={isVendorDisabled ? "#9ca3af" : "#f97316"} title="Add Payment to Vendor"
+                                      onClick={() => {
+                                        if (isVendorDisabled) {
+                                          toast.error(`Vendor is ${vendorStatus}. Cannot record payments.`);
+                                          return;
+                                        }
+                                        setSelectedProduct(p);
+                                        setShowPayment(true);
+                                      }} />
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e5e7eb" }}>
+                              <td colSpan={9} style={{ padding: "12px 16px 14px 42px" }}>
+                                <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, background: "#fff", overflowX: "auto" }}>
+                                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                                    <thead>
+                                      <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e5e7eb", color: "#64748b", fontSize: 11, textTransform: "uppercase" }}>
+                                        <th style={{ padding: "8px 14px" }}>Variant / Attributes</th>
+                                        <th style={{ padding: "8px 14px" }}>Variant SKU</th>
+                                        <th style={{ padding: "8px 14px", color: "#c2410c" }}>Vendor Purchase Price</th>
+                                        <th style={{ padding: "8px 14px" }}>Qty / Stock</th>
+                                        <th style={{ padding: "8px 14px" }}>Vendor Amount (Receivable)</th>
+                                        <th style={{ padding: "8px 14px" }}>Status</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {productVariants.map((v, vIdx) => {
+                                        const vStock = Number(v.currentStock || 0);
+                                        const vPrice = Number(
+                                          v.currentVendorPrice != null && v.currentVendorPrice !== ""
+                                            ? v.currentVendorPrice
+                                            : (p.purchasePrice ?? p.price ?? 0)
+                                        );
+                                        const vSubtotal = vStock * vPrice;
+                                        const attrLabel = Array.isArray(v.attributes) && v.attributes.length > 0
+                                          ? v.attributes.map(a => `${a.name}: ${a.value}`).join(" | ")
+                                          : v.combinationKey || "Standard";
+                                        return (
+                                          <tr key={v._id || v.sku || vIdx} style={{ borderBottom: vIdx < productVariants.length - 1 ? "1px solid #f1f5f9" : "none" }}>
+                                            <td style={{ padding: "8px 14px", fontWeight: 600, color: "#111827" }}>{attrLabel}</td>
+                                            <td style={{ padding: "8px 14px", fontFamily: "monospace", color: "#64748b", fontSize: 11 }}>{v.sku}</td>
+                                            <td style={{ padding: "8px 14px", fontWeight: 700, color: "#c2410c", whiteSpace: "nowrap" }}>AED {vPrice.toFixed(2)}</td>
+                                            <td style={{ padding: "8px 14px", fontWeight: 700, color: vStock === 0 ? "#ef4444" : "#111827", whiteSpace: "nowrap" }}>{vStock} units</td>
+                                            <td style={{ padding: "8px 14px", fontWeight: 700, color: "#15803d", whiteSpace: "nowrap" }}>AED {vSubtotal.toFixed(2)}</td>
+                                            <td style={{ padding: "8px 14px", whiteSpace: "nowrap" }}>
+                                              <span style={{
+                                                fontSize: 10,
+                                                fontWeight: 700,
+                                                padding: "2px 8px",
+                                                borderRadius: 999,
+                                                background: v.isActive !== false ? "#dcfce7" : "#f3f4f6",
+                                                color: v.isActive !== false ? "#166534" : "#6b7280",
+                                              }}>
+                                                {v.isActive !== false ? "Active" : "Inactive"}
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1903,12 +2153,13 @@ export default function VendorDetail({ initialTab }) {
         {activeTab === "purchase-history" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {/* Summary Strip */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
               {[
                 { label: "Purchase Entries", value: String(purchaseSummary.totalEntries || 0), color: "#0f172a", bg: "#fff" },
                 { label: "Total Units Added", value: `+${purchaseSummary.totalUnits || 0} units`, color: "#15803d", bg: "#f0fdf4" },
                 { label: "Total Purchase Value", value: `AED ${Number(purchaseSummary.totalCost || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: "#1d4ed8", bg: "#eff6ff" },
-                { label: "Paid at Purchase", value: `AED ${Number(purchaseSummary.totalPaid || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: "#c2410c", bg: "#fff7ed" },
+                { label: "Total Paid", value: `AED ${Number(purchaseSummary.totalPaid || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: "#15803d", bg: "#f0fdf4" },
+                { label: "Pending Balance", value: `AED ${Number(purchaseSummary.totalPending ?? Math.max(0, (purchaseSummary.totalCost || 0) - (purchaseSummary.totalPaid || 0))).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: "#c2410c", bg: "#fff7ed" },
               ].map((kpi) => (
                 <div key={kpi.label} style={{ background: kpi.bg, borderRadius: 14, padding: "14px 16px", border: "1px solid #e5e7eb" }}>
                   <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>{kpi.label}</p>
@@ -1929,7 +2180,7 @@ export default function VendorDetail({ initialTab }) {
                     </span>
                   </div>
                   <p style={{ margin: "4px 0 0", fontSize: 12, color: "#6b7280" }}>
-                    Permanent record of products purchased from this vendor and Supplier Shipment additions via Inventory Adjust. Records cannot be edited or deleted.
+                    Complete record of vendor purchases, inventory intakes, and supplier shipment stock additions with per-variant breakdown.
                   </p>
                 </div>
                 <button className="vd2-btn-ghost" onClick={exportPurchaseHistory}>
@@ -1938,10 +2189,10 @@ export default function VendorDetail({ initialTab }) {
               </div>
 
               <div className="vd2-tbl-wrap">
-                <table className="vd2-tbl">
+                <table className="vd2-tbl" style={{ minWidth: 940 }}>
                   <thead>
                     <tr>
-                      {["Date & Ref #", "Product & SKU", "Source", "Qty (Purchased / Recv)", "Total Cost", "Payment Amount", "Payment Method", "Notes"].map((h) => (
+                      {["Date & Ref #", "Product & Variants", "Source", "Qty", "Total Cost", "Paid", "Pending", "Payment & Notes"].map((h) => (
                         <th key={h} className="vd2-th">{h}</th>
                       ))}
                     </tr>
@@ -1950,75 +2201,192 @@ export default function VendorDetail({ initialTab }) {
                     {purchaseHistory.length === 0 ? (
                       <tr>
                         <td colSpan={8} style={{ textAlign: "center", padding: "36px", color: "#9ca3af" }}>
-                          No purchase history recorded yet. Entries are automatically created when a product is purchased from this vendor page or added via Inventory Adjust → Supplier shipment.
+                          No purchase history recorded yet. Entries are automatically created when a product is purchased from this vendor, added to inventory with this vendor, or restocked via Inventory Adjust → Supplier shipment.
                         </td>
                       </tr>
                     ) : (
-                      purchaseHistory.map((h) => (
-                        <tr key={h._id} className="vd2-tr" style={h.purchaseStatus === "cancelled" ? { opacity: 0.6 } : {}}>
-                          <td className="vd2-td">
-                            <div style={{ fontWeight: 600, color: "#111", fontSize: 12 }}>
-                              {h.purchaseDate ? new Date(h.purchaseDate).toLocaleDateString() : "—"}
-                            </div>
-                            <div style={{ fontSize: 11, color: "#9ca3af", fontFamily: "monospace" }}>
-                              {h.purchaseId || h.referenceNumber || "—"}
-                            </div>
-                          </td>
-                          <td className="vd2-td">
-                            <div style={{ fontWeight: 600, color: "#111" }}>{h.productName}</div>
-                            <div style={{ fontSize: 11, color: "#9ca3af" }}>
-                              {h.parentSku && h.parentSku !== h.sku ? `Parent SKU: ${h.parentSku} • ` : ""}
-                              SKU: {h.sku || "—"} {h.warehouse ? `• ${h.warehouse}` : ""}
-                            </div>
-                            {Array.isArray(h.lineItems) && h.lineItems.length > 0 && (
-                              <div style={{ fontSize: 11, color: "#6b7280", marginTop: 2 }}>
-                                {h.lineItems.length === 1
-                                  ? (h.lineItems[0].attributes?.length > 0
-                                      ? `Variant: ${h.lineItems[0].attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")}`
-                                      : "")
-                                  : `${h.lineItems.length} variant line items`}
-                              </div>
+                      purchaseHistory.map((h) => {
+                        const lineItems = Array.isArray(h.lineItems) ? h.lineItems : [];
+                        const hasLineItems = lineItems.length > 0;
+                        const isExpanded = hasLineItems && Boolean(expandedHistory[h._id]);
+                        const paidVal = Number(h.paidAmount ?? h.paymentAmount ?? 0);
+                        const totalVal = Number(h.totalCost || 0);
+                        const pendingVal = h.pendingAmount != null ? Number(h.pendingAmount) : Math.max(0, totalVal - paidVal);
+                        const sourceLabel =
+                          h.source === "inventory_adjust"
+                            ? "Inventory Adjust"
+                            : h.source === "inventory_create"
+                              ? "Inventory Intake"
+                              : "Vendor Purchase";
+                        const sourceStyle =
+                          h.source === "inventory_adjust"
+                            ? { bg: "#fff7ed", color: "#c2410c" }
+                            : h.source === "inventory_create"
+                              ? { bg: "#f0fdf4", color: "#15803d" }
+                              : { bg: "#eff6ff", color: "#1d4ed8" };
+                        const noteText = String(h.notes || h.reason || "—").trim();
+
+                        return (
+                          <Fragment key={h._id}>
+                            <tr className="vd2-tr" style={h.purchaseStatus === "cancelled" ? { opacity: 0.6 } : isExpanded ? { background: "#fffbf5" } : undefined}>
+                              <td className="vd2-td" style={{ minWidth: 130, whiteSpace: "nowrap" }}>
+                                <div style={{ fontWeight: 600, color: "#111", fontSize: 12 }}>
+                                  {h.purchaseDate ? new Date(h.purchaseDate).toLocaleDateString() : "—"}
+                                </div>
+                                <div style={{ fontSize: 11, color: "#9ca3af", fontFamily: "monospace", marginTop: 2 }}>
+                                  {h.purchaseId || h.referenceNumber || "—"}
+                                </div>
+                              </td>
+                              <td className="vd2-td" style={{ minWidth: 240, maxWidth: 300 }}>
+                                <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                                  {hasLineItems ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedHistory((prev) => ({ ...prev, [h._id]: !prev[h._id] }))}
+                                      title={isExpanded ? "Hide variant breakdown" : "Show variant breakdown"}
+                                      style={{
+                                        marginTop: 2,
+                                        width: 22,
+                                        height: 22,
+                                        borderRadius: 6,
+                                        border: "1px solid #e5e7eb",
+                                        background: isExpanded ? "#fff7ed" : "#fff",
+                                        color: isExpanded ? "#ea580c" : "#374151",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        cursor: "pointer",
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                    </button>
+                                  ) : (
+                                    <span style={{ width: 22, flexShrink: 0 }} />
+                                  )}
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ fontWeight: 700, color: "#111", lineHeight: 1.35, wordBreak: "break-word" }}>
+                                      {h.productName}
+                                    </div>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                      <span style={{ fontSize: 11, color: "#9ca3af" }}>
+                                        SKU: {h.sku || "—"} {h.warehouse ? `• ${h.warehouse}` : ""}
+                                      </span>
+                                      {hasLineItems && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setExpandedHistory((prev) => ({ ...prev, [h._id]: !prev[h._id] }))}
+                                          style={{
+                                            fontSize: 10,
+                                            fontWeight: 700,
+                                            padding: "1px 8px",
+                                            borderRadius: 999,
+                                            border: "1px solid #fed7aa",
+                                            background: isExpanded ? "#ea580c" : "#fff7ed",
+                                            color: isExpanded ? "#fff" : "#c2410c",
+                                            cursor: "pointer",
+                                            whiteSpace: "nowrap",
+                                          }}
+                                        >
+                                          {lineItems.length} {lineItems.length === 1 ? "Variant" : "Variants"} {isExpanded ? "▾" : "▸"}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                                <Badge label={sourceLabel} bg={sourceStyle.bg} color={sourceStyle.color} />
+                              </td>
+                              <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                                <span style={{ fontWeight: 700, color: "#16a34a" }}>
+                                  +{h.purchasedQuantity || h.quantity} units
+                                </span>
+                                {h.receivedQuantity != null && h.receivedQuantity !== (h.purchasedQuantity || h.quantity) && (
+                                  <div style={{ fontSize: 11, color: "#6b7280" }}>
+                                    Recv: {h.receivedQuantity}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="vd2-td" style={{ whiteSpace: "nowrap" }}>
+                                <div style={{ fontWeight: 700, color: "#111" }}>
+                                  AED {totalVal.toFixed(2)}
+                                </div>
+                                <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
+                                  @ {h.unitPriceDisplay || `AED ${Number(h.unitPrice || 0).toFixed(2)}/unit`}
+                                </div>
+                              </td>
+                              <td className="vd2-td" style={{ fontWeight: 700, color: paidVal > 0 ? "#16a34a" : "#6b7280", whiteSpace: "nowrap" }}>
+                                AED {paidVal.toFixed(2)}
+                              </td>
+                              <td className="vd2-td" style={{ fontWeight: 700, color: pendingVal > 0 ? "#ea580c" : "#16a34a", whiteSpace: "nowrap" }}>
+                                AED {pendingVal.toFixed(2)}
+                              </td>
+                              <td className="vd2-td" style={{ minWidth: 180, maxWidth: 230 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#374151", fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" }}>
+                                  <CreditCard size={12} color="#9ca3af" />
+                                  {h.paymentMethod || "Bank Transfer"}
+                                </div>
+                                <div
+                                  title={noteText}
+                                  style={{
+                                    fontSize: 11,
+                                    color: "#6b7280",
+                                    marginTop: 3,
+                                    display: "-webkit-box",
+                                    WebkitLineClamp: 2,
+                                    WebkitBoxOrient: "vertical",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    lineHeight: 1.35,
+                                  }}
+                                >
+                                  {noteText}
+                                </div>
+                              </td>
+                            </tr>
+
+                            {isExpanded && (
+                              <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e5e7eb" }}>
+                                <td colSpan={8} style={{ padding: "10px 16px 14px 42px" }}>
+                                  <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, background: "#fff", overflowX: "auto" }}>
+                                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                                      <thead>
+                                        <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e5e7eb", color: "#64748b", fontSize: 11, textTransform: "uppercase" }}>
+                                          <th style={{ padding: "8px 14px" }}>Variant / Attributes</th>
+                                          <th style={{ padding: "8px 14px" }}>SKU</th>
+                                          <th style={{ padding: "8px 14px", color: "#c2410c" }}>Vendor Purchase Price</th>
+                                          <th style={{ padding: "8px 14px" }}>Qty</th>
+                                          <th style={{ padding: "8px 14px" }}>Subtotal</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {lineItems.map((li, liIdx) => {
+                                          const liAttrs = Array.isArray(li.attributes) && li.attributes.length > 0
+                                            ? li.attributes.map((a) => `${a.name}: ${a.value}`).join(" | ")
+                                            : "Standard";
+                                          const liQty = Number(li.purchasedQuantity ?? li.quantity ?? 0);
+                                          const liCost = Number(li.unitCost ?? li.unitPrice ?? 0);
+                                          const liSub = Number(li.subtotal ?? (liQty * liCost));
+                                          return (
+                                            <tr key={li.lineItemId || li.sku || liIdx} style={{ borderBottom: liIdx < lineItems.length - 1 ? "1px solid #f1f5f9" : "none" }}>
+                                              <td style={{ padding: "8px 14px", fontWeight: 600, color: "#111827" }}>{liAttrs}</td>
+                                              <td style={{ padding: "8px 14px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{li.sku || "—"}</td>
+                                              <td style={{ padding: "8px 14px", fontWeight: 700, color: "#c2410c", whiteSpace: "nowrap" }}>AED {liCost.toFixed(2)}</td>
+                                              <td style={{ padding: "8px 14px", fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>+{liQty} units</td>
+                                              <td style={{ padding: "8px 14px", fontWeight: 700, color: "#15803d", whiteSpace: "nowrap" }}>AED {liSub.toFixed(2)}</td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
                             )}
-                          </td>
-                          <td className="vd2-td">
-                            <Badge
-                              label={h.source === "inventory_adjust" ? "Inventory Adjust" : "Vendor Purchase"}
-                              bg={h.source === "inventory_adjust" ? "#fff7ed" : "#eff6ff"}
-                              color={h.source === "inventory_adjust" ? "#c2410c" : "#1d4ed8"}
-                            />
-                          </td>
-                          <td className="vd2-td">
-                            <span style={{ fontWeight: 700, color: "#16a34a" }}>
-                              +{h.purchasedQuantity || h.quantity} units
-                            </span>
-                            {h.receivedQuantity != null && h.receivedQuantity !== (h.purchasedQuantity || h.quantity) && (
-                              <div style={{ fontSize: 11, color: "#6b7280" }}>
-                                Received: {h.receivedQuantity}
-                              </div>
-                            )}
-                          </td>
-                          <td className="vd2-td">
-                            <div style={{ fontWeight: 700, color: "#111" }}>
-                              AED {Number(h.totalCost || 0).toFixed(2)}
-                            </div>
-                            <div style={{ fontSize: 11, color: "#9ca3af" }}>
-                              @ AED {Number(h.unitPrice || 0).toFixed(2)}/unit
-                            </div>
-                          </td>
-                          <td className="vd2-td" style={{ fontWeight: 700, color: Number(h.paymentAmount) > 0 ? "#16a34a" : "#6b7280" }}>
-                            AED {Number(h.paymentAmount || 0).toFixed(2)}
-                          </td>
-                          <td className="vd2-td">
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#374151", fontSize: 12 }}>
-                              <CreditCard size={13} color="#9ca3af" />
-                              {h.paymentMethod || "Bank Transfer"}
-                            </div>
-                          </td>
-                          <td className="vd2-td" style={{ color: "#4b5563", fontSize: 12, maxWidth: 240, whiteSpace: "normal", wordBreak: "break-word" }}>
-                            {h.notes || h.reason || "—"}
-                          </td>
-                        </tr>
-                      ))
+                          </Fragment>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -2181,7 +2549,10 @@ export default function VendorDetail({ initialTab }) {
                           <td className="vd2-td" style={{ fontWeight: 600, color: "#111" }}>{p.name}</td>
                           <td className="vd2-td" style={{ color: "#6b7280", fontFamily: "monospace", fontSize: 12 }}>{p.sku}</td>
                           <td className="vd2-td" style={{ fontWeight: 600 }}>
-                            AED {(Number(p.totalValue || (p.price * p.stock)) || 0).toFixed(2)}
+                            <div>AED {(Number(p.totalValue || (p.price * p.stock)) || 0).toFixed(2)}</div>
+                            <div style={{ fontSize: 11, fontWeight: 500, color: "#9ca3af" }}>
+                              @ {p.priceDisplay || `AED ${(Number(p.purchasePrice ?? p.price) || 0).toFixed(2)}`}
+                            </div>
                           </td>
                           <td className="vd2-td" style={{ fontWeight: 600, color: "#16a34a" }}>
                             AED {(Number(p.paidAmount) || 0).toFixed(2)}
@@ -2340,49 +2711,49 @@ export default function VendorDetail({ initialTab }) {
 
         {/* ══════════ BUSINESS DETAILS TAB ══════════ */}
         {activeTab === "business" && (
-          <div style={{ display:"flex", flexDirection:"column", gap:20 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <div className="vd2-biz-grid">
               {/* Business Info */}
-              <div style={{ background:"#fff", borderRadius:18, border:"1px solid #e5e7eb", overflow:"hidden" }}>
-                <div style={{ padding:"16px 20px", borderBottom:"1px solid #e5e7eb" }}>
-                  <h3 style={{ margin:0, fontSize:16, fontWeight:700 }}>Business Info</h3>
+              <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #e5e7eb", overflow: "hidden" }}>
+                <div style={{ padding: "16px 20px", borderBottom: "1px solid #e5e7eb" }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Business Info</h3>
                 </div>
-                <div style={{ padding:"20px", display:"flex", flexDirection:"column", gap:16 }}>
+                <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 16 }}>
                   {[
                     ["Business License", vendorData?.license || "BL-2025-0012345"],
                     ["Tax ID", vendorData?.taxId || "TAX-123456789"],
                     ["Business Address", vendor.address],
                     ["Registration Date", vendor.joined],
-                  ].map(([k,v])=>(
+                  ].map(([k, v]) => (
                     <div key={k}>
-                      <p style={{ margin:"0 0 4px", fontSize:12, color:"#6b7280" }}>{k}</p>
-                      <p style={{ margin:0, fontSize:14, fontWeight:600, color:"#111" }}>{v}</p>
+                      <p style={{ margin: "0 0 4px", fontSize: 12, color: "#6b7280" }}>{k}</p>
+                      <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#111" }}>{v}</p>
                     </div>
                   ))}
                 </div>
               </div>
               {/* Payment Info */}
-              <div style={{ background:"#fff", borderRadius:18, border:"1px solid #e5e7eb", overflow:"hidden" }}>
-                <div style={{ padding:"16px 20px", borderBottom:"1px solid #e5e7eb" }}>
-                  <h3 style={{ margin:0, fontSize:16, fontWeight:700 }}>Payment Info</h3>
+              <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #e5e7eb", overflow: "hidden" }}>
+                <div style={{ padding: "16px 20px", borderBottom: "1px solid #e5e7eb" }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Payment Info</h3>
                 </div>
-                <div style={{ padding:"20px", display:"flex", flexDirection:"column", gap:16 }}>
+                <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 16 }}>
                   {[
                     ["Payment Method", vendorData?.paymentMethod || "Bank Transfer"],
                     ["Bank Account", vendorData?.bankAccount || "IBAN-AE0987654321"],
-                  ].map(([k,v])=>(
+                  ].map(([k, v]) => (
                     <div key={k}>
-                      <p style={{ margin:"0 0 4px", fontSize:12, color:"#6b7280" }}>{k}</p>
-                      <p style={{ margin:0, fontSize:14, fontWeight:600, color:"#111" }}>{v}</p>
+                      <p style={{ margin: "0 0 4px", fontSize: 12, color: "#6b7280" }}>{k}</p>
+                      <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#111" }}>{v}</p>
                     </div>
                   ))}
                   <div>
-                    <p style={{ margin:"0 0 4px", fontSize:12, color:"#6b7280" }}>Total Paid to Vendor</p>
-                    <p style={{ margin:0, fontSize:24, fontWeight:800, color:"#16a34a" }}>AED {(Number(stats.paidAmount) || 0).toFixed(2)}</p>
+                    <p style={{ margin: "0 0 4px", fontSize: 12, color: "#6b7280" }}>Total Paid to Vendor</p>
+                    <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: "#16a34a" }}>AED {(Number(stats.paidAmount) || 0).toFixed(2)}</p>
                   </div>
                   <div>
-                    <p style={{ margin:"0 0 4px", fontSize:12, color:"#6b7280" }}>Outstanding Balance</p>
-                    <p style={{ margin:0, fontSize:24, fontWeight:800, color:"#f97316" }}>AED {(Number(stats.pendingAmount) || 0).toFixed(2)}</p>
+                    <p style={{ margin: "0 0 4px", fontSize: 12, color: "#6b7280" }}>Outstanding Balance</p>
+                    <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: "#f97316" }}>AED {(Number(stats.pendingAmount) || 0).toFixed(2)}</p>
                   </div>
                 </div>
               </div>
@@ -2392,43 +2763,43 @@ export default function VendorDetail({ initialTab }) {
 
         {/* ══════════ DOCUMENTS TAB ══════════ */}
         {activeTab === "documents" && (
-          <div style={{ background:"#fff", borderRadius:18, border:"1px solid #f0f0f0", boxShadow:"0 1px 6px rgba(0,0,0,0.06)" }}>
-            <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"16px 20px", borderBottom:"1px solid #f3f4f6", flexWrap:"wrap", gap:10 }}>
+          <div style={{ background: "#fff", borderRadius: 18, border: "1px solid #f0f0f0", boxShadow: "0 1px 6px rgba(0,0,0,0.06)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #f3f4f6", flexWrap: "wrap", gap: 10 }}>
               <div>
-                <h3 style={{ margin:0, fontSize:16, fontWeight:700 }}>Documents</h3>
-                <p style={{ margin:"4px 0 0", fontSize:12, color:"#9ca3af" }}>Upload business documents</p>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Documents</h3>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#9ca3af" }}>Upload business documents</p>
               </div>
               <button className="vd2-btn-primary" onClick={() => setShowUploadDoc(true)}>
-                <Upload size={15}/> Upload
+                <Upload size={15} /> Upload
               </button>
             </div>
             <div className="vd2-tbl-wrap">
               <table className="vd2-tbl">
                 <thead>
-                  <tr>{["Document","Category","Type","Size","Date","Actions"].map(h=><th key={h} className="vd2-th">{h}</th>)}</tr>
+                  <tr>{["Document", "Category", "Type", "Size", "Date", "Actions"].map(h => <th key={h} className="vd2-th">{h}</th>)}</tr>
                 </thead>
                 <tbody>
-                  {docs.map((d,i)=>(
+                  {docs.map((d, i) => (
                     <tr key={i} className="vd2-tr">
                       <td className="vd2-td">
-                        <div style={{ display:"flex", alignItems:"center", gap:8, color:"#374151" }}>
-                          <FileText size={15} style={{color:"#9ca3af", flexShrink:0}}/>{d.name}
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#374151" }}>
+                          <FileText size={15} style={{ color: "#9ca3af", flexShrink: 0 }} />{d.name}
                         </div>
                       </td>
                       <td className="vd2-td">
                         <Badge label={d.category}
-                          bg={categoryColors[d.category]?.bg||"#f3f4f6"}
-                          color={categoryColors[d.category]?.color||"#374151"} />
+                          bg={categoryColors[d.category]?.bg || "#f3f4f6"}
+                          color={categoryColors[d.category]?.color || "#374151"} />
                       </td>
                       <td className="vd2-td">
-                        <span style={{ background:"#f3f4f6", color:"#374151", fontSize:11, padding:"4px 10px", borderRadius:6, fontWeight:600 }}>{d.type}</span>
+                        <span style={{ background: "#f3f4f6", color: "#374151", fontSize: 11, padding: "4px 10px", borderRadius: 6, fontWeight: 600 }}>{d.type}</span>
                       </td>
-                      <td className="vd2-td" style={{ color:"#6b7280" }}>{d.size}</td>
-                      <td className="vd2-td" style={{ color:"#6b7280" }}>{d.date}</td>
+                      <td className="vd2-td" style={{ color: "#6b7280" }}>{d.size}</td>
+                      <td className="vd2-td" style={{ color: "#6b7280" }}>{d.date}</td>
                       <td className="vd2-td">
-                        <div style={{ display:"flex", gap:4 }}>
-                          <IconBtn icon={<Download size={15}/>} title="Download document" onClick={() => handleDownloadDoc(d)} />
-                          <IconBtn icon={<Trash2 size={15}/>} color="#ef4444" title="Delete document" onClick={() => handleDeleteDoc(i)} />
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <IconBtn icon={<Download size={15} />} title="Download document" onClick={() => handleDownloadDoc(d)} />
+                          <IconBtn icon={<Trash2 size={15} />} color="#ef4444" title="Delete document" onClick={() => handleDeleteDoc(i)} />
                         </div>
                       </td>
                     </tr>
@@ -2494,27 +2865,27 @@ export default function VendorDetail({ initialTab }) {
       {/* Change Status Modal */}
       {showStatusModal && (
         <div className="vd2-overlay" onClick={() => setShowStatusModal(false)}>
-          <div className="vd2-modal vd2-modal-sm" onClick={e=>e.stopPropagation()}>
-            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:8 }}>
-              <div style={{ flex:1 }}>
-                <h2 style={{ margin:0, fontSize:18, fontWeight:800, color:"#111" }}>Change Status</h2>
-                <p style={{ margin:"6px 0 0", fontSize:13, color:"#9ca3af" }}>Update status for {vendor.name}</p>
+          <div className="vd2-modal vd2-modal-sm" onClick={e => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+              <div style={{ flex: 1 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#111" }}>Change Status</h2>
+                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#9ca3af" }}>Update status for {vendor.name}</p>
               </div>
-              <button onClick={() => setShowStatusModal(false)} style={{ background:"none", border:"none", fontSize:20, cursor:"pointer", color:"#9ca3af", padding:"4px 8px" }}>✕</button>
+              <button onClick={() => setShowStatusModal(false)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#9ca3af", padding: "4px 8px" }}>✕</button>
             </div>
-            <div style={{ borderTop:"1px solid #f3f4f6", margin:"16px 0" }} />
-            <div style={{ marginBottom:16 }}>
+            <div style={{ borderTop: "1px solid #f3f4f6", margin: "16px 0" }} />
+            <div style={{ marginBottom: 16 }}>
               <label className="vd2-lbl">Select Status</label>
-              <select value={selectedStatus} onChange={e=>setSelectedStatus(e.target.value)} className="vd2-select">
+              <select value={selectedStatus} onChange={e => setSelectedStatus(e.target.value)} className="vd2-select">
                 <option value="active">🟢 Active</option>
                 <option value="pending">🟡 Pending</option>
                 <option value="suspended">🔴 Suspended</option>
               </select>
             </div>
-            <div style={{ background:"#f9fafb", borderRadius:10, padding:"14px", marginBottom:20, fontSize:13, color:"#4b5563" }}>
+            <div style={{ background: "#f9fafb", borderRadius: 10, padding: "14px", marginBottom: 20, fontSize: 13, color: "#4b5563" }}>
               <strong>Note:</strong> Changing vendor status affects their ability to manage products and receive payments.
             </div>
-            <div className="vd2-modal-footer" style={{ display:"flex", justifyContent:"flex-end", gap:12 }}>
+            <div className="vd2-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
               <button className="vd2-btn-cancel" onClick={() => setShowStatusModal(false)}>Cancel</button>
               <button className="vd2-btn-save" onClick={handleUpdateStatus}>Update</button>
             </div>
@@ -2522,123 +2893,37 @@ export default function VendorDetail({ initialTab }) {
         </div>
       )}
 
-      {/* Add Purchased Product Modal (Items 6, 7, 8) */}
+      {/* Add Purchased Product Modal with Dynamic Variants, Vendor Purchase Price & Standard Images */}
       {showAddProduct && (
-        <div className="vd2-overlay" onClick={() => setShowAddProduct(false)}>
-          <div className="vd2-modal" onClick={e=>e.stopPropagation()}>
-            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:8 }}>
-              <div style={{ flex:1 }}>
-                <h2 style={{ margin:0, fontSize:18, fontWeight:800, color:"#111" }}>Add Purchased Product from Vendor</h2>
-                <p style={{ margin:"6px 0 0", fontSize:13, color:"#9ca3af" }}>Record new purchased inventory from {vendor.name}</p>
-              </div>
-              <button onClick={() => setShowAddProduct(false)} style={{ background:"none", border:"none", fontSize:20, cursor:"pointer", color:"#9ca3af", padding:"4px 8px" }}>✕</button>
-            </div>
-            <div style={{ borderTop:"1px solid #f3f4f6", margin:"16px 0" }} />
-            <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
-              <FormField label="Purchased Product Name *">
-                <input value={newProduct.name} onChange={e=>setNewProduct({...newProduct,name:e.target.value})}
-                  placeholder="Enter product name" className={`vd2-inp ${newProduct.name?"vd2-inp-hi":""}`} />
-              </FormField>
-              <div className="vd2-modal-grid">
-                <FormField label="SKU *">
-                  <input value={newProduct.sku} onChange={e=>setNewProduct({...newProduct,sku:e.target.value})}
-                    placeholder="e.g., WBH-001" className="vd2-inp" />
-                </FormField>
-                <FormField label="Category *">
-                  <select value={newProduct.category}
-                    onChange={e => setNewProduct({...newProduct, category: e.target.value, subCategory: ""})}
-                    className="vd2-select">
-                    <option value="">Select category</option>
-                    {categories.map(c => <option key={c._id || c.name} value={c.name}>{c.name}</option>)}
-                  </select>
-                </FormField>
-              </div>
-              <div className="vd2-modal-grid">
-                <FormField label="Subcategory">
-                  <select value={newProduct.subCategory}
-                    onChange={e => setNewProduct({...newProduct, subCategory: e.target.value})}
-                    className="vd2-select">
-                    <option value="">Select subcategory</option>
-                    {(categories.find(c => c.name === newProduct.category || c._id === newProduct.category)?.subCategories || []).map(sc => (
-                      <option key={sc._id || sc.name} value={sc.name}>{sc.name}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Warehouse (Destination) *">
-                  <select value={newProduct.warehouse}
-                    onChange={e => setNewProduct({...newProduct, warehouse: e.target.value})}
-                    className="vd2-select">
-                    <option value="">Select warehouse</option>
-                    {warehouses.map(w => <option key={w._id || w.name} value={w.name}>{w.name} ({w.code})</option>)}
-                  </select>
-                </FormField>
-              </div>
-              <div className="vd2-modal-grid">
-                <FormField label="Price (AED) *">
-                  <input value={newProduct.price} onChange={e=>setNewProduct({...newProduct,price:e.target.value})}
-                    placeholder="89.99" type="number" className="vd2-inp" />
-                </FormField>
-                <FormField label="Stock *">
-                  <input value={newProduct.stock} onChange={e=>setNewProduct({...newProduct,stock:e.target.value})}
-                    placeholder="100" type="number" className="vd2-inp" />
-                </FormField>
-              </div>
-              <div className="vd2-modal-grid">
-                <FormField label="Paid Amount to Vendor (AED)">
-                  <input value={newProduct.paidAmount} onChange={e=>setNewProduct({...newProduct,paidAmount:e.target.value})}
-                    placeholder="30.00" type="number" className="vd2-inp" />
-                </FormField>
-                <FormField label="Payment Method">
-                  <select value={newProduct.paymentMethod} onChange={e=>setNewProduct({...newProduct,paymentMethod:e.target.value})} className="vd2-select">
-                    <option value="In Hand">In Hand</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                    <option value="Cash & Cheques">Cash & Cheques</option>
-                    <option value="Credit">Credit</option>
-                  </select>
-                </FormField>
-              </div>
-              <FormField label="Description">
-                <textarea value={newProduct.description} onChange={e=>setNewProduct({...newProduct,description:e.target.value})}
-                  placeholder="Enter product description (optional)" rows={2}
-                  className="vd2-inp" style={{ resize:"none" }} />
-              </FormField>
-              <FormField label="Purchase / Transaction Note (Optional)">
-                <textarea value={newProduct.notes} onChange={e=>setNewProduct({...newProduct,notes:e.target.value})}
-                  placeholder="Add invoice #, batch note, or payment remarks..." rows={2}
-                  className="vd2-inp" style={{ resize:"none" }} />
-              </FormField>
-            </div>
-            <div className="vd2-modal-footer" style={{ display:"flex", justifyContent:"flex-end", gap:12, marginTop:20 }}>
-              <button className="vd2-btn-cancel" onClick={() => setShowAddProduct(false)} disabled={savingProduct}>Cancel</button>
-              <button className="vd2-btn-save"
-                disabled={savingProduct || !newProduct.name || !newProduct.sku || !newProduct.category || !newProduct.price || !newProduct.stock}
-                onClick={handleAddProduct}>
-                {savingProduct ? "Recording Product..." : "Record Purchased Product"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <VendorAddProductModal
+          vendorName={vendor.name}
+          categories={categories}
+          warehouses={warehouses}
+          saving={savingProduct}
+          onClose={() => setShowAddProduct(false)}
+          onSubmit={handleAddProduct}
+        />
       )}
 
       {/* Upload Document Modal */}
       {showUploadDoc && (
         <div className="vd2-overlay" onClick={() => setShowUploadDoc(false)}>
-          <div className="vd2-modal vd2-modal-sm" onClick={e=>e.stopPropagation()}>
-            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:8 }}>
-              <div style={{ flex:1 }}>
-                <h2 style={{ margin:0, fontSize:18, fontWeight:800, color:"#111" }}>Upload Document</h2>
-                <p style={{ margin:"6px 0 0", fontSize:13, color:"#9ca3af" }}>Upload document for {vendor.name}</p>
+          <div className="vd2-modal vd2-modal-sm" onClick={e => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+              <div style={{ flex: 1 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#111" }}>Upload Document</h2>
+                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#9ca3af" }}>Upload document for {vendor.name}</p>
               </div>
-              <button onClick={() => setShowUploadDoc(false)} style={{ background:"none", border:"none", fontSize:20, cursor:"pointer", color:"#9ca3af", padding:"4px 8px" }}>✕</button>
+              <button onClick={() => setShowUploadDoc(false)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#9ca3af", padding: "4px 8px" }}>✕</button>
             </div>
-            <div style={{ borderTop:"1px solid #f3f4f6", margin:"16px 0" }} />
-            <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+            <div style={{ borderTop: "1px solid #f3f4f6", margin: "16px 0" }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <FormField label="Select File *">
-                <input type="file" onChange={e=>setUploadFile(e.target.files[0])}
-                  className="vd2-inp" style={{ padding:"10px" }} />
+                <input type="file" onChange={e => setUploadFile(e.target.files[0])}
+                  className="vd2-inp" style={{ padding: "10px" }} />
               </FormField>
               <FormField label="Document Category *">
-                <select value={uploadCategory} onChange={e=>setUploadCategory(e.target.value)} className="vd2-select">
+                <select value={uploadCategory} onChange={e => setUploadCategory(e.target.value)} className="vd2-select">
                   <option value="">Select category</option>
                   <option value="License">License</option>
                   <option value="Tax">Tax</option>
@@ -2647,9 +2932,9 @@ export default function VendorDetail({ initialTab }) {
                 </select>
               </FormField>
             </div>
-            <div className="vd2-modal-footer" style={{ display:"flex", justifyContent:"flex-end", gap:12, marginTop:24 }}>
+            <div className="vd2-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 24 }}>
               <button className="vd2-btn-cancel" onClick={() => setShowUploadDoc(false)} disabled={uploadingDoc}>Cancel</button>
-              <button className="vd2-btn-save" disabled={!uploadFile||!uploadCategory||uploadingDoc} onClick={handleUpload}>{uploadingDoc ? "Uploading..." : "Upload"}</button>
+              <button className="vd2-btn-save" disabled={!uploadFile || !uploadCategory || uploadingDoc} onClick={handleUpload}>{uploadingDoc ? "Uploading..." : "Upload"}</button>
             </div>
           </div>
         </div>

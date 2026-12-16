@@ -17,6 +17,7 @@ import {
   notifyProductDeleted,
   notifyInventoryUpdated,
 } from "../services/realtimeService.js";
+import { buildProductDraftSnapshot } from "../utils/productDraftSnapshot.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
 
@@ -652,6 +653,13 @@ export const getProducts = asyncHandler(async (req, res) => {
     p.inventoryValuation = valuation.inventoryValuation;
     p.priceDisplay = valuation.priceDisplay;
     p.stock = valuation.currentAvailableStock;
+    p.inventoryStock = linkedInv ? Number(linkedInv.currentStock ?? 0) : valuation.currentAvailableStock;
+    p.purchasePrice =
+      linkedInv?.purchaseCost != null && Number(linkedInv.purchaseCost) >= 0
+        ? Number(linkedInv.purchaseCost)
+        : p.purchasePrice != null && Number(p.purchasePrice) >= 0
+          ? Number(p.purchasePrice)
+          : null;
     if (!p.warehouse && (linkedInv?.warehouse || p.variants?.[0]?.warehouse)) {
       p.warehouse = linkedInv?.warehouse || p.variants?.[0]?.warehouse || "";
     }
@@ -874,6 +882,13 @@ export const getProductById = asyncHandler(async (req, res) => {
   pObj.inventoryValuation = singleValuation.inventoryValuation;
   pObj.priceDisplay = singleValuation.priceDisplay;
   pObj.stock = singleValuation.currentAvailableStock;
+  pObj.inventoryStock = linkedInvSingle ? Number(linkedInvSingle.currentStock ?? 0) : singleValuation.currentAvailableStock;
+  pObj.purchasePrice =
+    linkedInvSingle?.purchaseCost != null && Number(linkedInvSingle.purchaseCost) >= 0
+      ? Number(linkedInvSingle.purchaseCost)
+      : pObj.purchasePrice != null && Number(pObj.purchasePrice) >= 0
+        ? Number(pObj.purchasePrice)
+        : null;
   if (!pObj.warehouse && (linkedInvSingle?.warehouse || pObj.variants?.[0]?.warehouse)) {
     pObj.warehouse = linkedInvSingle?.warehouse || pObj.variants?.[0]?.warehouse || "";
   }
@@ -1064,6 +1079,13 @@ export const createProduct = asyncHandler(async (req, res) => {
       ? rawOrigInput
       : null;
 
+  const resolvedPurchasePrice =
+    req.body.purchasePrice !== undefined && req.body.purchasePrice !== "" && req.body.purchasePrice !== null
+      ? Math.max(0, Number(req.body.purchasePrice) || 0)
+      : inventoryDoc && inventoryDoc.purchaseCost !== null && inventoryDoc.purchaseCost !== undefined
+        ? Math.max(0, Number(inventoryDoc.purchaseCost) || 0)
+        : null;
+
   if (!variants || !Array.isArray(variants) || variants.length === 0) {
     const stock = req.body.stock !== undefined ? Number(req.body.stock) : (inventoryDoc?.currentStock ?? 10);
     variants = [{
@@ -1072,6 +1094,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       combinationKey: "",
       sellingPrice: baseSellingPrice,
       compareAtPrice: baseCompareAtPrice,
+      currentVendorPrice: resolvedPurchasePrice,
       currentStock: stock,
       warehouse: req.body.warehouse || inventoryDoc?.warehouse || "",
       isActive: req.body.isActive !== undefined ? req.body.isActive : true,
@@ -1110,6 +1133,17 @@ export const createProduct = asyncHandler(async (req, res) => {
         vCompare = vRawCompare != null && !isNaN(vRawCompare) && vRawCompare > vSell ? vRawCompare : null;
       }
 
+      const rawVarVendor =
+        v.currentVendorPrice !== undefined && v.currentVendorPrice !== "" && v.currentVendorPrice !== null
+          ? v.currentVendorPrice
+          : v.vendorPurchasePrice !== undefined && v.vendorPurchasePrice !== "" && v.vendorPurchasePrice !== null
+            ? v.vendorPurchasePrice
+            : undefined;
+      const vVendorPrice =
+        rawVarVendor !== undefined
+          ? Math.max(0, Number(rawVarVendor) || 0)
+          : resolvedPurchasePrice;
+
       return {
         ...v,
         sku,
@@ -1117,6 +1151,7 @@ export const createProduct = asyncHandler(async (req, res) => {
         combinationKey: combKey,
         sellingPrice: vSell,
         compareAtPrice: vCompare,
+        currentVendorPrice: vVendorPrice,
         currentStock: Number(v.currentStock) >= 0 ? Number(v.currentStock) : (Number(req.body.stock) || 0),
         image: v.image || (Array.isArray(v.images) && v.images[0]) || "",
         images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : []),
@@ -1189,6 +1224,15 @@ export const createProduct = asyncHandler(async (req, res) => {
       variants.some((v) => v.attributes && v.attributes.length > 0)
   );
 
+  // Derive top-level purchasePrice from active variant vendor purchase prices when provided
+  const activeVarVendorPrices = variants
+    .filter((v) => v.isActive !== false && v.currentVendorPrice !== null && v.currentVendorPrice !== undefined && Number(v.currentVendorPrice) >= 0)
+    .map((v) => Number(v.currentVendorPrice));
+  const finalProductPurchasePrice =
+    activeVarVendorPrices.length > 0
+      ? Math.min(...activeVarVendorPrices)
+      : resolvedPurchasePrice;
+
   const productData = {
     ...req.body,
     images: productImages,
@@ -1206,6 +1250,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     hasVariants,
     originalPrice: resolvedOriginalPrice,
     offerPrice: resolvedOfferPrice,
+    purchasePrice: finalProductPurchasePrice,
     deliveryCharge: Number(req.body.deliveryCharge) || 0,
     weight: req.body.weight !== undefined && req.body.weight !== "" && req.body.weight !== null ? Number(req.body.weight) : null,
     weightUnit: ["kg", "g", "lb", "oz"].includes(req.body.weightUnit) ? req.body.weightUnit : "kg",
@@ -1245,6 +1290,9 @@ export const createProduct = asyncHandler(async (req, res) => {
     try {
       inventoryDoc.isAddedToProducts = true;
       inventoryDoc.product = createdProduct._id;
+      inventoryDoc.deletedFromInventory = false;
+      inventoryDoc.deletedFromInventoryAt = null;
+      inventoryDoc.savedProductDraft = null;
       if (createdProduct.title) inventoryDoc.title = createdProduct.title;
       if (createdProduct.brand) inventoryDoc.brand = createdProduct.brand;
       if (createdProduct.vendor) inventoryDoc.vendor = createdProduct.vendor;
@@ -1284,6 +1332,13 @@ export const createProduct = asyncHandler(async (req, res) => {
       if (cleanProdImgs.length > 0) {
         inventoryDoc.images = cleanProdImgs;
       }
+      // Keep inventoryDoc.price aligned with primary selling price; only sync purchaseCost if explicitly set on variants/product
+      if (primaryVariantForPrice?.sellingPrice != null && Number(primaryVariantForPrice.sellingPrice) >= 0) {
+        inventoryDoc.price = Number(primaryVariantForPrice.sellingPrice);
+      }
+      if (finalProductPurchasePrice != null && (inventoryDoc.purchaseCost == null || Number(inventoryDoc.purchaseCost) === 0 || activeVarVendorPrices.length > 0)) {
+        inventoryDoc.purchaseCost = Number(finalProductPurchasePrice);
+      }
       await inventoryDoc.save();
       cacheService.invalidateInventory(inventoryDoc._id);
     } catch (invErr) {
@@ -1294,6 +1349,9 @@ export const createProduct = asyncHandler(async (req, res) => {
       await Inventory.findByIdAndUpdate(finalInventoryId, {
         isAddedToProducts: true,
         product: createdProduct._id,
+        deletedFromInventory: false,
+        deletedFromInventoryAt: null,
+        savedProductDraft: null,
       });
       cacheService.invalidateInventory(finalInventoryId);
     } catch (invErr) {
@@ -1377,6 +1435,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     const baseSku = product.variants?.[0]?.sku ? product.variants[0].sku.split('-VAR-')[0] : `SKU-${Date.now()}`;
     const reconciledVariants = [];
     const seenSkus = new Set();
+    let hasExplicitVariantVendorPrice = false;
 
     updateData.variants.forEach((v, idx) => {
       const combKey = normalizeCombinationKey(v.attributes);
@@ -1418,6 +1477,16 @@ export const updateProduct = asyncHandler(async (req, res) => {
           ? Number(v.currentStock)
           : (existing ? Number(existing.currentStock || 0) : 0);
 
+      const rawVarVendor =
+        v.currentVendorPrice !== undefined && v.currentVendorPrice !== "" && v.currentVendorPrice !== null
+          ? v.currentVendorPrice
+          : v.vendorPurchasePrice !== undefined && v.vendorPurchasePrice !== "" && v.vendorPurchasePrice !== null
+            ? v.vendorPurchasePrice
+            : undefined;
+      if (rawVarVendor !== undefined && Number.isFinite(Number(rawVarVendor)) && Number(rawVarVendor) >= 0) {
+        hasExplicitVariantVendorPrice = true;
+      }
+
       reconciledVariants.push({
         _id: existing?._id || (v._id && mongoose.Types.ObjectId.isValid(v._id) ? v._id : new mongoose.Types.ObjectId()),
         sku,
@@ -1425,6 +1494,10 @@ export const updateProduct = asyncHandler(async (req, res) => {
         combinationKey: combKey,
         sellingPrice: vSell,
         compareAtPrice: vCompare,
+        currentVendorPrice:
+          rawVarVendor !== undefined && Number.isFinite(Number(rawVarVendor)) && Number(rawVarVendor) >= 0
+            ? Math.max(0, Number(rawVarVendor))
+            : (existing?.currentVendorPrice ?? product.purchasePrice ?? undefined),
         currentStock: parsedStock,
         image: v.image || (Array.isArray(v.images) && v.images[0]) || existing?.image || "",
         images: Array.isArray(v.images) ? v.images : (v.image ? [v.image] : (existing?.images || [])),
@@ -1478,6 +1551,17 @@ export const updateProduct = asyncHandler(async (req, res) => {
       } else {
         updateData.originalPrice = primaryVar.sellingPrice;
         updateData.offerPrice = null;
+      }
+    }
+
+    // When admin explicitly enters per-variant vendor purchase prices, keep top-level purchasePrice aligned with active minimum
+    if (hasExplicitVariantVendorPrice) {
+      const explicitVarCosts = reconciledVariants
+        .filter((v) => v.isActive !== false && v.currentVendorPrice != null && Number(v.currentVendorPrice) >= 0)
+        .map((v) => Number(v.currentVendorPrice));
+      if (explicitVarCosts.length > 0) {
+        updateData.purchasePrice = Math.min(...explicitVarCosts);
+        updateData._syncPurchaseCostToInventory = true;
       }
     }
   } else if (
@@ -1610,8 +1694,13 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   delete updateData.price;
   delete updateData.stock;
-  // Never allow product edits to independently overwrite vendor payment ledger totals
+  const shouldSyncPurchaseCostToInv = Boolean(updateData._syncPurchaseCostToInventory) || req.body.purchasePrice !== undefined;
+  delete updateData._syncPurchaseCostToInventory;
+  // Never allow product edits to independently overwrite vendor payment ledger totals or vendor purchase price unless explicitly passed
   delete updateData.paidAmount;
+  if (req.body.purchasePrice === undefined && !shouldSyncPurchaseCostToInv) {
+    delete updateData.purchasePrice;
+  }
 
   if (updateData.productReferral !== undefined) {
     const existingRef = product.productReferral?.toObject
@@ -1717,6 +1806,10 @@ export const updateProduct = asyncHandler(async (req, res) => {
           inv.price = newPrice;
           changed = true;
         }
+        if (shouldSyncPurchaseCostToInv && product.purchasePrice != null && Number(product.purchasePrice) >= 0 && inv.purchaseCost !== Number(product.purchasePrice)) {
+          inv.purchaseCost = Number(product.purchasePrice);
+          changed = true;
+        }
         if (newTitle && inv.title !== newTitle) {
           inv.title = newTitle;
           changed = true;
@@ -1794,6 +1887,29 @@ export const updateProduct = asyncHandler(async (req, res) => {
           inv.images = cleanImgs;
           changed = true;
         }
+        if (Array.isArray(updateData.attributes)) {
+          inv.attributes = product.attributes;
+          inv.markModified("attributes");
+          changed = true;
+        }
+        if (Array.isArray(updateData.variants)) {
+          inv.variants = (product.variants || []).map((v) => ({
+            _id: v._id,
+            sku: v.sku,
+            attributes: v.attributes || [],
+            combinationKey: v.combinationKey || "",
+            currentVendorPrice: v.currentVendorPrice,
+            sellingPrice: v.sellingPrice,
+            compareAtPrice: v.compareAtPrice,
+            currentStock: Number(v.currentStock || 0),
+            image: v.image || "",
+            images: Array.isArray(v.images) ? v.images : [],
+            warehouse: v.warehouse || inv.warehouse || "",
+            isActive: v.isActive !== false,
+          }));
+          inv.markModified("variants");
+          changed = true;
+        }
         if (changed) {
           await inv.save();
           if (oldInvWarehouse && inv.warehouse && oldInvWarehouse !== inv.warehouse && Number(inv.currentStock) > 0) {
@@ -1841,7 +1957,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
 // ── Delete Product ──
 export const deleteProduct = asyncHandler(async (req, res) => {
 
-  const product = await Product.findById(req.params.id);
+  const product = await Product.findById(req.params.id).populate("category", "name code");
 
   if (!product) {
     // If not found, still ensure any inventory linked to this ID is freed
@@ -1855,11 +1971,7 @@ export const deleteProduct = asyncHandler(async (req, res) => {
 
   const skus = (product.variants || []).map((v) => v.sku).filter(Boolean);
 
-  // Unlink and reset all inventory items linked to this product:
-  // 1. By product.inventory (if specified)
-  // 2. By Inventory.product === product._id
-  // 3. By Inventory.sku matching any of product's variant SKUs
-  // 4. By product title matching inventory title
+  // Unlink and reset all inventory items linked to this product, preserving a complete Product draft snapshot
   const orConditions = [
     { product: product._id },
     ...(product.inventory ? [{ _id: product.inventory }] : []),
@@ -1867,12 +1979,34 @@ export const deleteProduct = asyncHandler(async (req, res) => {
     ...(product.title ? [{ title: product.title }] : []),
   ];
 
-  await Inventory.updateMany(
-    { $or: orConditions },
-    { $set: { isAddedToProducts: false, product: null } }
-  );
+  const linkedInventories = await Inventory.find({ $or: orConditions });
+  for (const inv of linkedInventories) {
+    const draft = buildProductDraftSnapshot(product, inv);
+    inv.isAddedToProducts = false;
+    inv.product = null;
+    if (draft) {
+      inv.savedProductDraft = draft;
+      inv.markModified("savedProductDraft");
+      if (Array.isArray(draft.images) && draft.images.length > 0) inv.images = draft.images;
+      if (Array.isArray(draft.specifications)) inv.specifications = draft.specifications;
+      if (Array.isArray(draft.faqs)) inv.faqs = draft.faqs;
+      if (draft.deliveryCharge != null) inv.deliveryCharge = Number(draft.deliveryCharge) || 0;
+      if (draft.description !== undefined) inv.description = draft.description;
+      if (Array.isArray(draft.attributes) && draft.attributes.length > 0) {
+        inv.attributes = draft.attributes;
+        inv.markModified("attributes");
+      }
+      if (Array.isArray(draft.variants) && draft.variants.length > 0) {
+        inv.variants = draft.variants;
+        inv.markModified("variants");
+      }
+    }
+    await inv.save();
+    cacheService.invalidateInventory(inv._id);
+  }
 
   await Product.findByIdAndDelete(req.params.id);
+  cacheService.invalidateProduct(req.params.id);
 
   // Real-time synchronization event for product deletion
   notifyProductDeleted(req.params.id);

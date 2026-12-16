@@ -315,6 +315,7 @@ export const vendorsAPI = {
   getPurchaseHistory: (id) => request("GET", `/vendor/${id}/purchase-history`),
   receivePurchase: (id, purchaseId, data) => request("POST", `/vendor/${id}/purchases/${purchaseId}/receive`, data),
   cancelPurchase: (id, purchaseId, reason = "") => request("POST", `/vendor/${id}/purchases/${purchaseId}/cancel`, { reason }),
+  updatePurchasedProduct: (id, itemId, data) => request("PUT", `/vendor/${id}/purchased-products/${itemId}`, data),
 };
 
 // ─────────────────────────────────────────────
@@ -331,7 +332,9 @@ export const inventoryAPI = {
   update: (id, data) => request("PUT", `/inventory/${id}`, data),
   adjustStock: (id, data) => request("POST", `/inventory/${id}/adjust`, data),
   resetStatus: (id) => request("POST", `/inventory/${id}/reset-status`),
-  delete: (id) => request("DELETE", `/inventory/${id}`),
+  restore: (id) => request("POST", `/inventory/${id}/restore`),
+  delete: (id, opts = {}) =>
+    request("DELETE", `/inventory/${id}${opts?.permanent ? "?permanent=true" : ""}`),
 
   submitStock: (data) => request("POST", "/vendor-stock", data),
   selectVendor: (data) => request("PUT", "/vendor-stock/select", data),

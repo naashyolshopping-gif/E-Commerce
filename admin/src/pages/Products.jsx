@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect, useMemo } from "react";
+import { Fragment, useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -7,7 +7,7 @@ import {
   Search, Download, Plus, MoreVertical, Package, X, Upload,
   Eye, Pencil, Trash2, Star, ShoppingCart, DollarSign,
   TrendingUp, Copy, Edit2, ChevronLeft,
-  Heart, Share2, ShoppingBag, CheckCircle, XCircle, Check, ChevronDown,
+  Heart, Share2, ShoppingBag, CheckCircle, XCircle, Check, ChevronDown, ChevronRight,
   Tag, Store, BarChart2, Box, AlertCircle, Loader2, List, HelpCircle,
   Sparkles, RefreshCw, Layers, Sliders, CheckSquare,
   ArrowUp, ArrowDown, Palette, LayoutGrid,
@@ -55,7 +55,7 @@ const COLOR_HEX_MAP = {
   beige: "#f5f5dc",
 };
 
-export const DISPLAY_TYPES = [
+const DISPLAY_TYPES = [
   { id: "image-swatch", label: "Image Swatch", icon: "🖼️", desc: "Photo cards with selected border (e.g. mobile colors, vehicle finishes)" },
   { id: "color-swatch", label: "Color Swatch", icon: "🎨", desc: "Circular / square color swatches with hex palette (e.g. fashion, covers)" },
   { id: "button", label: "Button Selector", icon: "🔲", desc: "Rectangular chip buttons with strikethrough (e.g. sizes S/M/L, shoes)" },
@@ -94,7 +94,7 @@ const escapeCSV = (value) => {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-export const getImageUrl = (img) => {
+const getImageUrl = (img) => {
   if (!img) return "https://placehold.co/300x300?text=No+Image";
   const backendBase = (
     import.meta.env.VITE_BACKEND_URL ||
@@ -114,8 +114,8 @@ const normalise = (p) => {
   const sellingPrice = Number(firstVar.sellingPrice ?? p.offerPrice ?? p.price ?? 0);
   const rawOriginal = Number(
     firstVar.compareAtPrice ??
-      p.originalPrice ??
-      (p.offerPrice && p.price > p.offerPrice ? p.price : 0)
+    p.originalPrice ??
+    (p.offerPrice && p.price > p.offerPrice ? p.price : 0)
   );
   const originalPrice = rawOriginal > sellingPrice ? rawOriginal : null;
   const discountPercent =
@@ -135,7 +135,11 @@ const normalise = (p) => {
     originalPrice,
     discountedPrice: originalPrice ? sellingPrice : null,
     discountPercent,
-    stock: p.variants?.reduce((sum, v) => sum + (v.currentStock ?? 0), 0) ?? p.stock ?? 0,
+    stock: p.variants?.length > 0
+      ? p.variants.filter(v => v.isActive !== false).reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
+      : (Number(p.stock) || 0),
+    inventoryStock: p.inventoryStock != null ? Number(p.inventoryStock) : null,
+    purchasePrice: p.purchasePrice != null ? Number(p.purchasePrice) : null,
     status: p.isActive
       ? (p.variants?.some(v => v.currentStock > 0) ? "approved" : "out-of-stock")
       : "pending",
@@ -328,6 +332,15 @@ function CustomDropdown({ value, onChange, options, minWidth = 150 }) {
 function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, onToggleStatus }) {
   const { product: fetched, loading, error, refetch: refetchDetails } = useProduct(productId);
   const product = fetched ? normalise(fetched) : rawProduct;
+
+  const handleRealtimeDetailRefresh = useCallback(() => {
+    refetchDetails?.();
+  }, [refetchDetails]);
+
+  useRealtimeInventory(handleRealtimeDetailRefresh);
+  useRealtimeProducts({
+    onUpdated: handleRealtimeDetailRefresh,
+  });
   const [activeTab, setActiveTab] = useState("specifications");
   const [refEnabled, setRefEnabled] = useState(Boolean(product?.productReferral?.enabled));
   const [refCustDiscountType, setRefCustDiscountType] = useState(
@@ -1096,12 +1109,12 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
                                   textTransform: "capitalize",
                                   background:
                                     ord.status === "delivered" ? "#dcfce7" :
-                                    ord.status === "shipped" ? "#e0f2fe" :
-                                    ord.status === "cancelled" ? "#fee2e2" : "#fef3c7",
+                                      ord.status === "shipped" ? "#e0f2fe" :
+                                        ord.status === "cancelled" ? "#fee2e2" : "#fef3c7",
                                   color:
                                     ord.status === "delivered" ? "#16a34a" :
-                                    ord.status === "shipped" ? "#0284c7" :
-                                    ord.status === "cancelled" ? "#dc2626" : "#d97706",
+                                      ord.status === "shipped" ? "#0284c7" :
+                                        ord.status === "cancelled" ? "#dc2626" : "#d97706",
                                 }}
                               >
                                 {ord.status}
@@ -1137,16 +1150,23 @@ function ProductDetailsPage({ productId, rawProduct, onBack, onEdit, onDelete, o
               ) : (
                 <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, overflow: "hidden" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                    <thead><tr style={{ background: "#f3f4f6" }}>{["SKU", "ATTRIBUTES", "ORIGINAL PRICE", "SELLING PRICE", "STOCK", "SUBTOTAL", "STATUS"].map(h => <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, color: "#9ca3af", letterSpacing: "0.05em" }}>{h}</th>)}</tr></thead>
+                    <thead><tr style={{ background: "#f3f4f6" }}>{["SKU", "ATTRIBUTES", "VENDOR PURCHASE PRICE", "ORIGINAL PRICE", "SELLING PRICE", "STOCK", "SUBTOTAL", "STATUS"].map(h => <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, color: "#9ca3af", letterSpacing: "0.05em" }}>{h}</th>)}</tr></thead>
                     <tbody>
                       {(fetched?.variants ?? []).map((v, i) => {
                         const vHasDisc = v.compareAtPrice && Number(v.compareAtPrice) > Number(v.sellingPrice || 0);
                         const vPct = vHasDisc ? Math.round(((Number(v.compareAtPrice) - Number(v.sellingPrice)) / Number(v.compareAtPrice)) * 100) : 0;
                         const vSubtotal = (Number(v.currentStock || 0) * Number(v.sellingPrice || 0));
+                        const vVendorCost =
+                          v.currentVendorPrice != null && v.currentVendorPrice !== ""
+                            ? Number(v.currentVendorPrice)
+                            : (fetched?.purchasePrice != null ? Number(fetched.purchasePrice) : null);
                         return (
                           <tr key={v._id || i} style={{ borderBottom: i < (fetched?.variants?.length - 1) ? "1px solid #f3f4f6" : "none" }}>
                             <td style={{ padding: "12px 16px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{v.sku}</td>
                             <td style={{ padding: "12px 16px", fontSize: 12, color: "#374151" }}>{v.attributes?.map(a => `${a.name}: ${a.value}`).join(", ") || "—"}</td>
+                            <td style={{ padding: "12px 16px", fontSize: 12, fontWeight: 700, color: "#c2410c" }}>
+                              {vVendorCost != null ? `AED ${vVendorCost.toFixed(2)}` : "—"}
+                            </td>
                             <td style={{ padding: "12px 16px", fontSize: 12, color: vHasDisc ? "#9ca3af" : "#6b7280", textDecoration: vHasDisc ? "line-through" : "none" }}>
                               {v.compareAtPrice ? `AED ${Number(v.compareAtPrice).toFixed(2)}` : "—"}
                             </td>
@@ -1222,6 +1242,52 @@ const buildCombinationKey = (attrs) => {
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((a) => `${a.name}:${a.value}`)
     .join("|");
+};
+
+const buildVariantIdSignature = (attrs) => {
+  if (!Array.isArray(attrs) || attrs.length === 0) return "";
+  if (!attrs.every((a) => a && a._attrId && a._valId)) return "";
+  return attrs
+    .map((a) => `${a._attrId}:${a._valId}`)
+    .sort()
+    .join("|");
+};
+
+const linkVariantsToAttributeIds = (variants, attributes) => {
+  if (!Array.isArray(variants) || variants.length === 0) return [];
+  const attrsList = Array.isArray(attributes) ? attributes : [];
+  return variants.map((v) => {
+    const rawAttrs = Array.isArray(v.attributes) ? v.attributes : [];
+    const linkedAttrs = rawAttrs.map((a) => {
+      const aName = String(a?.name || "").trim().toLowerCase();
+      const aVal = String(a?.value || "").trim().toLowerCase();
+      const matchedAttr = attrsList.find(
+        (attr) =>
+          (a?._attrId && attr.id === a._attrId) ||
+          (attr.name && aName && String(attr.name).trim().toLowerCase() === aName)
+      );
+      const matchedVal = matchedAttr
+        ? (matchedAttr.values || []).find((val) => {
+            const valId = typeof val === "object" ? val.id : "";
+            const valText = typeof val === "object" ? String(val.value || val.label || "") : String(val || "");
+            return (
+              (a?._valId && valId && valId === a._valId) ||
+              (valText && aVal && valText.trim().toLowerCase() === aVal)
+            );
+          })
+        : null;
+      return {
+        ...a,
+        _attrId: matchedAttr?.id || a?._attrId || "",
+        _valId: (typeof matchedVal === "object" ? matchedVal?.id : "") || a?._valId || "",
+      };
+    });
+    return {
+      ...v,
+      attributes: linkedAttrs,
+      combinationKey: buildCombinationKey(linkedAttrs) || v.combinationKey || "",
+    };
+  });
 };
 
 const cartesianHelper = (lists) => {
@@ -1411,19 +1477,24 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     return [];
   };
 
-  const getInitialVariants = () => {
+  const getInitialVariants = (attrsForLinking = []) => {
     if (Array.isArray(product?.variants) && product.variants.length > 0) {
       const hasAnyAttrs = product.variants.some(v => v.attributes && v.attributes.length > 0);
       if (hasAnyAttrs) {
-        return product.variants.map((v, idx) => {
+        const mapped = product.variants.map((v, idx) => {
           const vSell = v.sellingPrice != null ? Number(v.sellingPrice) : (form.price ? Number(form.price) : 0);
           const vComp = v.compareAtPrice != null && v.compareAtPrice !== "" ? Number(v.compareAtPrice) : null;
           const vHasDisc = vComp != null && vComp > vSell && vSell > 0;
+          const vVendorCost =
+            v.currentVendorPrice != null && v.currentVendorPrice !== ""
+              ? String(v.currentVendorPrice)
+              : (product?.purchasePrice != null ? String(product.purchasePrice) : "");
           return {
             _id: v._id,
             sku: v.sku || `SKU-VAR-${idx + 1}`,
             attributes: Array.isArray(v.attributes) ? v.attributes : [],
             combinationKey: v.combinationKey || buildCombinationKey(v.attributes),
+            currentVendorPrice: vVendorCost,
             originalPrice: vHasDisc ? String(vComp) : (vSell ? String(vSell) : ""),
             discountedPrice: vHasDisc ? String(vSell) : "",
             sellingPrice: String(vSell),
@@ -1435,17 +1506,19 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
             isActive: v.isActive !== false,
           };
         });
+        return linkVariantsToAttributeIds(mapped, attrsForLinking);
       }
     }
     return [];
   };
 
-  const [productAttributes, setProductAttributes] = useState(getInitialAttributes());
-  const [productVariants, setProductVariants] = useState(getInitialVariants());
+  const [productAttributes, setProductAttributes] = useState(() => getInitialAttributes());
+  const [productVariants, setProductVariants] = useState(() => getInitialVariants(getInitialAttributes()));
   const variantPricingRef = useRef(null);
   const [suggestedCategoryAttrs, setSuggestedCategoryAttrs] = useState([]);
   const [variantSearch, setVariantSearch] = useState("");
   const [bulkPrice, setBulkPrice] = useState("");
+  const [bulkVendorPrice, setBulkVendorPrice] = useState("");
   const [bulkStock, setBulkStock] = useState("");
   const [bulkCompareAt, setBulkCompareAt] = useState("");
   const [bulkDiscountPct, setBulkDiscountPct] = useState("");
@@ -1470,7 +1543,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         const raw = Array.isArray(res) ? res : (res?.data || []);
         setSuggestedCategoryAttrs(raw);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [form.category, categoriesData]);
 
   const addAttribute = (initialName = "", initialValues = [], displayType = "button") => {
@@ -1526,6 +1599,10 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   };
 
   const handleAttributeFieldChange = (attrIndex, field, value) => {
+    const targetAttr = productAttributes[attrIndex];
+    const attrId = targetAttr?.id || "";
+    const oldAttrName = String(targetAttr?.name || "").trim();
+
     setProductAttributes(prev => {
       const updated = [...prev];
       const prevAttr = updated[attrIndex];
@@ -1535,6 +1612,43 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       }
       return updated;
     });
+
+    if (field === "name" && targetAttr) {
+      setProductVariants(prevVars =>
+        prevVars.map(v => {
+          if (!Array.isArray(v.attributes) || v.attributes.length === 0) return v;
+          let changed = false;
+          const nextAttrs = v.attributes.map(a => {
+            const matchById = attrId && a._attrId === attrId;
+            const matchByName =
+              !a._attrId &&
+              oldAttrName &&
+              String(a.name || "").trim().toLowerCase() === oldAttrName.toLowerCase();
+            if (matchById || matchByName) {
+              changed = true;
+              return { ...a, name: value, _attrId: attrId || a._attrId || "" };
+            }
+            return a;
+          });
+          if (!changed) return v;
+          return {
+            ...v,
+            attributes: nextAttrs,
+            combinationKey: buildCombinationKey(nextAttrs),
+          };
+        })
+      );
+
+      if (oldAttrName && oldAttrName !== value) {
+        setPreviewSelectedAttrs(prev => {
+          if (!(oldAttrName in prev)) return prev;
+          const next = { ...prev };
+          next[value] = next[oldAttrName];
+          delete next[oldAttrName];
+          return next;
+        });
+      }
+    }
   };
 
   const addAttributeValue = (attrIndex, val, colorCode = "", image = "") => {
@@ -1569,47 +1683,125 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
   };
 
   const handleValueFieldChange = (attrIndex, valIndex, field, value) => {
-    let renamedMeta = null;
+    const targetAttr = productAttributes[attrIndex];
+    const existingVal = targetAttr?.values?.[valIndex] || {};
+    const attrId = targetAttr?.id || "";
+    const valId = typeof existingVal === "object" ? existingVal.id || "" : "";
+    const attrName = String(targetAttr?.name || "").trim();
+    const oldStr = String(typeof existingVal === "object" ? existingVal.value || "" : existingVal || "").trim();
+
     setProductAttributes(prev => {
       const updated = [...prev];
-      const targetAttr = updated[attrIndex];
-      const curVals = [...(targetAttr.values || [])];
-      const existingVal = curVals[valIndex] || {};
-      const nextVal = { ...existingVal, [field]: value };
+      const curAttr = updated[attrIndex];
+      if (!curAttr) return prev;
+      const curVals = [...(curAttr.values || [])];
+      const curValObj = typeof curVals[valIndex] === "object" && curVals[valIndex] !== null
+        ? curVals[valIndex]
+        : { id: `val-${attrIndex}-${valIndex}`, value: String(curVals[valIndex] || ""), label: String(curVals[valIndex] || "") };
+      const nextVal = { ...curValObj, [field]: value };
 
       if (field === "value") {
-        const oldStr = String(existingVal.value || "").trim();
+        const prevStr = String(curValObj.value || "").trim();
         const newStr = String(value || "").trim();
         nextVal.label = value;
 
-        const oldAutoHex = COLOR_HEX_MAP[oldStr.toLowerCase()] || "";
+        const oldAutoHex = COLOR_HEX_MAP[prevStr.toLowerCase()] || "";
         const newAutoHex = COLOR_HEX_MAP[newStr.toLowerCase()] || "";
-        if (newAutoHex && (!existingVal.colorCode || existingVal.colorCode.toLowerCase() === oldAutoHex.toLowerCase())) {
+        if (newAutoHex && (!curValObj.colorCode || curValObj.colorCode.toLowerCase() === oldAutoHex.toLowerCase())) {
           nextVal.colorCode = newAutoHex;
-        }
-
-        if (targetAttr?.name && oldStr) {
-          renamedMeta = { attrName: targetAttr.name, oldStr, newStr: value };
         }
       }
 
       curVals[valIndex] = nextVal;
-      updated[attrIndex] = { ...targetAttr, values: curVals };
+      updated[attrIndex] = { ...curAttr, values: curVals };
       return updated;
     });
 
-    if (renamedMeta) {
-      setPreviewSelectedAttrs(prev => {
-        const curSel = prev[renamedMeta.attrName];
-        if (curSel && curSel.toLowerCase() === renamedMeta.oldStr.toLowerCase()) {
-          return { ...prev, [renamedMeta.attrName]: renamedMeta.newStr };
+    if (field === "value" && targetAttr) {
+      // Automatically propagate the renamed configured value to all matching variant combinations
+      setProductVariants(prevVars =>
+        prevVars.map(v => {
+          if (!Array.isArray(v.attributes) || v.attributes.length === 0) return v;
+          let changed = false;
+          const nextAttrs = v.attributes.map(a => {
+            const matchById = attrId && valId && a._attrId === attrId && a._valId === valId;
+            const matchByNameAndVal =
+              !a._valId &&
+              attrName &&
+              String(a.name || "").trim().toLowerCase() === attrName.toLowerCase() &&
+              oldStr &&
+              String(a.value || "").trim().toLowerCase() === oldStr.toLowerCase();
+            if (matchById || matchByNameAndVal) {
+              changed = true;
+              return {
+                ...a,
+                value,
+                _attrId: attrId || a._attrId || "",
+                _valId: valId || a._valId || "",
+              };
+            }
+            return a;
+          });
+          if (!changed) return v;
+          return {
+            ...v,
+            attributes: nextAttrs,
+            combinationKey: buildCombinationKey(nextAttrs),
+          };
+        })
+      );
+
+      if (attrName && oldStr) {
+        setPreviewSelectedAttrs(prev => {
+          const curSel = prev[attrName];
+          if (curSel && curSel.toLowerCase() === oldStr.toLowerCase()) {
+            return { ...prev, [attrName]: value };
+          }
+          return prev;
+        });
+
+        if (
+          ["color", "colour", "shade"].includes(attrName.toLowerCase()) &&
+          selectedColorFilter &&
+          selectedColorFilter !== "all" &&
+          selectedColorFilter.toLowerCase() === oldStr.toLowerCase()
+        ) {
+          setSelectedColorFilter(value || "all");
         }
-        return prev;
-      });
+      }
     }
   };
 
   const removeAttributeValue = (attrIndex, valIndex) => {
+    const targetAttr = productAttributes[attrIndex];
+    const targetVal = targetAttr?.values?.[valIndex];
+    const attrId = targetAttr?.id || "";
+    const valId = typeof targetVal === "object" ? targetVal?.id || "" : "";
+    const attrName = String(targetAttr?.name || "").trim();
+    const valStr = String(typeof targetVal === "object" ? targetVal?.value || "" : targetVal || "").trim();
+
+    const matchesTargetVal = (v) =>
+      (v.attributes || []).some((a) => {
+        if (attrId && valId && a._attrId === attrId && a._valId === valId) return true;
+        return (
+          attrName &&
+          valStr &&
+          String(a.name || "").trim().toLowerCase() === attrName.toLowerCase() &&
+          String(a.value || "").trim().toLowerCase() === valStr.toLowerCase()
+        );
+      });
+
+    const stockedAffected = productVariants.filter(
+      (v) => v._id && matchesTargetVal(v) && Number(v.currentStock || 0) > 0
+    );
+    if (stockedAffected.length > 0) {
+      const totalUnits = stockedAffected.reduce((sum, v) => sum + Number(v.currentStock || 0), 0);
+      toast.error(
+        `Cannot remove "${valStr}" because ${stockedAffected.length} variant(s) still hold ${totalUnits} units in stock. Rename the value directly, or set their stock to 0 first.`
+      );
+      return;
+    }
+
     setProductAttributes(prev => {
       const updated = [...prev];
       updated[attrIndex] = {
@@ -1618,6 +1810,11 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       };
       return updated;
     });
+
+    // Automatically remove matching 0-stock combinations so combinations stay in sync
+    if (attrName && (valId || valStr)) {
+      setProductVariants(prevVars => prevVars.filter(v => !matchesTargetVal(v)));
+    }
   };
 
   const handleValueImageUpload = async (attrIndex, valIndex, file) => {
@@ -1661,19 +1858,31 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     }
 
     const attrLists = activeAttrs.map(a =>
-      a.values.map(val => ({
-        name: a.name.trim(),
-        value: typeof val === "object" ? String(val.value || val.label).trim() : String(val).trim(),
-        image: typeof val === "object" ? val.image : "",
-      }))
-    );
+      a.values
+        .map(val => ({
+          name: a.name.trim(),
+          value: typeof val === "object" ? String(val.value || val.label || "").trim() : String(val || "").trim(),
+          image: typeof val === "object" ? val.image : "",
+          _attrId: a.id || "",
+          _valId: typeof val === "object" ? val.id || "" : "",
+        }))
+        .filter(item => item.value)
+    ).filter(list => list.length > 0);
+
+    if (attrLists.length === 0) {
+      toast.error("Please enter at least one non-empty value for your variant attributes");
+      return;
+    }
 
     const rawCombinations = cartesianHelper(attrLists);
 
-    // Existing variants index by combinationKey
+    // Existing variants indexed by BOTH stable (_attrId:_valId) signature and combinationKey
+    const existingByIdSig = new Map();
     const existingMap = new Map();
     productVariants.forEach(v => {
-      const key = v.combinationKey || buildCombinationKey(v.attributes);
+      const idSig = buildVariantIdSignature(v.attributes);
+      if (idSig) existingByIdSig.set(idSig, v);
+      const key = buildCombinationKey(v.attributes) || v.combinationKey;
       if (key) existingMap.set(key, v);
     });
 
@@ -1683,9 +1892,15 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       .slice(0, 14) || "PROD";
 
     const generated = rawCombinations.map((combAttrsWithMeta, idx) => {
-      const combAttrs = combAttrsWithMeta.map(a => ({ name: a.name, value: a.value }));
+      const combAttrs = combAttrsWithMeta.map(a => ({
+        name: a.name,
+        value: a.value,
+        _attrId: a._attrId || "",
+        _valId: a._valId || "",
+      }));
+      const idSig = buildVariantIdSignature(combAttrs);
       const key = buildCombinationKey(combAttrs);
-      const existing = existingMap.get(key);
+      const existing = (idSig && existingByIdSig.get(idSig)) || existingMap.get(key);
 
       if (existing) {
         return {
@@ -1724,10 +1939,18 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
       const genSelling = hasFormDisc ? String(discPriceNum) : (origPriceNum > 0 ? String(origPriceNum) : "0");
       const genCompare = hasFormDisc ? String(origPriceNum) : "";
 
+      const defaultVendorCost =
+        selectedInventoryItem?.purchaseCost != null && Number(selectedInventoryItem.purchaseCost) >= 0
+          ? String(selectedInventoryItem.purchaseCost)
+          : product?.purchasePrice != null && Number(product.purchasePrice) >= 0
+            ? String(product.purchasePrice)
+            : "";
+
       return {
         sku: `${baseSkuClean}-${suffix || idx + 1}`,
         attributes: combAttrs,
         combinationKey: key,
+        currentVendorPrice: defaultVendorCost,
         originalPrice: origPriceNum > 0 ? String(origPriceNum) : "",
         discountedPrice: hasFormDisc ? String(discPriceNum) : "",
         sellingPrice: genSelling,
@@ -1794,6 +2017,18 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     });
   };
 
+  const applyBulkVendorPrice = () => {
+    const num = Number(bulkVendorPrice);
+    if (bulkVendorPrice === "" || isNaN(num) || num < 0) {
+      toast.error("Please enter a valid non-negative Vendor Purchase Price");
+      return;
+    }
+    setProductVariants(prev =>
+      prev.map(v => ({ ...v, currentVendorPrice: String(num) }))
+    );
+    toast.success(`Applied Vendor Purchase Price AED ${num} to all ${productVariants.length} variants`);
+  };
+
   const applyBulkOriginalPrice = () => {
     const num = Number(bulkCompareAt);
     if (!bulkCompareAt || isNaN(num) || num <= 0) {
@@ -1854,6 +2089,8 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     }
     const maxCap = Number(
       selectedInventoryItem?.currentStock ??
+      product?.inventoryStock ??
+      product?.stock ??
       selectedInventoryItem?.purchasedStock ??
       product?.purchasedStock ??
       form.stock ??
@@ -2071,8 +2308,18 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
           console.error("Failed to load inventory items:", err);
         })
         .finally(() => setInventoryLoading(false));
+    } else if (selectedInventoryId) {
+      // Load live linked inventory item during edit so stock cap reflects manual Stock In / Out adjustments immediately
+      inventoryAPI.getById(selectedInventoryId)
+        .then((res) => {
+          const invItem = res?.item || res?.data || res;
+          if (invItem && invItem._id) {
+            setSelectedInventoryItem(invItem);
+          }
+        })
+        .catch(() => { });
     }
-  }, [isEdit, initialInventoryId]);
+  }, [isEdit, initialInventoryId, selectedInventoryId]);
 
   // Only show ready-to-add items (not already in product catalog)
   const readyInventoryItems = useMemo(() => {
@@ -2090,53 +2337,179 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     if (!item) return;
     setSelectedInventoryItem(item);
 
+    // Check if this inventory item carries a preserved full Product draft snapshot (from prior removal)
+    const draft = item.savedProductDraft && typeof item.savedProductDraft === "object" ? item.savedProductDraft : null;
+
     // Resolve category name matching categoriesData
     let resolvedCatName = "";
-    if (item.categoryName) {
-      resolvedCatName = item.categoryName;
-    } else if (item.category && typeof item.category === "object") {
-      resolvedCatName = item.category.name || "";
-    } else if (item.category) {
+    const catSourceName = draft?.categoryName || item.categoryName;
+    const catSourceObj = draft?.category || item.category;
+    if (catSourceName) {
+      resolvedCatName = catSourceName;
+    } else if (catSourceObj && typeof catSourceObj === "object") {
+      resolvedCatName = catSourceObj.name || "";
+    } else if (catSourceObj) {
       const match = categoriesData.find(
-        (c) => c._id === item.category || c.name?.toLowerCase() === String(item.category).toLowerCase()
+        (c) => c._id === catSourceObj || c.name?.toLowerCase() === String(catSourceObj).toLowerCase()
       );
-      resolvedCatName = match ? match.name : String(item.category);
+      resolvedCatName = match ? match.name : String(catSourceObj);
     }
 
-    const invOrigPrice = item.originalPrice ?? item.price;
-    const invDiscPrice = item.discountedPrice ?? item.offerPrice ?? null;
+    const invOrigPrice =
+      draft?.originalPrice != null && Number(draft.originalPrice) > 0
+        ? draft.originalPrice
+        : (draft?.price != null && Number(draft.price) > 0
+          ? draft.price
+          : (item.originalPrice ?? (Number(item.price) > 0 ? item.price : null)));
+    const invDiscPrice =
+      draft?.offerPrice != null && Number(draft.offerPrice) > 0
+        ? draft.offerPrice
+        : (item.discountedPrice ?? item.offerPrice ?? null);
     const hasInvDiscount = invOrigPrice != null && invDiscPrice != null && Number(invDiscPrice) > 0 && Number(invDiscPrice) < Number(invOrigPrice);
+    const liveStockNum = item.currentStock ?? item.stock ?? 0;
 
     setForm((prev) => ({
       ...prev,
-      title: item.title || item.name || prev.title,
-      brand: item.brand || item.vendor || prev.brand,
+      title: draft?.title || item.title || item.name || prev.title,
+      brand: draft?.brand || item.brand || item.vendor || prev.brand,
       category: resolvedCatName || prev.category,
-      subCategory: item.subCategory || prev.subCategory,
-      warehouse: item.warehouse || prev.warehouse || "",
-      originalPrice: invOrigPrice != null ? String(invOrigPrice) : prev.originalPrice,
+      subCategory: draft?.subCategory ?? item.subCategory ?? prev.subCategory,
+      warehouse: draft?.warehouse || item.warehouse || prev.warehouse || "",
+      originalPrice: invOrigPrice != null ? String(invOrigPrice) : "",
       discountedPrice: hasInvDiscount ? String(invDiscPrice) : "",
-      price: hasInvDiscount ? String(invDiscPrice) : (invOrigPrice != null ? String(invOrigPrice) : prev.price),
+      price: hasInvDiscount ? String(invDiscPrice) : (invOrigPrice != null ? String(invOrigPrice) : ""),
       stock: item.currentStock != null ? String(item.currentStock) : (item.stock != null ? String(item.stock) : prev.stock),
       paidAmount: item.paidAmount != null ? String(item.paidAmount) : prev.paidAmount,
-      deliveryCharge: item.deliveryCharge != null ? String(item.deliveryCharge) : prev.deliveryCharge,
-      description: item.description || prev.description,
-      status: (item.currentStock ?? item.stock ?? 0) > 0 ? "Approved" : "Out of Stock",
+      deliveryCharge:
+        draft?.deliveryCharge != null
+          ? String(draft.deliveryCharge)
+          : (item.deliveryCharge != null ? String(item.deliveryCharge) : prev.deliveryCharge),
+      weight: draft?.weight != null ? String(draft.weight) : "",
+      weightUnit: draft?.weightUnit || "kg",
+      dimLength: draft?.dimensions?.length != null ? String(draft.dimensions.length) : "",
+      dimWidth: draft?.dimensions?.width != null ? String(draft.dimensions.width) : "",
+      dimHeight: draft?.dimensions?.height != null ? String(draft.dimensions.height) : "",
+      dimUnit: draft?.dimensions?.unit || "cm",
+      fragile: Boolean(draft?.fragile),
+      packageSize: draft?.packageSize || "",
+      description: draft?.description ?? item.description ?? prev.description,
+      status:
+        draft && draft.isActive === false
+          ? "Pending"
+          : (liveStockNum > 0 ? "Approved" : "Out of Stock"),
     }));
 
-    if (Array.isArray(item.specifications) && item.specifications.length > 0) {
-      setSpecifications(item.specifications.map((s) => ({ key: s.key || "", value: s.value || "" })));
+    const sourceSpecs = Array.isArray(draft?.specifications) && draft.specifications.length > 0
+      ? draft.specifications
+      : (Array.isArray(item.specifications) ? item.specifications : []);
+    if (sourceSpecs.length > 0) {
+      setSpecifications(sourceSpecs.map((s) => ({ key: s.key || "", value: s.value || "" })));
     }
 
-    if (Array.isArray(item.faqs) && item.faqs.length > 0) {
-      setFaqs(item.faqs.map((f) => ({ question: f.question || "", answer: f.answer || "" })));
+    const sourceFaqs = Array.isArray(draft?.faqs) && draft.faqs.length > 0
+      ? draft.faqs
+      : (Array.isArray(item.faqs) ? item.faqs : []);
+    if (sourceFaqs.length > 0) {
+      setFaqs(sourceFaqs.map((f) => ({ question: f.question || "", answer: f.answer || "" })));
     }
 
-    if (Array.isArray(item.images) && item.images.length > 0) {
-      setImages(item.images);
+    const sourceImages = (Array.isArray(draft?.images) && draft.images.length > 0 ? draft.images : (Array.isArray(item.images) ? item.images : []))
+      .filter((img) => typeof img === "string" && img.trim() && !img.includes("placehold.co"));
+    if (sourceImages.length > 0) {
+      setImages(sourceImages);
     }
 
-    toast.success(`Loaded "${item.title || item.name}" from inventory! Details populated.`);
+    // Auto-populate dynamic attributes & variants (preferring preserved Product draft so UI display types, swatches & selling prices restore completely!)
+    const sourceAttrs = Array.isArray(draft?.attributes) && draft.attributes.length > 0
+      ? draft.attributes
+      : (Array.isArray(item.attributes) ? item.attributes : []);
+    let mappedInvAttrs = [];
+    if (sourceAttrs.length > 0) {
+      mappedInvAttrs = sourceAttrs.map((a, aIdx) => ({
+        id: a.id || `attr-${aIdx}`,
+        name: a.name || "",
+        label: a.label || a.name || "",
+        displayType: a.displayType || "button",
+        displayOrder: a.displayOrder ?? aIdx,
+        required: a.required !== false,
+        controlsGallery: Boolean(a.controlsGallery),
+        isFilterable: a.isFilterable !== false,
+        isVariant: a.isVariant !== false,
+        values: (Array.isArray(a.values) ? a.values : []).map((val, vIdx) => {
+          if (typeof val === "object" && val !== null) {
+            return {
+              id: val.id || `val-${aIdx}-${vIdx}`,
+              value: String(val.value || val.label || ""),
+              label: String(val.label || val.value || ""),
+              image: val.image || "",
+              colorCode: val.colorCode || "",
+              secondaryColorCode: val.secondaryColorCode || "",
+              isActive: val.isActive !== false,
+              displayOrder: val.displayOrder ?? vIdx,
+            };
+          }
+          const s = String(val || "");
+          return {
+            id: `val-${aIdx}-${vIdx}`,
+            value: s,
+            label: s,
+            image: "",
+            colorCode: "",
+            secondaryColorCode: "",
+            isActive: true,
+            displayOrder: vIdx,
+          };
+        }),
+      }));
+      setProductAttributes(mappedInvAttrs);
+    } else {
+      setProductAttributes([]);
+    }
+
+    const rawDraftVars = Array.isArray(draft?.variants) && draft.variants.length > 0 ? draft.variants : [];
+    const hasDraftAttrs = rawDraftVars.some((v) => Array.isArray(v.attributes) && v.attributes.length > 0);
+    const sourceVars = hasDraftAttrs
+      ? rawDraftVars
+      : (Array.isArray(item.variants) && item.variants.length > 0 ? item.variants : []);
+
+    if (sourceVars.length > 0) {
+      const mappedInvVars = sourceVars.map((v, vIdx) => {
+        const vImgs = Array.isArray(v.images) && v.images.length > 0 ? v.images : (v.image ? [v.image] : []);
+        const vVendor =
+          v.currentVendorPrice != null && v.currentVendorPrice !== ""
+            ? String(v.currentVendorPrice)
+            : (item.purchaseCost != null ? String(item.purchaseCost) : "");
+        const vSell = v.sellingPrice != null && Number(v.sellingPrice) > 0 ? Number(v.sellingPrice) : 0;
+        const vComp = v.compareAtPrice != null && v.compareAtPrice !== "" && Number(v.compareAtPrice) > vSell ? Number(v.compareAtPrice) : null;
+        const vHasDisc = vComp != null && vSell > 0;
+        return {
+          sku: v.sku || `${item.sku || "SKU"}-V${vIdx + 1}`,
+          attributes: Array.isArray(v.attributes) ? v.attributes : [],
+          combinationKey: v.combinationKey || buildCombinationKey(v.attributes),
+          currentVendorPrice: vVendor,
+          originalPrice: vHasDisc ? String(vComp) : (vSell > 0 ? String(vSell) : ""),
+          discountedPrice: vHasDisc ? String(vSell) : "",
+          sellingPrice: vSell > 0 ? String(vSell) : "0",
+          compareAtPrice: vHasDisc ? String(vComp) : "",
+          currentStock: v.currentStock != null ? String(v.currentStock) : "0",
+          image: vImgs[0] || "",
+          images: vImgs,
+          warehouse: v.warehouse || item.warehouse || "",
+          isActive: v.isActive !== false,
+        };
+      });
+      setProductVariants(linkVariantsToAttributeIds(mappedInvVars, mappedInvAttrs));
+    } else {
+      setProductVariants([]);
+    }
+
+    toast.success(
+      draft
+        ? `Restored "${draft.title || item.title || item.name}" with all saved product details, images, variants & delivery/shipping info!`
+        : Array.isArray(item.variants) && item.variants.length > 0
+          ? `Loaded "${item.title || item.name}" with ${item.variants.length} variants & Vendor Purchase Prices! Set Original/Discounted prices to publish.`
+          : `Loaded "${item.title || item.name}" from inventory! Details populated.`
+    );
   };
 
   useEffect(() => {
@@ -2181,7 +2554,7 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         });
         setWarehouseOptions(activeWhs);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Find category object matching current form.category
@@ -2206,10 +2579,10 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
             prev.map((v, i) =>
               i === 0
                 ? syncVariantDerivedPrices({
-                    ...v,
-                    originalPrice: next.originalPrice,
-                    discountedPrice: next.discountedPrice,
-                  })
+                  ...v,
+                  originalPrice: next.originalPrice,
+                  discountedPrice: next.discountedPrice,
+                })
                 : v
             )
           );
@@ -2368,14 +2741,23 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         }
         seenSkus.add(skuTrimmed.toLowerCase());
 
-        const combKey = v.combinationKey || buildCombinationKey(v.attributes);
+        const cleanAttrs = (Array.isArray(v.attributes) ? v.attributes : []).map((a) => ({
+          name: String(a?.name || "").trim(),
+          value: String(a?.value || "").trim(),
+        }));
+        if (cleanAttrs.some((a) => !a.name || !a.value)) {
+          toast.error(`Variant #${i + 1} (${skuTrimmed}) has an empty attribute name or value. Please fill in all configured attribute values.`);
+          return;
+        }
+
+        const combKey = buildCombinationKey(cleanAttrs);
         if (combKey && seenCombKeys.has(combKey)) {
           toast.error(`Duplicate variant combination detected for SKU "${skuTrimmed}"`);
           return;
         }
         if (combKey) seenCombKeys.add(combKey);
 
-        const variantLabel = (v.attributes || []).map(a => `${a.name}: ${a.value}`).join(", ") || skuTrimmed;
+        const variantLabel = cleanAttrs.map(a => `${a.name}: ${a.value}`).join(", ") || skuTrimmed;
         const vOrig =
           v.originalPrice !== "" && v.originalPrice != null
             ? Number(v.originalPrice)
@@ -2403,6 +2785,15 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         const finalVarSelling = vDisc !== null && vDisc > 0 && vDisc < vOrig ? vDisc : vOrig;
         const finalVarCompareAt = vDisc !== null && vDisc > 0 && vDisc < vOrig ? vOrig : null;
 
+        const vVendorRaw =
+          v.currentVendorPrice !== "" && v.currentVendorPrice != null
+            ? Number(v.currentVendorPrice)
+            : null;
+        if (vVendorRaw !== null && (isNaN(vVendorRaw) || vVendorRaw < 0)) {
+          toast.error(`Please enter a valid Vendor Purchase Price (≥ 0) for variant "${variantLabel}"`);
+          return;
+        }
+
         const stockNum = Number(v.currentStock);
         if (isNaN(stockNum) || stockNum < 0) {
           toast.error(`Invalid stock quantity for variant "${variantLabel}"`);
@@ -2416,8 +2807,9 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
         cleanVariants.push({
           _id: v._id || undefined,
           sku: skuTrimmed,
-          attributes: Array.isArray(v.attributes) ? v.attributes : [],
+          attributes: cleanAttrs,
           combinationKey: combKey,
+          ...(vVendorRaw !== null ? { currentVendorPrice: vVendorRaw } : {}),
           originalPrice: vOrig,
           discountedPrice: vDisc !== null && vDisc > 0 && vDisc < vOrig ? vDisc : null,
           sellingPrice: finalVarSelling,
@@ -2432,9 +2824,10 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
 
       const maxPurchasedStock = Number(
         selectedInventoryItem?.currentStock ??
+        product?.inventoryStock ??
+        product?.stock ??
         selectedInventoryItem?.purchasedStock ??
         product?.purchasedStock ??
-        product?.stock ??
         form.stock ??
         0
       );
@@ -2446,8 +2839,9 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     }
 
     const maxStockCap = Number(
-      selectedInventoryItem?.purchasedStock ??
       selectedInventoryItem?.currentStock ??
+      product?.inventoryStock ??
+      selectedInventoryItem?.purchasedStock ??
       product?.purchasedStock ??
       product?.stock ??
       form.stock ??
@@ -2471,8 +2865,8 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
     const finalSellingPrice = primaryCleanVariant ? primaryCleanVariant.sellingPrice : effectiveBaseSellingPrice;
     const finalOriginalPrice = primaryCleanVariant
       ? (primaryCleanVariant.compareAtPrice && primaryCleanVariant.compareAtPrice > primaryCleanVariant.sellingPrice
-          ? primaryCleanVariant.compareAtPrice
-          : primaryCleanVariant.sellingPrice)
+        ? primaryCleanVariant.compareAtPrice
+        : primaryCleanVariant.sellingPrice)
       : (effectiveBaseCompareAt || effectiveBaseSellingPrice);
     const finalOfferPrice = finalOriginalPrice > finalSellingPrice ? finalSellingPrice : null;
 
@@ -2847,6 +3241,16 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                 return Math.max(best, Math.round(((orig - disc) / orig) * 100));
               }, 0);
 
+              const vendorPrices = pool
+                .map((v) =>
+                  v.currentVendorPrice !== "" && v.currentVendorPrice != null
+                    ? Number(v.currentVendorPrice)
+                    : null
+                )
+                .filter((n) => n !== null && Number.isFinite(n) && n >= 0);
+              const minVP = vendorPrices.length > 0 ? Math.min(...vendorPrices) : null;
+              const maxVP = vendorPrices.length > 0 ? Math.max(...vendorPrices) : null;
+
               return (
                 <div style={{ padding: 14, borderRadius: 12, background: "#eff6ff", border: "1.5px solid #bfdbfe", marginBottom: 16 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
@@ -2862,9 +3266,19 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                         )}
                       </div>
                       <p style={{ margin: 0, fontSize: 12, color: "#1e40af", lineHeight: 1.45 }}>
-                        Because this product has multiple variants, Original Price & Discounted Price are configured individually for each variant below so there are no pricing conflicts.
+                        Configure each variant&apos;s Vendor Purchase Price, Original Price &amp; Discounted Price independently below. Vendor Purchase Price is displayed on the Vendors page and never alters customer selling prices.
                       </p>
                       <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: "6px 16px", fontSize: 12, color: "#1e3a8a" }}>
+                        {minVP !== null && (
+                          <span>
+                            Vendor Purchase Range:{" "}
+                            <strong style={{ color: "#c2410c" }}>
+                              {minVP === maxVP
+                                ? `AED ${minVP.toFixed(2)}`
+                                : `AED ${minVP.toFixed(2)} – AED ${maxVP.toFixed(2)}`}
+                            </strong>
+                          </span>
+                        )}
                         <span>
                           Selling Range:{" "}
                           <strong>
@@ -4187,6 +4601,25 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <input
                         type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Vendor Price"
+                        value={bulkVendorPrice}
+                        onChange={(e) => setBulkVendorPrice(e.target.value)}
+                        style={{ ...iS, width: 92, padding: "3px 6px", fontSize: 12, borderColor: "#fdba74" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={applyBulkVendorPrice}
+                        style={{ fontSize: 11, fontWeight: 600, padding: "4px 8px", background: "#fff7ed", color: "#c2410c", border: "1px solid #fdba74", borderRadius: 6, cursor: "pointer" }}
+                      >
+                        Set All Vendor Price
+                      </button>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="number"
                         placeholder="Orig Price"
                         value={bulkCompareAt}
                         onChange={(e) => setBulkCompareAt(e.target.value)}
@@ -4315,13 +4748,14 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                   </div>
                 </div>
 
-                {/* Stock Allocation & Purchased Vendor Stock Limit Indicator */}
+                {/* Stock Allocation & Live Inventory Stock Limit Indicator */}
                 {(() => {
                   const maxPurchased = Number(
-                    selectedInventoryItem?.purchasedStock ??
                     selectedInventoryItem?.currentStock ??
-                    product?.purchasedStock ??
+                    product?.inventoryStock ??
                     product?.stock ??
+                    selectedInventoryItem?.purchasedStock ??
+                    product?.purchasedStock ??
                     form.stock ??
                     0
                   );
@@ -4378,329 +4812,343 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
                 })()}
 
                 {/* COMBINATIONS TABLE VIEW */}
-                <div style={{ maxHeight: 440, overflowY: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
-                      <thead>
-                        <tr style={{ background: "#f9fafb", borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>
-                          <th style={{ padding: "8px 12px", width: "18%" }}>Combination</th>
-                          <th style={{ padding: "8px 12px", width: "14%" }}>Original Price *</th>
-                          <th style={{ padding: "8px 12px", width: "17%" }}>Discounted Price</th>
-                          <th style={{ padding: "8px 12px", width: "9%" }}>Stock</th>
-                          <th style={{ padding: "8px 12px", width: "31%" }}>Variant Images (Multi)</th>
-                          <th style={{ padding: "8px 12px", width: "11%" }}>Status</th>
-                          <th style={{ padding: "8px 12px", width: 40 }}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {productVariants
-                          .filter(v => {
-                            if (selectedColorFilter !== "all") {
-                              const c = getColorAttr(v);
-                              if (c && c.value.toLowerCase() !== selectedColorFilter.toLowerCase()) return false;
-                            }
-                            if (!variantSearch.trim()) return true;
-                            const s = variantSearch.toLowerCase();
-                            return (
-                              (v.sku || "").toLowerCase().includes(s) ||
-                              (v.attributes || []).some(a => (a.value || "").toLowerCase().includes(s) || (a.name || "").toLowerCase().includes(s))
-                            );
-                          })
-                          .map((v, idx) => {
-                            const realIdx = productVariants.findIndex(orig => orig === v);
-                            const isActive = v.isActive !== false;
-                            const colorVal = getColorAttr(v)?.value;
-                            const variantImagesList = Array.isArray(v.images) && v.images.length > 0
-                              ? v.images
-                              : (v.image ? [v.image] : []);
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                    <thead>
+                      <tr style={{ background: "#f9fafb", borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>
+                        <th style={{ padding: "8px 12px", width: "16%" }}>Combination</th>
+                        <th style={{ padding: "8px 12px", width: "13%", color: "#c2410c" }}>Vendor Purchase Price</th>
+                        <th style={{ padding: "8px 12px", width: "12%" }}>Original Price *</th>
+                        <th style={{ padding: "8px 12px", width: "15%" }}>Discounted Price</th>
+                        <th style={{ padding: "8px 12px", width: "8%" }}>Stock</th>
+                        <th style={{ padding: "8px 12px", width: "25%" }}>Variant Images (Multi)</th>
+                        <th style={{ padding: "8px 12px", width: "9%" }}>Status</th>
+                        <th style={{ padding: "8px 12px", width: 36 }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {productVariants
+                        .filter(v => {
+                          if (selectedColorFilter !== "all") {
+                            const c = getColorAttr(v);
+                            if (c && c.value.toLowerCase() !== selectedColorFilter.toLowerCase()) return false;
+                          }
+                          if (!variantSearch.trim()) return true;
+                          const s = variantSearch.toLowerCase();
+                          return (
+                            (v.sku || "").toLowerCase().includes(s) ||
+                            (v.attributes || []).some(a => (a.value || "").toLowerCase().includes(s) || (a.name || "").toLowerCase().includes(s))
+                          );
+                        })
+                        .map((v, idx) => {
+                          const realIdx = productVariants.findIndex(orig => orig === v);
+                          const isActive = v.isActive !== false;
+                          const colorVal = getColorAttr(v)?.value;
+                          const variantImagesList = Array.isArray(v.images) && v.images.length > 0
+                            ? v.images
+                            : (v.image ? [v.image] : []);
 
-                            return (
-                              <tr
-                                key={realIdx}
-                                style={{
-                                  borderBottom: "1px solid #f3f4f6",
-                                  background: isActive ? "#fff" : "#fafafa",
-                                  opacity: isActive ? 1 : 0.6,
-                                }}
-                              >
-                                <td style={{ padding: "8px 12px" }}>
-                                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                    {(v.attributes || []).map((a, aI) => (
-                                      <span
-                                        key={aI}
+                          return (
+                            <tr
+                              key={realIdx}
+                              style={{
+                                borderBottom: "1px solid #f3f4f6",
+                                background: isActive ? "#fff" : "#fafafa",
+                                opacity: isActive ? 1 : 0.6,
+                              }}
+                            >
+                              <td style={{ padding: "8px 12px" }}>
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                  {(v.attributes || []).map((a, aI) => (
+                                    <span
+                                      key={aI}
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                        background: "#eff6ff",
+                                        color: "#1d4ed8",
+                                        padding: "2px 6px",
+                                        borderRadius: 4,
+                                        border: "1px solid #dbeafe",
+                                      }}
+                                    >
+                                      {a.name}: {a.value}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+
+                              {/* Vendor Purchase Price (Shown on Vendors Page) */}
+                              <td style={{ padding: "8px 12px" }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  placeholder="Vendor AED"
+                                  value={v.currentVendorPrice ?? ""}
+                                  onChange={(e) => handleVariantChange(realIdx, "currentVendorPrice", e.target.value)}
+                                  style={{ ...iS, width: 92, padding: "5px 8px", fontSize: 12, fontWeight: 600, borderColor: "#fdba74", background: "#fffbf5" }}
+                                />
+                              </td>
+
+                              {/* Original Price (Required) */}
+                              <td style={{ padding: "8px 12px" }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  placeholder="Original AED"
+                                  value={v.originalPrice ?? ""}
+                                  onChange={(e) => handleVariantChange(realIdx, "originalPrice", e.target.value)}
+                                  style={{ ...iS, width: 96, padding: "5px 8px", fontSize: 12, fontWeight: 600 }}
+                                />
+                              </td>
+
+                              {/* Discounted Price (Optional) + Live Per-Variant Preview */}
+                              <td style={{ padding: "8px 12px" }}>
+                                {(() => {
+                                  const vOrig = Number(v.originalPrice || 0);
+                                  const vDisc = v.discountedPrice !== "" && v.discountedPrice != null ? Number(v.discountedPrice) : null;
+                                  const vValidDisc = vOrig > 0 && vDisc !== null && vDisc > 0 && vDisc < vOrig;
+                                  const vInvalidDisc = vOrig > 0 && vDisc !== null && vDisc >= vOrig;
+                                  const vPct = vValidDisc ? Math.round(((vOrig - vDisc) / vOrig) * 100) : 0;
+                                  return (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="Optional"
+                                        value={v.discountedPrice ?? ""}
+                                        onChange={(e) => handleVariantChange(realIdx, "discountedPrice", e.target.value)}
                                         style={{
-                                          fontSize: 11,
-                                          fontWeight: 600,
-                                          background: "#eff6ff",
-                                          color: "#1d4ed8",
-                                          padding: "2px 6px",
-                                          borderRadius: 4,
-                                          border: "1px solid #dbeafe",
+                                          ...iS,
+                                          width: 96,
+                                          padding: "5px 8px",
+                                          fontSize: 12,
+                                          borderColor: vInvalidDisc ? "#ef4444" : vValidDisc ? "#16a34a" : "#d1d5db",
                                         }}
-                                      >
-                                        {a.name}: {a.value}
-                                      </span>
-                                    ))}
-                                  </div>
-                                </td>
-
-                                {/* Original Price (Required) */}
-                                <td style={{ padding: "8px 12px" }}>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    placeholder="Original AED"
-                                    value={v.originalPrice ?? ""}
-                                    onChange={(e) => handleVariantChange(realIdx, "originalPrice", e.target.value)}
-                                    style={{ ...iS, width: 96, padding: "5px 8px", fontSize: 12, fontWeight: 600 }}
-                                  />
-                                </td>
-
-                                {/* Discounted Price (Optional) + Live Per-Variant Preview */}
-                                <td style={{ padding: "8px 12px" }}>
-                                  {(() => {
-                                    const vOrig = Number(v.originalPrice || 0);
-                                    const vDisc = v.discountedPrice !== "" && v.discountedPrice != null ? Number(v.discountedPrice) : null;
-                                    const vValidDisc = vOrig > 0 && vDisc !== null && vDisc > 0 && vDisc < vOrig;
-                                    const vInvalidDisc = vOrig > 0 && vDisc !== null && vDisc >= vOrig;
-                                    const vPct = vValidDisc ? Math.round(((vOrig - vDisc) / vOrig) * 100) : 0;
-                                    return (
-                                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                                        <input
-                                          type="number"
-                                          min="0"
-                                          step="0.01"
-                                          placeholder="Optional"
-                                          value={v.discountedPrice ?? ""}
-                                          onChange={(e) => handleVariantChange(realIdx, "discountedPrice", e.target.value)}
-                                          style={{
-                                            ...iS,
-                                            width: 96,
-                                            padding: "5px 8px",
-                                            fontSize: 12,
-                                            borderColor: vInvalidDisc ? "#ef4444" : vValidDisc ? "#16a34a" : "#d1d5db",
-                                          }}
-                                        />
-                                        {vValidDisc && (
-                                          <div style={{ display: "flex", alignItems: "baseline", gap: 4, fontSize: 10, whiteSpace: "nowrap" }}>
-                                            <span style={{ fontWeight: 800, color: "#15803d" }}>↓{vPct}%</span>
-                                            <span style={{ color: "#9ca3af", textDecoration: "line-through" }}>{vOrig}</span>
-                                            <span style={{ fontWeight: 700, color: "#111827" }}>AED {vDisc}</span>
-                                          </div>
-                                        )}
-                                        {vInvalidDisc && (
-                                          <span style={{ fontSize: 10, fontWeight: 700, color: "#dc2626" }}>
-                                            Must be &lt; {vOrig}
-                                          </span>
-                                        )}
-                                      </div>
-                                    );
-                                  })()}
-                                </td>
-
-                                {/* Stock */}
-                                <td style={{ padding: "8px 12px" }}>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    value={v.currentStock ?? ""}
-                                    onChange={(e) => handleVariantChange(realIdx, "currentStock", e.target.value)}
-                                    style={{ ...iS, width: 85, padding: "5px 8px", fontSize: 12 }}
-                                  />
-                                </td>
-
-                                {/* Variant Image (Multi-image support for device upload or link) */}
-                                <td style={{ padding: "8px 12px" }}>
-                                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                    {/* Thumbnails of all images attached to this variant */}
-                                    {variantImagesList.length > 0 ? (
-                                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                        {variantImagesList.map((imgUrl, imgIdx) => (
-                                          <div
-                                            key={imgIdx}
-                                            style={{
-                                              position: "relative",
-                                              width: 34,
-                                              height: 34,
-                                              flexShrink: 0,
-                                              borderRadius: 6,
-                                              overflow: "visible",
-                                            }}
-                                          >
-                                            <img
-                                              src={imgUrl}
-                                              alt={`variant-img-${imgIdx}`}
-                                              style={{
-                                                width: "100%",
-                                                height: "100%",
-                                                borderRadius: 6,
-                                                objectFit: "cover",
-                                                border: imgIdx === 0 ? "2px solid #f97316" : "1px solid #d1d5db",
-                                              }}
-                                              title={imgIdx === 0 ? "Primary Variant Image" : `Variant Image #${imgIdx + 1}`}
-                                            />
-                                            <button
-                                              type="button"
-                                              onClick={() => handleRemoveVariantImage(realIdx, imgIdx)}
-                                              title="Remove this image"
-                                              style={{
-                                                position: "absolute",
-                                                top: -4,
-                                                right: -4,
-                                                width: 14,
-                                                height: 14,
-                                                borderRadius: "50%",
-                                                background: "#ef4444",
-                                                color: "#fff",
-                                                border: "none",
-                                                display: "flex",
-                                                alignItems: "center",
-                                                justifyContent: "center",
-                                                fontSize: 9,
-                                                cursor: "pointer",
-                                                lineHeight: 1,
-                                                zIndex: 2,
-                                              }}
-                                            >
-                                              ✕
-                                            </button>
-                                          </div>
-                                        ))}
-                                        <span style={{ fontSize: 11, color: "#9ca3af", fontWeight: 500 }}>
-                                          ({variantImagesList.length} image{variantImagesList.length > 1 ? "s" : ""})
+                                      />
+                                      {vValidDisc && (
+                                        <div style={{ display: "flex", alignItems: "baseline", gap: 4, fontSize: 10, whiteSpace: "nowrap" }}>
+                                          <span style={{ fontWeight: 800, color: "#15803d" }}>↓{vPct}%</span>
+                                          <span style={{ color: "#9ca3af", textDecoration: "line-through" }}>{vOrig}</span>
+                                          <span style={{ fontWeight: 700, color: "#111827" }}>AED {vDisc}</span>
+                                        </div>
+                                      )}
+                                      {vInvalidDisc && (
+                                        <span style={{ fontSize: 10, fontWeight: 700, color: "#dc2626" }}>
+                                          Must be &lt; {vOrig}
                                         </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </td>
 
-                                        {/* Copy to all [Color] one-click button */}
-                                        {colorVal && (
+                              {/* Stock */}
+                              <td style={{ padding: "8px 12px" }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={v.currentStock ?? ""}
+                                  onChange={(e) => handleVariantChange(realIdx, "currentStock", e.target.value)}
+                                  style={{ ...iS, width: 85, padding: "5px 8px", fontSize: 12 }}
+                                />
+                              </td>
+
+                              {/* Variant Image (Multi-image support for device upload or link) */}
+                              <td style={{ padding: "8px 12px" }}>
+                                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                  {/* Thumbnails of all images attached to this variant */}
+                                  {variantImagesList.length > 0 ? (
+                                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                      {variantImagesList.map((imgUrl, imgIdx) => (
+                                        <div
+                                          key={imgIdx}
+                                          style={{
+                                            position: "relative",
+                                            width: 34,
+                                            height: 34,
+                                            flexShrink: 0,
+                                            borderRadius: 6,
+                                            overflow: "visible",
+                                          }}
+                                        >
+                                          <img
+                                            src={imgUrl}
+                                            alt={`variant-img-${imgIdx}`}
+                                            style={{
+                                              width: "100%",
+                                              height: "100%",
+                                              borderRadius: 6,
+                                              objectFit: "cover",
+                                              border: imgIdx === 0 ? "2px solid #f97316" : "1px solid #d1d5db",
+                                            }}
+                                            title={imgIdx === 0 ? "Primary Variant Image" : `Variant Image #${imgIdx + 1}`}
+                                          />
                                           <button
                                             type="button"
-                                            onClick={() => copyVariantImagesToColor(colorVal, variantImagesList)}
-                                            title={`Copy these ${variantImagesList.length} image(s) to all "${colorVal}" variants`}
+                                            onClick={() => handleRemoveVariantImage(realIdx, imgIdx)}
+                                            title="Remove this image"
                                             style={{
-                                              fontSize: 10,
-                                              fontWeight: 700,
-                                              color: "#ea580c",
-                                              background: "#fff7ed",
-                                              border: "1px solid #fed7aa",
-                                              borderRadius: 4,
-                                              padding: "2px 6px",
+                                              position: "absolute",
+                                              top: -4,
+                                              right: -4,
+                                              width: 14,
+                                              height: 14,
+                                              borderRadius: "50%",
+                                              background: "#ef4444",
+                                              color: "#fff",
+                                              border: "none",
+                                              display: "flex",
+                                              alignItems: "center",
+                                              justifyContent: "center",
+                                              fontSize: 9,
                                               cursor: "pointer",
+                                              lineHeight: 1,
+                                              zIndex: 2,
                                             }}
                                           >
-                                            ⚡ Copy to all "{colorVal}"
+                                            ✕
                                           </button>
-                                        )}
-                                      </div>
-                                    ) : null}
+                                        </div>
+                                      ))}
+                                      <span style={{ fontSize: 11, color: "#9ca3af", fontWeight: 500 }}>
+                                        ({variantImagesList.length} image{variantImagesList.length > 1 ? "s" : ""})
+                                      </span>
 
-                                    {/* Input row: Paste URL (Enter to add) + Multi-file upload */}
-                                    <div style={{ position: "relative", minWidth: 220, display: "flex", alignItems: "center" }}>
-                                      <input
-                                        type="text"
-                                        placeholder="Paste URL (press Enter to add) →"
-                                        defaultValue=""
-                                        onKeyDown={(e) => {
-                                          if (e.key === "Enter") {
-                                            e.preventDefault();
-                                            if (e.target.value && e.target.value.trim()) {
-                                              handleAddVariantImageUrl(realIdx, e.target.value.trim());
-                                              e.target.value = "";
-                                            }
-                                          }
-                                        }}
-                                        onBlur={(e) => {
+                                      {/* Copy to all [Color] one-click button */}
+                                      {colorVal && (
+                                        <button
+                                          type="button"
+                                          onClick={() => copyVariantImagesToColor(colorVal, variantImagesList)}
+                                          title={`Copy these ${variantImagesList.length} image(s) to all "${colorVal}" variants`}
+                                          style={{
+                                            fontSize: 10,
+                                            fontWeight: 700,
+                                            color: "#ea580c",
+                                            background: "#fff7ed",
+                                            border: "1px solid #fed7aa",
+                                            borderRadius: 4,
+                                            padding: "2px 6px",
+                                            cursor: "pointer",
+                                          }}
+                                        >
+                                          ⚡ Copy to all "{colorVal}"
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : null}
+
+                                  {/* Input row: Paste URL (Enter to add) + Multi-file upload */}
+                                  <div style={{ position: "relative", minWidth: 220, display: "flex", alignItems: "center" }}>
+                                    <input
+                                      type="text"
+                                      placeholder="Paste URL (press Enter to add) →"
+                                      defaultValue=""
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
                                           if (e.target.value && e.target.value.trim()) {
                                             handleAddVariantImageUrl(realIdx, e.target.value.trim());
                                             e.target.value = "";
                                           }
-                                        }}
-                                        style={{
-                                          ...iS,
-                                          width: "100%",
-                                          padding: "5px 36px 5px 8px",
-                                          fontSize: 12,
-                                          textOverflow: "ellipsis",
-                                        }}
+                                        }
+                                      }}
+                                      onBlur={(e) => {
+                                        if (e.target.value && e.target.value.trim()) {
+                                          handleAddVariantImageUrl(realIdx, e.target.value.trim());
+                                          e.target.value = "";
+                                        }
+                                      }}
+                                      style={{
+                                        ...iS,
+                                        width: "100%",
+                                        padding: "5px 36px 5px 8px",
+                                        fontSize: 12,
+                                        textOverflow: "ellipsis",
+                                      }}
+                                    />
+                                    <label
+                                      title="Upload one or multiple images from device"
+                                      style={{
+                                        position: "absolute",
+                                        right: 3,
+                                        top: "50%",
+                                        transform: "translateY(-50%)",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        width: 28,
+                                        height: 24,
+                                        borderRadius: 4,
+                                        background: variantUploadingIdx === realIdx ? "#fed7aa" : "#f3f4f6",
+                                        border: "1px solid #d1d5db",
+                                        cursor: variantUploadingIdx === realIdx ? "not-allowed" : "pointer",
+                                        color: "#374151",
+                                      }}
+                                    >
+                                      {variantUploadingIdx === realIdx ? (
+                                        <Spinner size={12} />
+                                      ) : (
+                                        <Upload size={12} />
+                                      )}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        style={{ display: "none" }}
+                                        disabled={variantUploadingIdx === realIdx}
+                                        onChange={(e) => handleVariantFileUpload(realIdx, e)}
                                       />
-                                      <label
-                                        title="Upload one or multiple images from device"
-                                        style={{
-                                          position: "absolute",
-                                          right: 3,
-                                          top: "50%",
-                                          transform: "translateY(-50%)",
-                                          display: "flex",
-                                          alignItems: "center",
-                                          justifyContent: "center",
-                                          width: 28,
-                                          height: 24,
-                                          borderRadius: 4,
-                                          background: variantUploadingIdx === realIdx ? "#fed7aa" : "#f3f4f6",
-                                          border: "1px solid #d1d5db",
-                                          cursor: variantUploadingIdx === realIdx ? "not-allowed" : "pointer",
-                                          color: "#374151",
-                                        }}
-                                      >
-                                        {variantUploadingIdx === realIdx ? (
-                                          <Spinner size={12} />
-                                        ) : (
-                                          <Upload size={12} />
-                                        )}
-                                        <input
-                                          type="file"
-                                          accept="image/*"
-                                          multiple
-                                          style={{ display: "none" }}
-                                          disabled={variantUploadingIdx === realIdx}
-                                          onChange={(e) => handleVariantFileUpload(realIdx, e)}
-                                        />
-                                      </label>
-                                    </div>
+                                    </label>
                                   </div>
-                                </td>
+                                </div>
+                              </td>
 
-                                <td style={{ padding: "8px 12px" }}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleVariantChange(realIdx, "isActive", !isActive)}
-                                    style={{
-                                      fontSize: 10,
-                                      fontWeight: 700,
-                                      padding: "3px 8px",
-                                      borderRadius: 12,
-                                      border: isActive ? "1px solid #86efac" : "1px solid #d1d5db",
-                                      background: isActive ? "#f0fdf4" : "#f3f4f6",
-                                      color: isActive ? "#166534" : "#6b7280",
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    {isActive ? "ACTIVE" : "INACTIVE"}
-                                  </button>
-                                </td>
+                              <td style={{ padding: "8px 12px" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleVariantChange(realIdx, "isActive", !isActive)}
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    padding: "3px 8px",
+                                    borderRadius: 12,
+                                    border: isActive ? "1px solid #86efac" : "1px solid #d1d5db",
+                                    background: isActive ? "#f0fdf4" : "#f3f4f6",
+                                    color: isActive ? "#166534" : "#6b7280",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  {isActive ? "ACTIVE" : "INACTIVE"}
+                                </button>
+                              </td>
 
-                                <td style={{ padding: "8px 12px" }}>
-                                  <button
-                                    type="button"
-                                    onClick={() => removeVariant(realIdx)}
-                                    title="Exclude this variant combination"
-                                    style={{
-                                      background: "none",
-                                      border: "none",
-                                      color: "#ef4444",
-                                      cursor: "pointer",
-                                      padding: 4,
-                                      display: "flex",
-                                    }}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
+                              <td style={{ padding: "8px 12px" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => removeVariant(realIdx)}
+                                  title="Exclude this variant combination"
+                                  style={{
+                                    background: "none",
+                                    border: "none",
+                                    color: "#ef4444",
+                                    cursor: "pointer",
+                                    padding: 4,
+                                    display: "flex",
+                                  }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
 
                 {/* Table Footer Summary */}
                 <div style={{
@@ -5108,6 +5556,7 @@ export default function Products() {
   }, [location.state]);
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
+  const [expandedVariants, setExpandedVariants] = useState({});
   const [openMenuId, setOpenMenuId] = useState(null);
   const [actionMenuStyle, setActionMenuStyle] = useState({});
   const [exporting, setExporting] = useState(false);
@@ -5117,15 +5566,17 @@ export default function Products() {
   const { products: raw, total, loading, error, params, updateParams, goToPage, refetch } = useProducts({ includeInactive: "true" });
   const { deleteProduct, updateProduct, loading: deleteLoading } = useProductMutations({ onSuccess: () => { setDeletingProduct(null); refetch(); } });
 
+  const handleRealtimeListRefresh = useCallback(() => {
+    refetch();
+  }, [refetch]);
+
   useRealtimeProducts({
-    onCreated: () => refetch(),
-    onUpdated: () => refetch(),
-    onDeleted: () => refetch(),
+    onCreated: handleRealtimeListRefresh,
+    onUpdated: handleRealtimeListRefresh,
+    onDeleted: handleRealtimeListRefresh,
   });
 
-  useRealtimeInventory(() => {
-    refetch();
-  });
+  useRealtimeInventory(handleRealtimeListRefresh);
 
   const handleToggleStatus = async (product, newIsActive) => {
     try {
@@ -5180,9 +5631,9 @@ export default function Products() {
   const filtered = products.filter(p => {
     const ms = statusMap[statusFilter];
     return (
-      p.name.toLowerCase().includes(search.toLowerCase()) &&
+      String(p.name || "").toLowerCase().includes(String(search || "").toLowerCase()) &&
       (categoryFilter === "All Categories" || p.category === categoryFilter) &&
-      (subcategoryFilter === "All Subcategories" || (p.subCategory && p.subCategory.toLowerCase() === subcategoryFilter.toLowerCase())) &&
+      (subcategoryFilter === "All Subcategories" || (p.subCategory && String(p.subCategory).toLowerCase() === String(subcategoryFilter).toLowerCase())) &&
       (ms === null || p.status === ms)
     );
   });
@@ -5465,133 +5916,266 @@ export default function Products() {
                 {!loading && filtered.map((product) => {
                   const ps = statusPillStyle(product.status);
                   const sc = stockStyle(product.stock);
+                  const pVariants = Array.isArray(product.variants) ? product.variants : [];
+                  const hasVariantsToShow = pVariants.length > 0 && (
+                    pVariants.length > 1 ||
+                    (Array.isArray(pVariants[0]?.attributes) && pVariants[0].attributes.length > 0)
+                  );
+                  const isExpanded = hasVariantsToShow && Boolean(expandedVariants[product.id]);
+                  const activeSellingPrices = pVariants
+                    .filter(v => v.isActive !== false)
+                    .map(v => Number(v.sellingPrice || 0))
+                    .filter(n => n > 0);
+                  const minSell = activeSellingPrices.length > 0 ? Math.min(...activeSellingPrices) : Number(product.price || 0);
+                  const maxSell = activeSellingPrices.length > 0 ? Math.max(...activeSellingPrices) : minSell;
+                  const hasPriceRange = hasVariantsToShow && maxSell > minSell;
+
                   return (
-                    <tr key={product.id} style={{ borderBottom: "1px solid #f3f4f6", transition: "background .12s" }} onMouseEnter={e => e.currentTarget.style.background = "#f9fafb"} onMouseLeave={e => e.currentTarget.style.background = ""}>
-                      <td style={{ padding: "14px 12px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                          <img
-                            src={product.image}
-                            alt={product.name}
-                            onError={(e) => { e.currentTarget.src = "https://placehold.co/300x300?text=No+Image"; }}
-                            style={{ width: 46, height: 46, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
-                          />
-                          <span style={{ fontSize: 14, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{product.name}</span>
-                        </div>
-                      </td>
-                      <td style={{ padding: "14px 12px" }}><span style={{ background: "#f1f5f9", borderRadius: 6, padding: "2px 8px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{product.sku}</span></td>
-                      <td style={{ padding: "14px 12px", fontSize: 13, color: "#6b7280" }}>
-                        <div style={{ fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {product.category}
-                        </div>
-                        {product.subCategory ? (
-                          <div style={{ marginTop: 3 }}>
-                            <span style={{
-                              display: "inline-block",
-                              background: "#fff7ed",
-                              border: "1px solid #fed7aa",
-                              color: "#c2410c",
-                              fontSize: 11,
-                              fontWeight: 600,
-                              padding: "1px 8px",
-                              borderRadius: 9999,
-                              maxWidth: 140,
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}>
-                              {product.subCategory}
-                            </span>
+                    <Fragment key={product.id}>
+                      <tr style={{ borderBottom: isExpanded ? "none" : "1px solid #f3f4f6", transition: "background .12s", background: hasVariantsToShow ? "#fcfcfd" : undefined }} onMouseEnter={e => e.currentTarget.style.background = "#f9fafb"} onMouseLeave={e => e.currentTarget.style.background = hasVariantsToShow ? "#fcfcfd" : ""}>
+                        <td style={{ padding: "14px 12px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            {hasVariantsToShow && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedVariants(prev => ({ ...prev, [product.id]: !prev[product.id] }))}
+                                title={isExpanded ? "Hide variants" : "Show all variants"}
+                                style={{
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: 6,
+                                  border: isExpanded ? "1px solid #f97316" : "1px solid #e5e7eb",
+                                  background: isExpanded ? "#fff7ed" : "#fff",
+                                  color: isExpanded ? "#ea580c" : "#374151",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  cursor: "pointer",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                              </button>
+                            )}
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              onError={(e) => { e.currentTarget.src = "https://placehold.co/300x300?text=No+Image"; }}
+                              style={{ width: 46, height: 46, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{product.name}</div>
+                              {hasVariantsToShow && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedVariants(prev => ({ ...prev, [product.id]: !prev[product.id] }))}
+                                  style={{
+                                    marginTop: 4,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    padding: "2px 9px",
+                                    borderRadius: 999,
+                                    border: isExpanded ? "1px solid #f97316" : "1px solid #fed7aa",
+                                    background: isExpanded ? "#f97316" : "#fff7ed",
+                                    color: isExpanded ? "#fff" : "#c2410c",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  {pVariants.length} {pVariants.length === 1 ? "Variant" : "Variants"} {isExpanded ? "▴" : "▾"}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        ) : null}
-                      </td>
-                      <td style={{ padding: "14px 12px", fontSize: 13, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{product.vendor}</td>
-                      <td style={{ padding: "14px 12px", fontSize: 14, fontWeight: 600, color: "#111827", whiteSpace: "nowrap", minWidth: "130px" }}>
-                        {product.originalPrice && product.originalPrice > product.price ? (
-                          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                            <span>AED {Number(product.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                            <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11 }}>
-                              <span style={{ color: "#15803d", fontWeight: 800 }}>↓{product.discountPercent}%</span>
-                              <span style={{ color: "#9ca3af", textDecoration: "line-through", fontWeight: 500 }}>
-                                AED {Number(product.originalPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ padding: "14px 12px" }}><span style={{ background: "#f1f5f9", borderRadius: 6, padding: "2px 8px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{product.sku}</span></td>
+                        <td style={{ padding: "14px 12px", fontSize: 13, color: "#6b7280" }}>
+                          <div style={{ fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {product.category}
+                          </div>
+                          {product.subCategory ? (
+                            <div style={{ marginTop: 3 }}>
+                              <span style={{
+                                display: "inline-block",
+                                background: "#fff7ed",
+                                border: "1px solid #fed7aa",
+                                color: "#c2410c",
+                                fontSize: 11,
+                                fontWeight: 600,
+                                padding: "1px 8px",
+                                borderRadius: 9999,
+                                maxWidth: 140,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}>
+                                {product.subCategory}
                               </span>
                             </div>
-                          </div>
-                        ) : (
-                          `AED ${Number(product.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                        )}
-                      </td>
-                      <td style={{ padding: "14px 12px", whiteSpace: "nowrap", minWidth: "70px" }}><span style={{ fontSize: 14, ...sc }}>{product.stock}</span></td>
-                      <td style={{ padding: "14px 12px" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(product, !product.isActive)}
-                          title={`Click to ${product.isActive ? "Deactivate" : "Approve & Activate"}`}
-                          style={{
-                            ...ps,
-                            borderRadius: 9999,
-                            padding: "3px 12px",
-                            fontSize: 11,
-                            fontWeight: 600,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            border: "none",
-                            cursor: "pointer",
-                            transition: "opacity .15s",
-                          }}
-                          onMouseEnter={e => e.currentTarget.style.opacity = "0.85"}
-                          onMouseLeave={e => e.currentTarget.style.opacity = "1"}
-                        >
-                          {product.status}
-                        </button>
-                      </td>
-                      <td style={{ padding: "14px 12px" }}>
-                        <div style={{ position: "relative" }} ref={openMenuId === product.id ? menuRef : null}>
-                          <button
-                            className="three-dots-btn"
-                            onClick={(e) => {
-                              if (openMenuId === product.id) {
-                                setOpenMenuId(null);
-                                return;
-                              }
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              const menuWidth = 185;
-                              const menuEstHeight = 185;
-                              const topHeaderSafe = 84;
-                              const spaceBelow = window.innerHeight - rect.bottom;
-                              const spaceAbove = rect.top - topHeaderSafe;
-                              const openUpward = spaceBelow < menuEstHeight && spaceAbove >= menuEstHeight;
-                              const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
-                              setActionMenuStyle({
-                                position: "fixed",
-                                left,
-                                width: menuWidth,
-                                zIndex: 99999,
-                                ...(openUpward
-                                  ? { bottom: window.innerHeight - rect.top + 6 }
-                                  : { top: Math.max(topHeaderSafe, rect.bottom + 6) }),
-                              });
-                              setOpenMenuId(product.id);
-                            }}
-                          >
-                            <MoreVertical size={16} />
-                          </button>
-                          {openMenuId === product.id && (
-                            <div style={{ ...actionMenuStyle, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, boxShadow: "0 10px 30px rgba(0,0,0,.14)", padding: "4px 0" }}>
-                              <button onClick={() => { setOpenMenuId(null); setSelectedProduct({ id: product.id, raw: product }); }} onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem()}><Eye size={13} color="#9ca3af" /> View Details</button>
-                              <button onClick={() => { setOpenMenuId(null); setEditingProduct(product); }} onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem()}><Pencil size={13} color="#9ca3af" /> Edit Product</button>
-                              {product.isActive ? (
-                                <button onClick={() => { setOpenMenuId(null); handleToggleStatus(product, false); }} onMouseEnter={e => e.currentTarget.style.background = "#fef2f2"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem("#dc2626")}><XCircle size={13} color="#dc2626" /> Deactivate</button>
-                              ) : (
-                                <button onClick={() => { setOpenMenuId(null); handleToggleStatus(product, true); }} onMouseEnter={e => e.currentTarget.style.background = "#f0fdf4"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem("#16a34a")}><CheckCircle size={13} color="#16a34a" /> Approve & Activate</button>
-                              )}
-                              <div style={{ height: 1, background: "#f1f5f9", margin: "4px 0" }} />
-                              <button onClick={() => { setOpenMenuId(null); setDeletingProduct(product); }} onMouseEnter={e => e.currentTarget.style.background = "#fef2f2"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem("#ef4444")}><Trash2 size={13} color="#f87171" /> Delete</button>
+                          ) : null}
+                        </td>
+                        <td style={{ padding: "14px 12px", fontSize: 13, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{product.vendor}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 14, fontWeight: 600, color: "#111827", whiteSpace: "nowrap", minWidth: "130px" }}>
+                          {hasPriceRange ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                              <span>AED {minSell.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} – {maxSell.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              <span style={{ fontSize: 11, color: "#6b7280", fontWeight: 500 }}>Per-variant pricing</span>
                             </div>
+                          ) : product.originalPrice && product.originalPrice > product.price ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                              <span>AED {Number(product.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11 }}>
+                                <span style={{ color: "#15803d", fontWeight: 800 }}>↓{product.discountPercent}%</span>
+                                <span style={{ color: "#9ca3af", textDecoration: "line-through", fontWeight: 500 }}>
+                                  AED {Number(product.originalPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            `AED ${Number(product.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                           )}
-                        </div>
-                      </td>
-                    </tr>
+                        </td>
+                        <td style={{ padding: "14px 12px", whiteSpace: "nowrap", minWidth: "70px" }}><span style={{ fontSize: 14, ...sc }}>{product.stock}</span></td>
+                        <td style={{ padding: "14px 12px" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(product, !product.isActive)}
+                            title={`Click to ${product.isActive ? "Deactivate" : "Approve & Activate"}`}
+                            style={{
+                              ...ps,
+                              borderRadius: 9999,
+                              padding: "3px 12px",
+                              fontSize: 11,
+                              fontWeight: 600,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              border: "none",
+                              cursor: "pointer",
+                              transition: "opacity .15s",
+                            }}
+                            onMouseEnter={e => e.currentTarget.style.opacity = "0.85"}
+                            onMouseLeave={e => e.currentTarget.style.opacity = "1"}
+                          >
+                            {product.status}
+                          </button>
+                        </td>
+                        <td style={{ padding: "14px 12px" }}>
+                          <div style={{ position: "relative" }} ref={openMenuId === product.id ? menuRef : null}>
+                            <button
+                              className="three-dots-btn"
+                              onClick={(e) => {
+                                if (openMenuId === product.id) {
+                                  setOpenMenuId(null);
+                                  return;
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const menuWidth = 185;
+                                const menuEstHeight = 185;
+                                const topHeaderSafe = 84;
+                                const spaceBelow = window.innerHeight - rect.bottom;
+                                const spaceAbove = rect.top - topHeaderSafe;
+                                const openUpward = spaceBelow < menuEstHeight && spaceAbove >= menuEstHeight;
+                                const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+                                setActionMenuStyle({
+                                  position: "fixed",
+                                  left,
+                                  width: menuWidth,
+                                  zIndex: 99999,
+                                  ...(openUpward
+                                    ? { bottom: window.innerHeight - rect.top + 6 }
+                                    : { top: Math.max(topHeaderSafe, rect.bottom + 6) }),
+                                });
+                                setOpenMenuId(product.id);
+                              }}
+                            >
+                              <MoreVertical size={16} />
+                            </button>
+                            {openMenuId === product.id && (
+                              <div style={{ ...actionMenuStyle, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, boxShadow: "0 10px 30px rgba(0,0,0,.14)", padding: "4px 0" }}>
+                                <button onClick={() => { setOpenMenuId(null); setSelectedProduct({ id: product.id, raw: product }); }} onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem()}><Eye size={13} color="#9ca3af" /> View Details</button>
+                                <button onClick={() => { setOpenMenuId(null); setEditingProduct(product); }} onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem()}><Pencil size={13} color="#9ca3af" /> Edit Product</button>
+                                {product.isActive ? (
+                                  <button onClick={() => { setOpenMenuId(null); handleToggleStatus(product, false); }} onMouseEnter={e => e.currentTarget.style.background = "#fef2f2"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem("#dc2626")}><XCircle size={13} color="#dc2626" /> Deactivate</button>
+                                ) : (
+                                  <button onClick={() => { setOpenMenuId(null); handleToggleStatus(product, true); }} onMouseEnter={e => e.currentTarget.style.background = "#f0fdf4"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem("#16a34a")}><CheckCircle size={13} color="#16a34a" /> Approve & Activate</button>
+                                )}
+                                <div style={{ height: 1, background: "#f1f5f9", margin: "4px 0" }} />
+                                <button onClick={() => { setOpenMenuId(null); setDeletingProduct(product); }} onMouseEnter={e => e.currentTarget.style.background = "#fef2f2"} onMouseLeave={e => e.currentTarget.style.background = ""} style={menuItem("#ef4444")}><Trash2 size={13} color="#f87171" /> Delete</button>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr style={{ background: "#fafafa", borderBottom: "1px solid #e5e7eb" }}>
+                          <td colSpan={8} style={{ padding: "8px 16px 14px 44px" }}>
+                            <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, background: "#fff", overflowX: "auto" }}>
+                              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                                <thead>
+                                  <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e5e7eb", color: "#64748b", fontSize: 11, textTransform: "uppercase" }}>
+                                    <th style={{ padding: "8px 12px" }}>Variant / Attributes</th>
+                                    <th style={{ padding: "8px 12px" }}>SKU</th>
+                                    <th style={{ padding: "8px 12px", color: "#c2410c" }}>Vendor Price</th>
+                                    <th style={{ padding: "8px 12px" }}>Original Price</th>
+                                    <th style={{ padding: "8px 12px" }}>Selling / Discounted</th>
+                                    <th style={{ padding: "8px 12px" }}>Stock</th>
+                                    <th style={{ padding: "8px 12px" }}>Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {pVariants.map((v, vIdx) => {
+                                    const vSell = Number(v.sellingPrice || 0);
+                                    const vOrig = v.compareAtPrice && Number(v.compareAtPrice) > vSell ? Number(v.compareAtPrice) : vSell;
+                                    const vHasDisc = vOrig > vSell && vSell > 0;
+                                    const vPct = vHasDisc ? Math.round(((vOrig - vSell) / vOrig) * 100) : 0;
+                                    const vVendor = v.currentVendorPrice != null && v.currentVendorPrice !== ""
+                                      ? Number(v.currentVendorPrice)
+                                      : (product.purchasePrice != null ? Number(product.purchasePrice) : null);
+                                    const vStock = Number(v.currentStock || 0);
+                                    const attrStr = Array.isArray(v.attributes) && v.attributes.length > 0
+                                      ? v.attributes.map(a => `${a.name}: ${a.value}`).join(" | ")
+                                      : v.combinationKey || "Standard";
+                                    return (
+                                      <tr key={v._id || v.sku || vIdx} style={{ borderBottom: vIdx < pVariants.length - 1 ? "1px solid #f1f5f9" : "none" }}>
+                                        <td style={{ padding: "8px 12px", fontWeight: 600, color: "#111827" }}>{attrStr}</td>
+                                        <td style={{ padding: "8px 12px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{v.sku}</td>
+                                        <td style={{ padding: "8px 12px", fontWeight: 700, color: "#c2410c", whiteSpace: "nowrap" }}>
+                                          {vVendor != null ? `AED ${vVendor.toFixed(2)}` : "—"}
+                                        </td>
+                                        <td style={{ padding: "8px 12px", color: vHasDisc ? "#9ca3af" : "#374151", textDecoration: vHasDisc ? "line-through" : "none", whiteSpace: "nowrap" }}>
+                                          AED {vOrig.toFixed(2)}
+                                        </td>
+                                        <td style={{ padding: "8px 12px", fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>
+                                          <span>AED {vSell.toFixed(2)}</span>
+                                          {vHasDisc && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 800, color: "#15803d" }}>↓{vPct}%</span>}
+                                        </td>
+                                        <td style={{ padding: "8px 12px", fontWeight: 700, color: vStock === 0 ? "#ef4444" : vStock < 10 ? "#f97316" : "#10b981" }}>{vStock}</td>
+                                        <td style={{ padding: "8px 12px" }}>
+                                          <span style={{
+                                            fontSize: 10,
+                                            fontWeight: 700,
+                                            padding: "2px 8px",
+                                            borderRadius: 999,
+                                            background: v.isActive !== false ? "#dcfce7" : "#f3f4f6",
+                                            color: v.isActive !== false ? "#166534" : "#6b7280",
+                                          }}>
+                                            {v.isActive !== false ? "Active" : "Inactive"}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
                 {!loading && filtered.length === 0 && (

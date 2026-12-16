@@ -79,18 +79,12 @@ export const getAllocatableStockCap = async (product, inventoryDoc = null, fallb
   }
 
   if (inv) {
-    // Authoritative allocatable ceiling is the actual physical inventory on hand (or received stock if higher during initial link)
-    const physicalStock = Math.max(0, Number(inv.currentStock) || 0);
-    const receivedOrPurchased = Math.max(0, Number(inv.receivedStock || inv.purchasedStock || 0));
-    // If product already exists and has sold units, physicalStock reflects remaining allocatable inventory;
-    // never allow allocating more than available physical stock (or purchased cap if inventory has no receipts yet).
-    if (receivedOrPurchased > 0) {
-      return Math.min(physicalStock > 0 ? physicalStock : receivedOrPurchased, receivedOrPurchased);
-    }
-    return physicalStock;
+    // Authoritative allocatable ceiling is the live physical inventory on hand.
+    // Never cap below inv.currentStock when stock was added via manual adjustments, returns, or transfers.
+    return Math.max(0, Number(inv.currentStock) || 0);
   }
 
-  const prodCap = Math.max(0, Number(product?.purchasedStock || fallbackStock || 0));
+  const prodCap = Math.max(0, Number(product?.stock ?? product?.purchasedStock ?? fallbackStock ?? 0));
   return prodCap;
 };
 
@@ -387,12 +381,217 @@ export const restoreVariantAndInventoryStock = async ({
 };
 
 /**
+ * Synchronize an Inventory stock delta (add/remove) cleanly to all linked Product(s) and their Variant(s).
+ * Guarantees:
+ *  - Matches linked products by product ID, inventory ID, variant SKU, or exact title fallback (and heals missing links)
+ *  - Supports per-variant allocations (`variantAllocations: [{ variantId, sku, units }]`), single variant (`variantId`/`variantSku`), or automatic variant update
+ *  - Calls `prod.markModified("variants")` so Mongoose always persists nested variant stock changes
+ *  - Keeps `prod.stock` and `inventoryItem.currentStock` strictly equal to the sum of variant stocks
+ *  - Uses vendor purchase cost (`currentVendorPrice` / `purchaseCost` / `purchasePrice`) for shipment valuation — NEVER selling price
+ */
+export const syncInventoryDeltaToLinkedProducts = async ({
+  inventoryItem,
+  type = "in",
+  qty = 0,
+  delta = 0,
+  variantId = null,
+  variantSku = "",
+  variantAllocations = null,
+  isSupplierShipment = false,
+  previousStock = 0,
+  parsedPaymentAmount = 0,
+}) => {
+  if (!inventoryItem) return { linkedProducts: [], targetedVariantSnapshot: null, lineItems: [] };
+
+  const primaryOr = [
+    ...(inventoryItem.product ? [{ _id: inventoryItem.product }] : []),
+    { inventory: inventoryItem._id },
+    ...(inventoryItem.sku ? [{ "variants.sku": inventoryItem.sku }] : []),
+  ];
+
+  let linkedProducts = primaryOr.length > 0 ? await Product.find({ $or: primaryOr }) : [];
+
+  // Fallback match by exact title (and vendor/brand if available) if explicit link was missing
+  if (linkedProducts.length === 0 && inventoryItem.title) {
+    const titleFilter = {
+      title: { $regex: new RegExp(`^${escapeRegex(inventoryItem.title.trim())}$`, "i") },
+    };
+    if (inventoryItem.vendor) {
+      linkedProducts = await Product.find({ ...titleFilter, vendor: inventoryItem.vendor });
+    }
+    if (linkedProducts.length === 0) {
+      linkedProducts = await Product.find(titleFilter).limit(1);
+    }
+  }
+
+  const normalizedAllocations = Array.isArray(variantAllocations)
+    ? variantAllocations
+        .map((a) => ({
+          variantId: a?.variantId ? String(a.variantId) : "",
+          sku: String(a?.sku || "").trim(),
+          units: Math.max(0, Number(a?.units) || 0),
+        }))
+        .filter((a) => a.units > 0 && (a.variantId || a.sku))
+    : [];
+
+  let targetedVariantSnapshot = null;
+  const purchaseLineItems = [];
+  let invNeedsSave = false;
+
+  for (const prod of linkedProducts) {
+    // Heal bidirectional Inventory <-> Product reference
+    if (!prod.inventory) {
+      prod.inventory = inventoryItem._id;
+    }
+    if (!inventoryItem.product) {
+      inventoryItem.product = prod._id;
+      inventoryItem.isAddedToProducts = true;
+      invNeedsSave = true;
+    }
+
+    const resolveVariantUnitCost = (v) =>
+      roundMoney(
+        v?.currentVendorPrice != null && Number(v.currentVendorPrice) >= 0
+          ? Number(v.currentVendorPrice)
+          : inventoryItem.purchaseCost != null && Number(inventoryItem.purchaseCost) >= 0
+            ? Number(inventoryItem.purchaseCost)
+            : prod.purchasePrice != null && Number(prod.purchasePrice) >= 0
+              ? Number(prod.purchasePrice)
+              : 0
+      );
+
+    if (Array.isArray(prod.variants) && prod.variants.length > 0) {
+      if (normalizedAllocations.length > 0) {
+        for (const alloc of normalizedAllocations) {
+          let matchedVar = null;
+          if (alloc.variantId) {
+            matchedVar =
+              prod.variants.id(alloc.variantId) ||
+              prod.variants.find((v) => String(v._id) === alloc.variantId);
+          }
+          if (!matchedVar && alloc.sku) {
+            matchedVar = prod.variants.find(
+              (v) => String(v.sku || "").trim().toLowerCase() === alloc.sku.toLowerCase()
+            );
+          }
+          if (!matchedVar) continue;
+
+          const signedChange = type === "in" ? alloc.units : -alloc.units;
+          matchedVar.currentStock = Math.max(0, (Number(matchedVar.currentStock) || 0) + signedChange);
+
+          const uCost = resolveVariantUnitCost(matchedVar);
+          purchaseLineItems.push({
+            variantId: matchedVar._id,
+            sku: matchedVar.sku || inventoryItem.sku,
+            attributes: Array.isArray(matchedVar.attributes) ? matchedVar.attributes : [],
+            purchasedQuantity: alloc.units,
+            receivedQuantity: alloc.units,
+            unitCost: uCost,
+            subtotal: roundMoney(alloc.units * uCost),
+          });
+
+          if (!targetedVariantSnapshot) {
+            targetedVariantSnapshot = {
+              variantId: matchedVar._id,
+              sku: matchedVar.sku || inventoryItem.sku,
+              attributes: Array.isArray(matchedVar.attributes) ? matchedVar.attributes : [],
+              unitCost: uCost,
+            };
+          }
+        }
+      } else {
+        let targetVar = null;
+        if (variantId) {
+          targetVar =
+            prod.variants.id(variantId) ||
+            prod.variants.find((v) => String(v._id) === String(variantId));
+        }
+        if (!targetVar && variantSku) {
+          const cleanSkuLower = String(variantSku).trim().toLowerCase();
+          targetVar = prod.variants.find(
+            (v) => String(v.sku || "").trim().toLowerCase() === cleanSkuLower
+          );
+        }
+        if (!targetVar) {
+          targetVar = prod.variants.find((v) => v.isActive !== false) || prod.variants[0];
+        }
+
+        if (type === "out" && Number(targetVar.currentStock || 0) < qty && prod.variants.length > 1) {
+          let rem = qty;
+          const deductFrom = (v) => {
+            const avail = Math.max(0, Number(v.currentStock) || 0);
+            const take = Math.min(avail, rem);
+            v.currentStock = avail - take;
+            rem -= take;
+          };
+          deductFrom(targetVar);
+          for (const v of prod.variants) {
+            if (rem <= 0) break;
+            if (String(v._id) === String(targetVar._id) || v.isActive === false) continue;
+            deductFrom(v);
+          }
+        } else if (prod.variants.length === 1) {
+          targetVar.currentStock = Math.max(0, Number(inventoryItem.currentStock) || 0);
+        } else {
+          targetVar.currentStock = Math.max(0, (Number(targetVar.currentStock) || 0) + delta);
+        }
+
+        const uCost = resolveVariantUnitCost(targetVar);
+        targetedVariantSnapshot = {
+          variantId: targetVar._id,
+          sku: targetVar.sku || inventoryItem.sku,
+          attributes: Array.isArray(targetVar.attributes) ? targetVar.attributes : [],
+          unitCost: uCost,
+        };
+      }
+
+      prod.markModified("variants");
+
+      const activeVariants = prod.variants.filter((v) => v.isActive !== false);
+      const computedStock =
+        activeVariants.length > 0
+          ? activeVariants.reduce((sum, v) => sum + Math.max(0, Number(v.currentStock) || 0), 0)
+          : prod.variants.reduce((sum, v) => sum + Math.max(0, Number(v.currentStock) || 0), 0);
+
+      prod.stock = computedStock;
+
+      // Keep Inventory.currentStock strictly equal to aggregated variant stock
+      if (Number(inventoryItem.currentStock) !== prod.stock) {
+        inventoryItem.currentStock = prod.stock;
+        inventoryItem.status = calculateStockStatus(prod.stock, inventoryItem.reorderPoint);
+        invNeedsSave = true;
+      }
+    } else {
+      prod.stock = Math.max(0, Number(inventoryItem.currentStock) || 0);
+    }
+
+    if (isSupplierShipment) {
+      prod.purchasedStock = (Number(prod.purchasedStock) || previousStock || 0) + qty;
+      if (parsedPaymentAmount > 0) {
+        prod.paidAmount = roundMoney((Number(prod.paidAmount) || 0) + parsedPaymentAmount);
+      }
+    }
+
+    await prod.save();
+    cacheService.invalidateProduct(prod._id);
+    notifyProductUpdated(prod);
+  }
+
+  if (invNeedsSave) {
+    await inventoryItem.save();
+  }
+
+  return { linkedProducts, targetedVariantSnapshot, lineItems: purchaseLineItems };
+};
+
+/**
  * Authoritative Inventory Stock Adjustment Engine.
  * Enforces:
  *  - Reason required
  *  - Idempotency key deduplication
  *  - No negative stock (Stock Out > available stock throws 400)
  *  - Warehouse transfer support (deducts from source warehouse & adds to target warehouse)
+ *  - Multi-variant and single-variant real-time sync to Products
  *  - Supplier shipment creates immutable VendorPurchaseHistory (and VendorPayment if paid)
  */
 export const adjustInventoryStockService = async ({
@@ -406,11 +605,24 @@ export const adjustInventoryStockService = async ({
   targetWarehouse = "",
   variantId = null,
   variantSku = "",
+  variantAllocations = null,
   idempotencyKey = "",
   by = "Admin User",
   adminUserId = null,
 }) => {
-  const qty = Number(units);
+  const validAllocations = Array.isArray(variantAllocations)
+    ? variantAllocations
+        .map((a) => ({
+          variantId: a?.variantId ? String(a.variantId) : "",
+          sku: String(a?.sku || "").trim(),
+          units: Math.max(0, Number(a?.units) || 0),
+        }))
+        .filter((a) => a.units > 0 && (a.variantId || a.sku))
+    : [];
+
+  const allocSum = validAllocations.reduce((s, a) => s + a.units, 0);
+  const qty = validAllocations.length > 0 ? allocSum : Number(units);
+
   if (!Number.isFinite(qty) || qty <= 0) {
     const err = new Error("Adjustment quantity must be greater than zero.");
     err.statusCode = 400;
@@ -501,7 +713,8 @@ export const adjustInventoryStockService = async ({
     units: qty,
     previousQuantity: previousStock,
     newQuantity: newStock,
-    sku: item.sku,
+    variantId: variantId && mongoose.Types.ObjectId.isValid(variantId) ? variantId : null,
+    sku: variantSku || item.sku,
     warehouse: item.warehouse,
     reason: cleanReason,
     notes: cleanNotes,
@@ -548,71 +761,26 @@ export const adjustInventoryStockService = async ({
     throw err;
   }
 
-  // Sync linked Product stock cleanly (targeting specific variant when provided so parent stock === sum(variants))
-  const productFilter = updatedItem.product
-    ? { $or: [{ _id: updatedItem.product }, { inventory: updatedItem._id }, { "variants.sku": updatedItem.sku }] }
-    : { $or: [{ inventory: updatedItem._id }, { "variants.sku": updatedItem.sku }] };
+  // Sync linked Product(s) & Variant(s) stock cleanly
+  const { linkedProducts, targetedVariantSnapshot, lineItems: syncedLineItems } =
+    await syncInventoryDeltaToLinkedProducts({
+      inventoryItem: updatedItem,
+      type,
+      qty,
+      delta,
+      variantId,
+      variantSku,
+      variantAllocations: validAllocations,
+      isSupplierShipment,
+      previousStock,
+      parsedPaymentAmount,
+    });
 
-  const linkedProducts = await Product.find(productFilter);
-  let targetedVariantSnapshot = null;
-  for (const prod of linkedProducts) {
-    if (Array.isArray(prod.variants) && prod.variants.length > 0) {
-      let targetVar = null;
-      if (variantId) targetVar = prod.variants.id(variantId);
-      if (!targetVar && variantSku) targetVar = prod.variants.find((v) => v.sku === String(variantSku).trim());
-      if (!targetVar) targetVar = prod.variants.find((v) => v.isActive !== false) || prod.variants[0];
-
-      if (type === "out" && Number(targetVar.currentStock || 0) < qty && prod.variants.length > 1) {
-        // Deduct from target variant first, then across remaining active variants if needed without going negative
-        let rem = qty;
-        const deductFrom = (v) => {
-          const avail = Math.max(0, Number(v.currentStock) || 0);
-          const take = Math.min(avail, rem);
-          v.currentStock = avail - take;
-          rem -= take;
-        };
-        deductFrom(targetVar);
-        for (const v of prod.variants) {
-          if (rem <= 0) break;
-          if (v._id.toString() === targetVar._id.toString() || v.isActive === false) continue;
-          deductFrom(v);
-        }
-      } else if (prod.variants.length === 1) {
-        targetVar.currentStock = updatedItem.currentStock;
-      } else {
-        targetVar.currentStock = Math.max(0, (Number(targetVar.currentStock) || 0) + delta);
-      }
-
-      targetedVariantSnapshot = {
-        variantId: targetVar._id,
-        sku: targetVar.sku || updatedItem.sku,
-        attributes: Array.isArray(targetVar.attributes) ? targetVar.attributes : [],
-        unitCost: roundMoney(targetVar.currentVendorPrice ?? targetVar.sellingPrice ?? updatedItem.purchaseCost ?? updatedItem.price ?? 0),
-      };
-
-      prod.stock = prod.variants
-        .filter((v) => v.isActive !== false)
-        .reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0);
-
-      // Keep Inventory.currentStock strictly equal to aggregated active variant stock
-      if (updatedItem.currentStock !== prod.stock) {
-        updatedItem.currentStock = prod.stock;
-        updatedItem.status = calculateStockStatus(prod.stock, updatedItem.reorderPoint);
-        await updatedItem.save();
-      }
-    } else {
-      prod.stock = updatedItem.currentStock;
-    }
-
-    if (isSupplierShipment) {
-      prod.purchasedStock = (Number(prod.purchasedStock) || previousStock || 0) + qty;
-      if (parsedPaymentAmount > 0) {
-        prod.paidAmount = roundMoney((Number(prod.paidAmount) || 0) + parsedPaymentAmount);
-      }
-    }
-    await prod.save();
-    cacheService.invalidateProduct(prod._id);
-    notifyProductUpdated(prod);
+  // Backfill resolved variantId/sku on the top movement entry if it was auto-resolved
+  if (targetedVariantSnapshot && updatedItem.movements?.[0] && !updatedItem.movements[0].variantId) {
+    updatedItem.movements[0].variantId = targetedVariantSnapshot.variantId;
+    updatedItem.movements[0].sku = targetedVariantSnapshot.sku || updatedItem.sku;
+    await updatedItem.save();
   }
 
   // Handle warehouse occupancy update (and optional cross-warehouse transfer)
@@ -639,33 +807,39 @@ export const adjustInventoryStockService = async ({
   let vendorPaymentEntry = null;
 
   if (isSupplierShipment && resolvedVendor) {
-    const unitPrice = roundMoney(
-      targetedVariantSnapshot?.unitCost ?? updatedItem.purchaseCost ?? updatedItem.price ?? 0
+    const fallbackUnitCost = roundMoney(
+      targetedVariantSnapshot?.unitCost ??
+        (updatedItem.purchaseCost != null ? Number(updatedItem.purchaseCost) : 0)
     );
-    const totalCost = roundMoney(qty * unitPrice);
-    const lineItems = targetedVariantSnapshot
-      ? [
-          {
-            variantId: targetedVariantSnapshot.variantId,
-            sku: targetedVariantSnapshot.sku,
-            attributes: targetedVariantSnapshot.attributes,
-            purchasedQuantity: qty,
-            receivedQuantity: qty,
-            unitCost: unitPrice,
-            subtotal: totalCost,
-          },
-        ]
-      : [
-          {
-            variantId: null,
-            sku: updatedItem.sku || "",
-            attributes: [],
-            purchasedQuantity: qty,
-            receivedQuantity: qty,
-            unitCost: unitPrice,
-            subtotal: totalCost,
-          },
-        ];
+    const lineItems =
+      syncedLineItems.length > 0
+        ? syncedLineItems
+        : targetedVariantSnapshot
+          ? [
+              {
+                variantId: targetedVariantSnapshot.variantId,
+                sku: targetedVariantSnapshot.sku,
+                attributes: targetedVariantSnapshot.attributes,
+                purchasedQuantity: qty,
+                receivedQuantity: qty,
+                unitCost: fallbackUnitCost,
+                subtotal: roundMoney(qty * fallbackUnitCost),
+              },
+            ]
+          : [
+              {
+                variantId: null,
+                sku: updatedItem.sku || "",
+                attributes: [],
+                purchasedQuantity: qty,
+                receivedQuantity: qty,
+                unitCost: fallbackUnitCost,
+                subtotal: roundMoney(qty * fallbackUnitCost),
+              },
+            ];
+
+    const totalCost = roundMoney(lineItems.reduce((s, li) => s + (Number(li.subtotal) || 0), 0));
+    const unitPrice = qty > 0 ? roundMoney(totalCost / qty) : fallbackUnitCost;
 
     purchaseHistoryEntry = await VendorPurchaseHistory.create({
       vendor: resolvedVendor._id,
@@ -771,6 +945,7 @@ export default {
   getAllocatableStockCap,
   assertValidVariantAllocation,
   findLinkedInventory,
+  syncInventoryDeltaToLinkedProducts,
   deductOrderVariantStockAtomic,
   rollbackOrderVariantStock,
   restoreVariantAndInventoryStock,

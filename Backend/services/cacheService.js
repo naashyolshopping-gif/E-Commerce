@@ -62,6 +62,8 @@ class CacheService {
     }
     this.invalidateNamespace("inventory_list");
     this.invalidateNamespace("product_list");
+    this.invalidateNamespace("vendor_financials");
+    this.invalidateNamespace("vendor_list");
     this.invalidateNamespace("warehouse_list");
     this.invalidateNamespace("dashboard");
     this.invalidateNamespace("notifications");
@@ -73,6 +75,8 @@ class CacheService {
     }
     this.invalidateNamespace("product_list");
     this.invalidateNamespace("inventory_list");
+    this.invalidateNamespace("vendor_financials");
+    this.invalidateNamespace("vendor_list");
     this.invalidateNamespace("warehouse_list");
     this.invalidateNamespace("categories");
     this.invalidateNamespace("homepage");

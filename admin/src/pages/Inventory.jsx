@@ -9,7 +9,7 @@ import { useRealtimeInventory, useRealtimeProducts } from "../context/SocketCont
 import {
   Search, Download, Upload, Plus, Eye, SlidersHorizontal, Pencil,
   Package, AlertTriangle, TrendingDown, BarChart3, X,
-  ChevronDown, Check, ArrowDownCircle, ArrowUpCircle, Calendar, RefreshCw, Trash2
+  ChevronDown, ChevronRight, Check, ArrowDownCircle, ArrowUpCircle, Calendar, RefreshCw, Trash2
 } from "lucide-react";
 
 const initialData = [];
@@ -352,6 +352,7 @@ function AddProductModal({ onClose, onAdd }) {
     category: "",
     subCategory: "",
     warehouse: "",
+    purchaseCost: "",
     price: "",
     stock: "0",
     status: "Out of Stock",
@@ -560,6 +561,7 @@ function AddProductModal({ onClose, onAdd }) {
       categoryName: selectedCatObj?.name || form.category,
       subCategory: form.subCategory || "",
       warehouse: form.warehouse || (warehouseOptionsList[0]?.name || ""),
+      purchaseCost: form.purchaseCost !== "" ? Number(form.purchaseCost) : 0,
       price: Number(form.price) || 0,
       stock: Number(form.stock) || 0,
       currentStock: Number(form.stock) || 0,
@@ -702,8 +704,8 @@ function AddProductModal({ onClose, onAdd }) {
             </div>
           </div>
 
-          {/* Row 3: Warehouse & Price */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+          {/* Row 3: Warehouse, Vendor Purchase Price & Selling Price */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
               <label style={lS}>Warehouse <span style={{ color: "#ef4444" }}>*</span></label>
               <select
@@ -724,12 +726,27 @@ function AddProductModal({ onClose, onAdd }) {
               </select>
             </div>
             <div>
-              <label style={lS}>Price (AED) <span style={{ color: "#ef4444" }}>*</span></label>
+              <label style={lS}>Vendor Purchase Price (AED)</label>
+              <input
+                name="purchaseCost"
+                value={form.purchaseCost}
+                onChange={handleChange}
+                type="number"
+                min="0"
+                step="any"
+                placeholder="0.00"
+                style={iS}
+              />
+            </div>
+            <div>
+              <label style={lS}>Selling Price (AED)</label>
               <input
                 name="price"
                 value={form.price}
                 onChange={handleChange}
                 type="number"
+                min="0"
+                step="any"
                 placeholder="0.00"
                 style={iS}
               />
@@ -1031,7 +1048,13 @@ function AddProductModal({ onClose, onAdd }) {
 /* ─── EDIT PRODUCT MODAL ─── */
 function EditProductModal({ item, onClose, onUpdate }) {
   const isLinkedProduct = Boolean(item.product);
-  const isMultiVariantProduct = Array.isArray(item.product?.variants) && item.product.variants.length > 1;
+  const resolvedVariants =
+    Array.isArray(item.product?.variants) && item.product.variants.length > 0
+      ? item.product.variants
+      : Array.isArray(item.variants) && item.variants.length > 0
+        ? item.variants
+        : [];
+  const isMultiVariantProduct = resolvedVariants.length > 1;
   const initialStatus = isLinkedProduct
     ? (item.isActive === false ? "Pending" : Number(item.currentStock ?? item.stock ?? 0) <= 0 ? "Out of Stock" : "Approved")
     : (item.status === "in_stock" ? "In Stock" : item.status === "low_stock" ? "Low Stock" : item.status === "out_of_stock" ? "Out of Stock" : (item.status || "In Stock"));
@@ -1042,6 +1065,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
     category: item.category || "",
     subCategory: item.subCategory || "",
     warehouse: item.warehouse || "",
+    purchaseCost: item.purchaseCost ?? "",
     price: item.price ?? "",
     stock: item.currentStock ?? item.stock ?? "0",
     status: initialStatus,
@@ -1252,6 +1276,7 @@ function EditProductModal({ item, onClose, onUpdate }) {
       categoryName: selectedCatObj?.name || form.category,
       subCategory: form.subCategory || "",
       warehouse: form.warehouse || (warehouseOptionsList[0]?.name || ""),
+      ...(isMultiVariantProduct ? {} : { purchaseCost: form.purchaseCost !== "" ? Number(form.purchaseCost) : 0 }),
       ...(isMultiVariantProduct ? {} : { price: Number(form.price) || 0 }),
       reorderPoint: Number(form.reorderPoint) || 10,
       maxCapacity: Number(form.maxCapacity) || 100,
@@ -1393,8 +1418,8 @@ function EditProductModal({ item, onClose, onUpdate }) {
             </div>
           </div>
 
-          {/* Row 3: Warehouse & Price */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+          {/* Row 3: Warehouse, Vendor Purchase Price & Selling Price */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}>
             <div>
               <label style={lS}>Warehouse <span style={{ color: "#ef4444" }}>*</span></label>
               <select
@@ -1415,7 +1440,49 @@ function EditProductModal({ item, onClose, onUpdate }) {
               </select>
             </div>
             <div>
-              <label style={lS}>Price (AED) <span style={{ color: "#ef4444" }}>*</span></label>
+              <label style={lS}>Vendor Purchase Price (AED)</label>
+              {isMultiVariantProduct ? (() => {
+                const vCosts = resolvedVariants
+                  .filter(v => v.isActive !== false)
+                  .map(v => Number(v.currentVendorPrice != null ? v.currentVendorPrice : (item.purchaseCost ?? 0)))
+                  .filter(n => Number.isFinite(n) && n >= 0);
+                const minC = vCosts.length > 0 ? Math.min(...vCosts) : Number(item.purchaseCost ?? 0);
+                const maxC = vCosts.length > 0 ? Math.max(...vCosts) : minC;
+                const costRange = minC === maxC ? `AED ${minC.toFixed(2)}` : `AED ${minC.toFixed(2)} – AED ${maxC.toFixed(2)}`;
+                return (
+                  <>
+                    <input
+                      value={costRange}
+                      readOnly
+                      disabled
+                      type="text"
+                      style={{ ...iS, background: "#f3f4f6", color: "#6b7280", cursor: "not-allowed" }}
+                    />
+                    <p style={{ fontSize: 11, color: "#9ca3af", margin: "4px 0 0" }}>
+                      Managed per variant in Products / Vendors.
+                    </p>
+                  </>
+                );
+              })() : (
+                <>
+                  <input
+                    name="purchaseCost"
+                    value={form.purchaseCost}
+                    onChange={handleChange}
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="0.00"
+                    style={iS}
+                  />
+                  <p style={{ fontSize: 11, color: "#9ca3af", margin: "4px 0 0" }}>
+                    Independent of selling price.
+                  </p>
+                </>
+              )}
+            </div>
+            <div>
+              <label style={lS}>Selling Price (AED)</label>
               <input
                 name="price"
                 value={form.price}
@@ -1423,12 +1490,14 @@ function EditProductModal({ item, onClose, onUpdate }) {
                 readOnly={isMultiVariantProduct}
                 disabled={isMultiVariantProduct}
                 type="number"
+                min="0"
+                step="any"
                 placeholder="0.00"
                 style={isMultiVariantProduct ? { ...iS, background: "#f3f4f6", color: "#6b7280", cursor: "not-allowed" } : iS}
               />
               {isMultiVariantProduct && (
                 <p style={{ fontSize: 11, color: "#9ca3af", margin: "4px 0 0" }}>
-                  Multi-variant pricing is managed per variant in Products.
+                  Managed per variant in Products.
                 </p>
               )}
             </div>
@@ -1756,7 +1825,7 @@ function DeleteConfirmModal({ item, onClose, onConfirm }) {
         </div>
 
         <p style={{ fontSize: 14, color: "#374151", lineHeight: 1.5, marginBottom: 24 }}>
-          Are you sure you want to delete <strong>"{item.name}"</strong> from inventory? This action will remove it permanently.
+          Are you sure you want to remove <strong>"{item.name}"</strong> from inventory? If it is listed on the Products page, it will also be removed from there, while all product details, images, variants, and delivery/shipping settings will be preserved so you can re-add it to inventory or permanently delete it from the Vendor page.
         </p>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
@@ -1808,25 +1877,43 @@ function DetailsModal({ item, onClose, onAdjust }) {
           </div>
 
           {/* Meta grid — displays backend-calculated variant-level valuations & authoritative vendor payment ledger */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px 28px", marginBottom: 20 }}>
-            {[
-              { label: "Parent SKU:", value: item.sku },
-              { label: "Category:", value: `${item.category}${item.categoryCode ? ` (${item.categoryCode})` : ""}` },
-              { label: "Subcategory:", value: `${item.subCategory || "—"}${item.subCategoryCode ? ` (${item.subCategoryCode})` : ""}` },
-              { label: "Vendor:", value: item.vendor },
-              { label: "Warehouse:", value: item.warehouse },
-              { label: "Selling Price / Range:", value: item.priceDisplay || `AED ${item.price.toFixed(2)}` },
-              { label: "Inventory Valuation (Selling):", value: `AED ${Number(item.sellingValuation ?? item.inventoryValuation ?? (item.price * item.currentStock)).toFixed(2)}` },
-              { label: "Purchase Cost Valuation:", value: `AED ${Number(item.purchaseCostValuation ?? item.sellingValuation ?? (item.price * item.currentStock)).toFixed(2)}` },
-              { label: "Paid Amount to Vendor:", value: `AED ${Number(item.paidAmount || 0).toFixed(2)}` },
-              { label: "Outstanding Vendor Balance:", value: `AED ${Number(item.pendingAmount ?? Math.max(0, (item.sellingValuation ?? 0) - (item.paidAmount || 0))).toFixed(2)}` },
-            ].map(({ label, value }) => (
-              <div key={label}>
-                <p style={{ fontSize: 13, color: "#9ca3af", margin: "0 0 3px" }}>{label}</p>
-                <p style={{ fontSize: 15, fontWeight: 700, color: "#111827", margin: 0 }}>{value}</p>
+          {(() => {
+            const pVars =
+              Array.isArray(item.product?.variants) && item.product.variants.length > 0
+                ? item.product.variants
+                : Array.isArray(item.variants) && item.variants.length > 0
+                  ? item.variants
+                  : [];
+            const activeVCosts = pVars
+              .filter(v => v.isActive !== false)
+              .map(v => Number(v.currentVendorPrice != null ? v.currentVendorPrice : (item.purchaseCost ?? 0)))
+              .filter(n => Number.isFinite(n) && n >= 0);
+            const minVC = activeVCosts.length > 0 ? Math.min(...activeVCosts) : Number(item.purchaseCost ?? 0);
+            const maxVC = activeVCosts.length > 0 ? Math.max(...activeVCosts) : minVC;
+            const vendorPriceRange = minVC === maxVC ? `AED ${minVC.toFixed(2)}` : `AED ${minVC.toFixed(2)} – AED ${maxVC.toFixed(2)}`;
+            return (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px 28px", marginBottom: 20 }}>
+                {[
+                  { label: "Parent SKU:", value: item.sku },
+                  { label: "Category:", value: `${item.category}${item.categoryCode ? ` (${item.categoryCode})` : ""}` },
+                  { label: "Subcategory:", value: `${item.subCategory || "—"}${item.subCategoryCode ? ` (${item.subCategoryCode})` : ""}` },
+                  { label: "Vendor:", value: item.vendor },
+                  { label: "Warehouse:", value: item.warehouse },
+                  { label: "Vendor Purchase Price / Range:", value: vendorPriceRange },
+                  { label: "Selling Price / Range:", value: item.priceDisplay || `AED ${item.price.toFixed(2)}` },
+                  { label: "Inventory Valuation (Selling):", value: `AED ${Number(item.sellingValuation ?? item.inventoryValuation ?? (item.price * item.currentStock)).toFixed(2)}` },
+                  { label: "Purchase Cost Valuation (Vendor Payable):", value: `AED ${Number(item.purchaseCostValuation ?? 0).toFixed(2)}` },
+                  { label: "Paid Amount to Vendor:", value: `AED ${Number(item.paidAmount || 0).toFixed(2)}` },
+                  { label: "Outstanding Vendor Balance:", value: `AED ${Number(item.pendingAmount ?? Math.max(0, (item.purchaseCostValuation ?? 0) - (item.paidAmount || 0))).toFixed(2)}` },
+                ].map(({ label, value }) => (
+                  <div key={label}>
+                    <p style={{ fontSize: 13, color: "#9ca3af", margin: "0 0 3px" }}>{label}</p>
+                    <p style={{ fontSize: 15, fontWeight: 700, color: "#111827", margin: 0 }}>{value}</p>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()}
 
           {/* Stock level cards */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 20 }}>
@@ -1846,7 +1933,12 @@ function DetailsModal({ item, onClose, onAdjust }) {
         {/* Linked Product Variants Breakdown */}
         {(() => {
           const productDoc = item.product;
-          const variants = Array.isArray(productDoc?.variants) && productDoc.variants.length > 0 ? productDoc.variants : [];
+          const variants =
+            Array.isArray(productDoc?.variants) && productDoc.variants.length > 0
+              ? productDoc.variants
+              : Array.isArray(item.variants) && item.variants.length > 0
+                ? item.variants
+                : [];
           if (variants.length === 0) return null;
 
           const totalAllocated = variants
@@ -1876,23 +1968,25 @@ function DetailsModal({ item, onClose, onAdjust }) {
                 </div>
               </div>
 
-              <div style={{ border: "1px solid #f3f4f6", borderRadius: 8, overflow: "hidden", maxHeight: 240, overflowY: "auto" }}>
+              <div style={{ border: "1px solid #f3f4f6", borderRadius: 8, overflowX: "auto" }}>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
-                  <thead style={{ background: "#f9fafb", position: "sticky", top: 0, zIndex: 1 }}>
+                  <thead style={{ background: "#f9fafb" }}>
                     <tr style={{ borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontSize: 11, textTransform: "uppercase" }}>
                       <th style={{ padding: "8px 10px" }}>SKU</th>
                       <th style={{ padding: "8px 10px" }}>Attributes</th>
-                      <th style={{ padding: "8px 10px" }}>Price (AED)</th>
+                      <th style={{ padding: "8px 10px", color: "#c2410c" }}>Vendor Price</th>
+                      <th style={{ padding: "8px 10px" }}>Selling Price</th>
                       <th style={{ padding: "8px 10px" }}>Stock</th>
-                      <th style={{ padding: "8px 10px" }}>Subtotal</th>
+                      <th style={{ padding: "8px 10px" }}>Vendor Cost</th>
                       <th style={{ padding: "8px 10px" }}>Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {variants.map((v, idx) => {
                       const vStock = Number(v.currentStock || 0);
-                      const vPrice = Number(v.sellingPrice != null ? v.sellingPrice : item.price || 0);
-                      const vTotal = vStock * vPrice;
+                      const vSellPrice = Number(v.sellingPrice != null ? v.sellingPrice : item.price || 0);
+                      const vVendorPrice = Number(v.currentVendorPrice != null ? v.currentVendorPrice : (item.purchaseCost ?? 0));
+                      const vVendorTotal = vStock * vVendorPrice;
                       const attrStr = Array.isArray(v.attributes) && v.attributes.length > 0
                         ? v.attributes.map(a => `${a.name}: ${a.value}`).join(" | ")
                         : v.combinationKey || "Standard";
@@ -1901,9 +1995,10 @@ function DetailsModal({ item, onClose, onAdjust }) {
                         <tr key={v._id || v.sku || idx} style={{ borderBottom: "1px solid #f9fafb" }}>
                           <td style={{ padding: "7px 10px", fontFamily: "monospace", fontWeight: 600, color: "#111" }}>{v.sku}</td>
                           <td style={{ padding: "7px 10px", color: "#4b5563" }}>{attrStr}</td>
-                          <td style={{ padding: "7px 10px", fontWeight: 600, color: "#111" }}>AED {vPrice.toFixed(2)}</td>
+                          <td style={{ padding: "7px 10px", fontWeight: 700, color: "#c2410c", whiteSpace: "nowrap" }}>AED {vVendorPrice.toFixed(2)}</td>
+                          <td style={{ padding: "7px 10px", fontWeight: 600, color: "#111", whiteSpace: "nowrap" }}>AED {vSellPrice.toFixed(2)}</td>
                           <td style={{ padding: "7px 10px", fontWeight: 700, color: vStock === 0 ? "#ef4444" : "#111" }}>{vStock}</td>
-                          <td style={{ padding: "7px 10px", fontWeight: 600, color: "#16a34a" }}>AED {vTotal.toFixed(2)}</td>
+                          <td style={{ padding: "7px 10px", fontWeight: 600, color: "#16a34a", whiteSpace: "nowrap" }}>AED {vVendorTotal.toFixed(2)}</td>
                           <td style={{ padding: "7px 10px" }}>
                             <span style={{
                               fontSize: 10,
@@ -1985,7 +2080,16 @@ function DetailsModal({ item, onClose, onAdjust }) {
 /* ─── ADJUST MODAL ─── */
 function AdjustModal({ item, onClose, onConfirm }) {
   const linkedVariants = Array.isArray(item.product?.variants) ? item.product.variants.filter((v) => v.isActive !== false) : [];
+  const hasMultipleVariants = linkedVariants.length > 1;
+  const [allocationMode, setAllocationMode] = useState("single"); // "single" | "distribute"
   const [selectedVariantId, setSelectedVariantId] = useState(linkedVariants.length > 0 ? String(linkedVariants[0]._id || "") : "");
+  const [variantQuantities, setVariantQuantities] = useState(() => {
+    const init = {};
+    linkedVariants.forEach((v) => {
+      init[String(v._id || v.sku)] = "";
+    });
+    return init;
+  });
   const [adjustType, setAdjustType] = useState("in");
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
@@ -2003,13 +2107,36 @@ function AdjustModal({ item, onClose, onConfirm }) {
   }, []);
 
   const selectedVariant = linkedVariants.find((v) => String(v._id) === String(selectedVariantId)) || null;
-  const qty = parseInt(quantity) || 0;
-  const exceedsStockOut = adjustType === "out" && qty > item.currentStock;
+  const isDistributeMode = hasMultipleVariants && allocationMode === "distribute";
+
+  const variantAllocationsList = isDistributeMode
+    ? linkedVariants
+      .map((v) => ({
+        variantId: String(v._id || ""),
+        sku: v.sku || "",
+        currentStock: Number(v.currentStock || 0),
+        units: Math.max(0, parseInt(variantQuantities[String(v._id || v.sku)] || "0", 10) || 0),
+      }))
+      .filter((a) => a.units > 0)
+    : [];
+
+  const qty = isDistributeMode
+    ? variantAllocationsList.reduce((sum, a) => sum + a.units, 0)
+    : (parseInt(quantity, 10) || 0);
+
+  const anyVariantExceedsOut =
+    isDistributeMode &&
+    adjustType === "out" &&
+    variantAllocationsList.some((a) => a.units > a.currentStock);
+
+  const exceedsStockOut = (adjustType === "out" && qty > item.currentStock) || anyVariantExceedsOut;
   const newStock = adjustType === "in" ? item.currentStock + qty : Math.max(0, item.currentStock - qty);
   const isSupplierShipment = adjustType === "in" && reason === "Supplier shipment";
-  const unitEstPrice = selectedVariant ? Number(selectedVariant.currentVendorPrice ?? selectedVariant.sellingPrice ?? item.price ?? 0) : (Number(item.price) || 0);
+  const unitEstPrice = selectedVariant
+    ? Number(selectedVariant.currentVendorPrice ?? item.purchaseCost ?? 0)
+    : Number(item.purchaseCost ?? 0);
   const estimatedCost = Math.round(qty * unitEstPrice * 100) / 100;
-  const canSubmit = adjustType && quantity && reason && qty > 0 && !exceedsStockOut;
+  const canSubmit = adjustType && reason && qty > 0 && !exceedsStockOut;
   const currentReasons = adjustType === "in" ? adjustReasonsIn : adjustReasonsOut;
 
   return (
@@ -2060,51 +2187,124 @@ function AdjustModal({ item, onClose, onConfirm }) {
             </div>
           </div>
 
-          {/* Target Variant selector (shown when item has multiple linked product variants) */}
-          {linkedVariants.length > 1 && (
+          {/* Target Variant selector / Per-variant distribution (shown when item has multiple linked product variants) */}
+          {hasMultipleVariants && (
             <div style={{ marginBottom: 16 }}>
-              <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Target Variant</p>
-              <select
-                value={selectedVariantId}
-                onChange={(e) => setSelectedVariantId(e.target.value)}
-                style={{
-                  width: "100%", border: "1.5px solid #e5e7eb", borderRadius: 8,
-                  padding: "10px 12px", fontSize: 13, outline: "none", background: "#fff",
-                  color: "#111827", cursor: "pointer"
-                }}
-              >
-                {linkedVariants.map((v) => {
-                  const attrs = Array.isArray(v.attributes) && v.attributes.length > 0
-                    ? v.attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")
-                    : (v.combinationKey || "Standard");
-                  return (
-                    <option key={v._id || v.sku} value={String(v._id || "")}>
-                      {attrs} ({v.sku}) — Stock: {v.currentStock ?? 0} · AED {Number(v.sellingPrice || 0).toFixed(2)}
-                    </option>
-                  );
-                })}
-              </select>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: 0 }}>Variant Allocation</p>
+                <div style={{ display: "inline-flex", background: "#f3f4f6", borderRadius: 8, padding: 2, gap: 2 }}>
+                  <button
+                    type="button"
+                    onClick={() => setAllocationMode("single")}
+                    style={{
+                      padding: "4px 10px", fontSize: 11.5, fontWeight: 600, borderRadius: 6, border: "none", cursor: "pointer",
+                      background: allocationMode === "single" ? "#fff" : "transparent",
+                      color: allocationMode === "single" ? "#111827" : "#6b7280",
+                      boxShadow: allocationMode === "single" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                    }}
+                  >
+                    Single Variant
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllocationMode("distribute")}
+                    style={{
+                      padding: "4px 10px", fontSize: 11.5, fontWeight: 600, borderRadius: 6, border: "none", cursor: "pointer",
+                      background: allocationMode === "distribute" ? "#fff" : "transparent",
+                      color: allocationMode === "distribute" ? "#111827" : "#6b7280",
+                      boxShadow: allocationMode === "distribute" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                    }}
+                  >
+                    Per Variant
+                  </button>
+                </div>
+              </div>
+
+              {allocationMode === "single" ? (
+                <select
+                  value={selectedVariantId}
+                  onChange={(e) => setSelectedVariantId(e.target.value)}
+                  style={{
+                    width: "100%", border: "1.5px solid #e5e7eb", borderRadius: 8,
+                    padding: "10px 12px", fontSize: 13, outline: "none", background: "#fff",
+                    color: "#111827", cursor: "pointer"
+                  }}
+                >
+                  {linkedVariants.map((v) => {
+                    const attrs = Array.isArray(v.attributes) && v.attributes.length > 0
+                      ? v.attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")
+                      : (v.combinationKey || "Standard");
+                    return (
+                      <option key={v._id || v.sku} value={String(v._id || "")}>
+                        {attrs} ({v.sku}) — Current Stock: {v.currentStock ?? 0}
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, maxHeight: 200, overflowY: "auto", background: "#fafafa" }}>
+                  {linkedVariants.map((v, idx) => {
+                    const key = String(v._id || v.sku);
+                    const cur = Number(v.currentStock || 0);
+                    const deltaVal = Math.max(0, parseInt(variantQuantities[key] || "0", 10) || 0);
+                    const nextVal = adjustType === "in" ? cur + deltaVal : Math.max(0, cur - deltaVal);
+                    const badOut = adjustType === "out" && deltaVal > cur;
+                    const attrs = Array.isArray(v.attributes) && v.attributes.length > 0
+                      ? v.attributes.map((a) => `${a.name}: ${a.value}`).join(" / ")
+                      : (v.combinationKey || v.sku || "Standard");
+                    return (
+                      <div key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 12px", borderBottom: idx < linkedVariants.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{attrs}</div>
+                          <div style={{ fontSize: 11, color: badOut ? "#dc2626" : "#6b7280" }}>
+                            {v.sku} · Stock: {cur}{deltaVal > 0 ? ` → ${nextVal}` : ""}
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="0"
+                          value={variantQuantities[key] ?? ""}
+                          onChange={(e) => setVariantQuantities((prev) => ({ ...prev, [key]: e.target.value }))}
+                          style={{
+                            width: 78, border: badOut ? "1.5px solid #ef4444" : "1px solid #d1d5db",
+                            borderRadius: 7, padding: "6px 8px", fontSize: 13, fontWeight: 600, textAlign: "center",
+                            background: "#fff", color: "#111827", outline: "none"
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Quantity */}
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Quantity <span style={{ color: "#ef4444" }}>*</span></p>
-            <input
-              type="number" min="1" placeholder="Enter quantity" value={quantity}
-              onChange={e => setQuantity(e.target.value)}
-              style={{
-                width: "100%", border: exceedsStockOut ? "1.5px solid #ef4444" : (quantity ? "1.5px solid #f97316" : "1.5px solid #e5e7eb"),
-                borderRadius: 8, padding: "10px 12px", fontSize: 14, outline: "none",
-                boxSizing: "border-box", color: "#111827", transition: "border-color 0.15s"
-              }}
-            />
-            {exceedsStockOut && (
-              <p style={{ fontSize: 12, color: "#dc2626", fontWeight: 600, margin: "6px 0 0" }}>
-                Cannot remove {qty} units: only {item.currentStock} units available in stock.
-              </p>
-            )}
-          </div>
+          {/* Quantity (for single-variant or non-variant items) */}
+          {!isDistributeMode && (
+            <div style={{ marginBottom: 16 }}>
+              <p style={{ fontSize: 14, fontWeight: 600, color: "#111827", margin: "0 0 6px" }}>Quantity <span style={{ color: "#ef4444" }}>*</span></p>
+              <input
+                type="number" min="1" placeholder="Enter quantity" value={quantity}
+                onChange={e => setQuantity(e.target.value)}
+                style={{
+                  width: "100%", border: exceedsStockOut ? "1.5px solid #ef4444" : (quantity ? "1.5px solid #f97316" : "1.5px solid #e5e7eb"),
+                  borderRadius: 8, padding: "10px 12px", fontSize: 14, outline: "none",
+                  boxSizing: "border-box", color: "#111827", transition: "border-color 0.15s"
+                }}
+              />
+              {exceedsStockOut && (
+                <p style={{ fontSize: 12, color: "#dc2626", fontWeight: 600, margin: "6px 0 0" }}>
+                  Cannot remove {qty} units: only {item.currentStock} units available in stock.
+                </p>
+              )}
+            </div>
+          )}
+          {isDistributeMode && anyVariantExceedsOut && (
+            <p style={{ fontSize: 12, color: "#dc2626", fontWeight: 600, margin: "-8px 0 12px" }}>
+              One or more variants exceed their available stock.
+            </p>
+          )}
 
           {/* Reason Dropdown (opens cleanly upward so options are never clipped by modal/viewport bottom) */}
           <div style={{ marginBottom: 16 }} ref={reasonRef}>
@@ -2262,8 +2462,9 @@ function AdjustModal({ item, onClose, onConfirm }) {
                   paymentAmount: isSupplierShipment ? (parseFloat(paymentAmount) || 0) : 0,
                   paymentMethod: isSupplierShipment ? paymentMethod : "",
                   notes: notes.trim(),
-                  variantId: selectedVariant?._id || null,
-                  variantSku: selectedVariant?.sku || "",
+                  variantId: !isDistributeMode ? (selectedVariant?._id || null) : null,
+                  variantSku: !isDistributeMode ? (selectedVariant?.sku || "") : "",
+                  variantAllocations: isDistributeMode ? variantAllocationsList.map(({ variantId, sku, units }) => ({ variantId, sku, units })) : null,
                   idempotencyKey: `ADJ-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 });
                 onClose();
@@ -2294,6 +2495,7 @@ export default function InventoryManagement() {
   const [categoriesList, setCategoriesList] = useState([]);
   const [categoryFilter, setCategoryFilter] = useState("All Categories");
   const [subCategoryFilter, setSubCategoryFilter] = useState("All Subcategories");
+  const [expandedVariants, setExpandedVariants] = useState({});
   const importInputRef = useRef(null);
 
   const fetchInventory = () => {
@@ -2303,9 +2505,15 @@ export default function InventoryManagement() {
         if (Array.isArray(items)) {
           const mapped = items.map((item, i) => {
             const productDoc = item.product;
-            const hasVariants = Array.isArray(productDoc?.variants) && productDoc.variants.length > 0;
+            const effectiveVariants =
+              Array.isArray(productDoc?.variants) && productDoc.variants.length > 0
+                ? productDoc.variants
+                : Array.isArray(item.variants) && item.variants.length > 0
+                  ? item.variants
+                  : [];
+            const hasVariants = effectiveVariants.length > 0;
             const liveVariantStock = hasVariants
-              ? productDoc.variants.filter(v => v.isActive !== false).reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
+              ? effectiveVariants.filter(v => v.isActive !== false).reduce((sum, v) => sum + (Number(v.currentStock) || 0), 0)
               : null;
             const stock = liveVariantStock != null ? liveVariantStock : (item.currentStock ?? item.stock ?? 0);
             const reorder = item.reorderPoint ?? 10;
@@ -2324,6 +2532,7 @@ export default function InventoryManagement() {
               warehouse: item.warehouse || "Central Hub - Mumbai",
               isActive: item.product ? item.product.isActive !== false : (item.isActive !== false),
               price: Number(item.price) || 0,
+              purchaseCost: item.purchaseCost != null ? Number(item.purchaseCost) : 0,
               priceDisplay: item.priceDisplay || `AED ${(Number(item.price) || 0).toFixed(2)}`,
               sellingValuation: Number(item.sellingValuation ?? item.valuation?.sellingValuation ?? ((Number(item.price) || 0) * stock)),
               purchaseCostValuation: Number(item.purchaseCostValuation ?? item.valuation?.purchaseCostValuation ?? ((Number(item.price) || 0) * stock)),
@@ -2352,6 +2561,8 @@ export default function InventoryManagement() {
               images: (item.images || []).filter(img => typeof img === "string" && img.trim() && !img.includes("placehold.co")),
               isAddedToProducts: !!item.isAddedToProducts,
               product: item.product,
+              attributes: Array.isArray(item.attributes) ? item.attributes : [],
+              variants: Array.isArray(item.variants) ? item.variants : [],
             };
           });
           setData(mapped);
@@ -2434,8 +2645,8 @@ export default function InventoryManagement() {
       return;
     }
     try {
-      await inventoryAPI.delete(id);
-      toast.success("Inventory product deleted successfully");
+      const res = await inventoryAPI.delete(id);
+      toast.success(res?.message || "Inventory product removed successfully");
       fetchInventory();
     } catch (err) {
       toast.error("Failed to delete inventory product: " + (err.message || "Unknown error"));
@@ -2498,7 +2709,7 @@ export default function InventoryManagement() {
         const scLabel = sc.code ? `${sc.name} (${sc.code})` : sc.name;
         if (scLabel === subCategoryFilter || sc.name === subCategoryFilter || sc.code === subCategoryFilter) {
           return (item.subCategory && item.subCategory.toLowerCase() === sc.name.toLowerCase()) ||
-                 (sc.code && item.subCategoryCode && item.subCategoryCode.toLowerCase() === sc.code.toLowerCase());
+            (sc.code && item.subCategoryCode && item.subCategoryCode.toLowerCase() === sc.code.toLowerCase());
         }
         return false;
       }) || (item.subCategory && item.subCategory.toLowerCase() === subCategoryFilter.toLowerCase())
@@ -2566,10 +2777,20 @@ export default function InventoryManagement() {
       for (const row of rows) {
         const existing = data.find((item) => item.sku === row.sku);
         if (existing) {
-          await inventoryAPI.update(existing.id, {
-            currentStock: row.stock,
-            ...(row.price ? { price: row.price } : {})
-          });
+          const stockDiff = Number(row.stock) - Number(existing.currentStock || 0);
+          if (stockDiff !== 0) {
+            await inventoryAPI.adjustStock(existing.id, {
+              type: stockDiff > 0 ? "in" : "out",
+              units: Math.abs(stockDiff),
+              reason: "Manual correction",
+              notes: "CSV bulk inventory import",
+              by: "Admin User",
+              idempotencyKey: `CSV-${existing.id}-${Date.now()}-${stockDiff}`,
+            });
+          }
+          if (row.price) {
+            await inventoryAPI.update(existing.id, { purchaseCost: row.price });
+          }
           updatedCount++;
         } else if (row.name) {
           await inventoryAPI.create({
@@ -2579,7 +2800,8 @@ export default function InventoryManagement() {
             categoryName: row.category,
             subCategory: row.subCategory,
             warehouse: row.warehouse,
-            price: row.price,
+            purchaseCost: row.price,
+            price: 0,
             currentStock: row.stock,
             reorderPoint: row.reorderPoint,
           });
@@ -2619,6 +2841,7 @@ export default function InventoryManagement() {
         notes: extra.notes || "",
         variantId: extra.variantId || null,
         variantSku: extra.variantSku || "",
+        variantAllocations: Array.isArray(extra.variantAllocations) ? extra.variantAllocations : null,
         idempotencyKey: extra.idempotencyKey || "",
       });
       const newStock = type === "in" ? item.currentStock + qty : Math.max(0, item.currentStock - qty);
@@ -2863,14 +3086,115 @@ export default function InventoryManagement() {
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", gap: 20, marginTop: 10, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", gap: 20, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#9ca3af" }}>
                       <Calendar size={12} /> Last Restocked: {item.lastRestocked}
                     </span>
                     <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#9ca3af" }}>
                       <RefreshCw size={12} /> {item.movements.length} movements
                     </span>
+                    {(() => {
+                      const cardVariants =
+                        Array.isArray(item.product?.variants) && item.product.variants.length > 0
+                          ? item.product.variants
+                          : Array.isArray(item.variants) && item.variants.length > 0
+                            ? item.variants
+                            : [];
+                      const showVars = cardVariants.length > 0 && (
+                        cardVariants.length > 1 ||
+                        (Array.isArray(cardVariants[0]?.attributes) && cardVariants[0].attributes.length > 0)
+                      );
+                      if (!showVars) return null;
+                      const isExpanded = Boolean(expandedVariants[item.id]);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedVariants(prev => ({ ...prev, [item.id]: !prev[item.id] }))}
+                          style={{
+                            marginLeft: "auto",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: "4px 11px",
+                            borderRadius: 999,
+                            border: isExpanded ? "1px solid #f97316" : "1px solid #fed7aa",
+                            background: isExpanded ? "#f97316" : "#fff7ed",
+                            color: isExpanded ? "#fff" : "#c2410c",
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            transition: "all .15s",
+                          }}
+                        >
+                          {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                          {cardVariants.length} {cardVariants.length === 1 ? "Variant" : "Variants"} {isExpanded ? "(Hide)" : "(Show)"}
+                        </button>
+                      );
+                    })()}
                   </div>
+
+                  {/* Inline All-Variants Breakdown on Inventory Card */}
+                  {(() => {
+                    const cardVariants =
+                      Array.isArray(item.product?.variants) && item.product.variants.length > 0
+                        ? item.product.variants
+                        : Array.isArray(item.variants) && item.variants.length > 0
+                          ? item.variants
+                          : [];
+                    const showVars = cardVariants.length > 0 && (
+                      cardVariants.length > 1 ||
+                      (Array.isArray(cardVariants[0]?.attributes) && cardVariants[0].attributes.length > 0)
+                    );
+                    if (!showVars || !expandedVariants[item.id]) return null;
+
+                    return (
+                      <div style={{ marginTop: 14, border: "1px solid #e5e7eb", borderRadius: 10, background: "#fafafa", overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                          <thead>
+                            <tr style={{ background: "#f3f4f6", borderBottom: "1px solid #e5e7eb", color: "#6b7280", fontSize: 11, textTransform: "uppercase" }}>
+                              <th style={{ padding: "8px 12px" }}>Variant / Attributes</th>
+                              <th style={{ padding: "8px 12px" }}>SKU</th>
+                              <th style={{ padding: "8px 12px", color: "#c2410c" }}>Vendor Price</th>
+                              <th style={{ padding: "8px 12px" }}>Selling Price</th>
+                              <th style={{ padding: "8px 12px" }}>Stock</th>
+                              <th style={{ padding: "8px 12px" }}>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {cardVariants.map((v, vIdx) => {
+                              const vStock = Number(v.currentStock || 0);
+                              const vVendor = Number(v.currentVendorPrice != null ? v.currentVendorPrice : (item.purchaseCost ?? 0));
+                              const vSell = Number(v.sellingPrice != null ? v.sellingPrice : item.price || 0);
+                              const attrStr = Array.isArray(v.attributes) && v.attributes.length > 0
+                                ? v.attributes.map(a => `${a.name}: ${a.value}`).join(" | ")
+                                : v.combinationKey || "Standard";
+                              return (
+                                <tr key={v._id || v.sku || vIdx} style={{ background: "#fff", borderBottom: vIdx < cardVariants.length - 1 ? "1px solid #f1f5f9" : "none" }}>
+                                  <td style={{ padding: "8px 12px", fontWeight: 600, color: "#111827" }}>{attrStr}</td>
+                                  <td style={{ padding: "8px 12px", fontFamily: "monospace", fontSize: 11, color: "#64748b" }}>{v.sku}</td>
+                                  <td style={{ padding: "8px 12px", fontWeight: 700, color: "#c2410c", whiteSpace: "nowrap" }}>AED {vVendor.toFixed(2)}</td>
+                                  <td style={{ padding: "8px 12px", fontWeight: 600, color: "#111827", whiteSpace: "nowrap" }}>AED {vSell.toFixed(2)}</td>
+                                  <td style={{ padding: "8px 12px", fontWeight: 700, color: vStock === 0 ? "#ef4444" : vStock <= item.reorderPoint ? "#f97316" : "#16a34a" }}>{vStock} units</td>
+                                  <td style={{ padding: "8px 12px" }}>
+                                    <span style={{
+                                      fontSize: 10,
+                                      fontWeight: 700,
+                                      padding: "2px 8px",
+                                      borderRadius: 999,
+                                      background: v.isActive !== false ? "#dcfce7" : "#f3f4f6",
+                                      color: v.isActive !== false ? "#166534" : "#6b7280",
+                                    }}>
+                                      {v.isActive !== false ? "Active" : "Inactive"}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

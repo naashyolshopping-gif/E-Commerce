@@ -29,13 +29,17 @@ const getStrId = (val) => {
 export const computeItemValuation = (invDoc = null, productDoc = null) => {
   const variants = Array.isArray(productDoc?.variants) && productDoc.variants.length > 0
     ? productDoc.variants
-    : [];
+    : Array.isArray(invDoc?.variants) && invDoc.variants.length > 0
+      ? invDoc.variants
+      : [];
 
   const invUnitFallback = Number(invDoc?.price ?? 0) || 0;
   const invCostFallback =
     invDoc?.purchaseCost != null && Number(invDoc.purchaseCost) >= 0
       ? Number(invDoc.purchaseCost)
-      : null;
+      : productDoc?.purchasePrice != null && Number(productDoc.purchasePrice) >= 0
+        ? Number(productDoc.purchasePrice)
+        : null;
 
   let currentStock = 0;
   let allocatedStock = 0;
@@ -54,13 +58,13 @@ export const computeItemValuation = (invDoc = null, productDoc = null) => {
         v.compareAtPrice != null && Number(v.compareAtPrice) > vSellPrice
           ? Number(v.compareAtPrice)
           : null;
-      // Distinct purchase cost: prefer variant's currentVendorPrice, then inventory.purchaseCost, then sellingPrice
+      // Strictly separate vendor purchase cost from customer selling price (never fall back to sellingPrice)
       const vPurchaseCost =
         v.currentVendorPrice != null && Number(v.currentVendorPrice) >= 0
           ? Number(v.currentVendorPrice)
           : invCostFallback != null
             ? invCostFallback
-            : vSellPrice;
+            : 0;
 
       const vSellFils = toFils(vSellPrice);
       const vCostFils = toFils(vPurchaseCost);
@@ -95,7 +99,7 @@ export const computeItemValuation = (invDoc = null, productDoc = null) => {
     currentStock = Math.max(0, Number(invDoc?.currentStock ?? productDoc?.stock ?? 0) || 0);
     allocatedStock = currentStock;
     const sellPrice = Math.max(0, Number(invDoc?.price ?? productDoc?.originalPrice ?? productDoc?.price ?? 0) || 0);
-    const costPrice = invCostFallback != null ? invCostFallback : sellPrice;
+    const costPrice = invCostFallback != null ? invCostFallback : 0;
     const sellFils = toFils(sellPrice);
     const costFils = toFils(costPrice);
     sellingValuationFils = sellFils * currentStock;
@@ -116,7 +120,7 @@ export const computeItemValuation = (invDoc = null, productDoc = null) => {
   const weightedAvgSellingPrice =
     currentStock > 0 ? fromFils(Math.round(sellingValuationFils / currentStock)) : minSellingPrice;
   const weightedAvgPurchaseCost =
-    currentStock > 0 ? fromFils(Math.round(purchaseCostValuationFils / currentStock)) : (invCostFallback ?? minSellingPrice);
+    currentStock > 0 ? fromFils(Math.round(purchaseCostValuationFils / currentStock)) : (invCostFallback ?? 0);
 
   const priceDisplay =
     minSellingPrice === maxSellingPrice

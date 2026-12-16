@@ -7,6 +7,7 @@ import {
   updateInventoryItem,
   adjustStock,
   deleteInventoryItem,
+  restoreInventoryItem,
   resetInventoryProductStatus,
 } from "../controllers/inventoryController.js";
 import { protect, authorize } from "../middlewares/authMiddleware.js";
@@ -20,6 +21,7 @@ router.route("/")
 router.get("/available", getAvailableInventory);
 
 router.post("/:id/reset-status", protect, authorize("admin", "superadmin"), resetInventoryProductStatus);
+router.post("/:id/restore", protect, authorize("admin", "superadmin"), restoreInventoryItem);
 
 router.route("/:id")
   .get(getInventoryItem)

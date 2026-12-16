@@ -218,6 +218,30 @@ const inventorySchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    attributes: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
+    variants: [
+      {
+        sku: { type: String, trim: true, default: "" },
+        attributes: [
+          {
+            name: { type: String, trim: true },
+            value: { type: String, trim: true },
+          },
+        ],
+        combinationKey: { type: String, trim: true, default: "" },
+        currentVendorPrice: { type: Number, default: 0, min: 0 },
+        sellingPrice: { type: Number, default: 0, min: 0 },
+        compareAtPrice: { type: Number, default: null },
+        currentStock: { type: Number, default: 0, min: 0 },
+        image: { type: String, default: "" },
+        images: { type: [String], default: [] },
+        warehouse: { type: String, default: "" },
+        isActive: { type: Boolean, default: true },
+      },
+    ],
     status: {
       type: String,
       enum: ["in_stock", "low_stock", "out_of_stock"],
@@ -234,6 +258,19 @@ const inventorySchema = new mongoose.Schema(
       ref: "Product",
       default: null,
       index: true,
+    },
+    deletedFromInventory: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    deletedFromInventoryAt: {
+      type: Date,
+      default: null,
+    },
+    savedProductDraft: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     movements: [movementSchema],
   },

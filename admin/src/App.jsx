@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { Component, lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AdminLayout } from "./layout/AdminLayout";
 import Login from "./pages/Login";
@@ -31,6 +31,39 @@ const Referrers = lazy(() => import("./pages/Referrers"));
 const NewsletterSubscribers = lazy(() => import("./pages/NewsletterSubscribers"));
 const TopOffers = lazy(() => import("./pages/TopOffers"));
 
+class RouteErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: "" };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMessage: error?.message || "Unexpected page error" };
+  }
+  componentDidCatch(error, info) {
+    console.error("Admin route render error:", error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
+          <div className="bg-white border border-red-200 rounded-2xl p-6 max-w-md shadow-sm">
+            <h2 className="text-base font-bold text-red-700 mb-2">Something went wrong loading this page</h2>
+            <p className="text-xs text-gray-600 mb-4 break-words">{this.state.errorMessage}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-[#F7931A] text-white text-sm font-semibold cursor-pointer border-0"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function PageLoader() {
   return (
     <div className="flex items-center justify-center min-h-[50vh]">
@@ -47,6 +80,7 @@ function App() {
     <BrowserRouter>
       <Toaster position="top-right" richColors />
       <SocketProvider>
+        <RouteErrorBoundary>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<Navigate to="/dashboard" />} />
@@ -83,6 +117,7 @@ function App() {
             <Route path="/newsletter-subscribers" element={<Suspense fallback={<PageLoader />}><NewsletterSubscribers /></Suspense>} />
           </Route>
         </Routes>
+        </RouteErrorBoundary>
       </SocketProvider>
     </BrowserRouter>
   );

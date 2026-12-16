@@ -275,6 +275,13 @@ const productSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Separate vendor purchase price (never tied to customer selling price)
+    purchasePrice: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+
     paidAmount: {
       type: Number,
       default: 0,
