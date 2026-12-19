@@ -10,6 +10,7 @@ import User from "../models/User.js";
 import { logTransaction } from "./transactionController.js";
 import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
 import { sendOrderConfirmation } from "../utils/whatsappService.js";
+import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
 
 const triggerOrderConfirmationWhatsApp = (orderId) => {
   Order.findById(orderId)
@@ -146,6 +147,14 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
     } catch (txErr) {
       console.error("Non-fatal transaction log error on payment update:", txErr);
     }
+  }
+
+  // If newly marked as paid, enqueue eligible SkyNet shipment booking non-blockingly
+  if (newStatus === "paid" && oldStatus !== "paid") {
+    enqueueShipmentBookingForOrder(order._id, {
+      trigger: "admin_payment_marked_paid",
+      actor: req.user || null,
+    }).catch(() => {});
   }
 
   // If newly marked as paid and order is delivered, reward referrer if eligible (non-fatal)
@@ -416,6 +425,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     );
 
     triggerOrderConfirmationWhatsApp(order._id);
+    enqueueShipmentBookingForOrder(order._id, { trigger: "stripe_verify_paid" }).catch(() => {});
 
     res.json({ success: true, message: "Payment verified successfully", order });
   } else {
@@ -463,6 +473,7 @@ export const stripeWebhook = asyncHandler(async (req, res) => {
         );
 
         triggerOrderConfirmationWhatsApp(order._id);
+        enqueueShipmentBookingForOrder(order._id, { trigger: "stripe_webhook_paid" }).catch(() => {});
       }
     }
   }
@@ -496,6 +507,7 @@ export const payNowOrder = asyncHandler(async (req, res) => {
 
   if (!wasPaid) {
     triggerOrderConfirmationWhatsApp(order._id);
+    enqueueShipmentBookingForOrder(order._id, { trigger: "pay_now_paid" }).catch(() => {});
   }
 
   await logTransaction(

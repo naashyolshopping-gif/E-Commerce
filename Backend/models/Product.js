@@ -324,6 +324,20 @@ const productSchema = new mongoose.Schema(
       default: "",
     },
 
+    // International Customs Metadata (never fabricated; set explicitly per product)
+    hsCode: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    countryOfOrigin: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: "",
+    },
+
     warehouse: {
       type: String,
       default: "",

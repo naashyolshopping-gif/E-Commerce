@@ -13,6 +13,8 @@ import Category from "./models/Category.js";
 import { ensureReferralIndexes } from "./models/Referral.js";
 import app from "./app.js";
 import { initSocket } from "./utils/socket.js";
+import { validateSkyNetConfigOnStartup } from "./modules/shipping/skynet/client/endpoint.config.js";
+import { startShipmentWorker } from "./modules/shipping/skynet/queue/shipmentQueue.js";
 
 process.on("unhandledRejection", (err) => {
   console.error("⚠️ Unhandled Promise Rejection:", err);
@@ -69,6 +71,12 @@ async function startServer() {
 
     // Ensure legacy unique index on referrals.referredUser is dropped so multiple product referrals & website referrals coexist
     await ensureReferralIndexes();
+
+    // Validate SkyNet shipping configuration & start durable shipment worker (non-blocking)
+    await validateSkyNetConfigOnStartup();
+    if (String(process.env.SKYNET_EMBEDDED_WORKER || "true").toLowerCase() !== "false") {
+      await startShipmentWorker();
+    }
 
     // Ensure all subcategories of active parents are activated per category sync requirements
     try {

@@ -19,6 +19,7 @@ import {
   Settings,
   RotateCcw,
   Truck,
+  Globe,
   Mail,
 } from "lucide-react";
 
@@ -33,6 +34,7 @@ export const menuItems = [
   { icon: ShoppingCart, label: "Orders", path: "/orders" },
   { icon: RotateCcw, label: "Returns & Refunds", path: "/returns" },
   { icon: Truck, label: "Delivery Status", path: "/delivery" },
+  { icon: Globe, label: "Shipping (SkyNet)", path: "/shipping" },
   { icon: CreditCard, label: "Payments", path: "/payments" },
   { icon: UserCircle, label: "Customers", path: "/customers" },
   { icon: Gift, label: "Referral System", path: "/referrals" },

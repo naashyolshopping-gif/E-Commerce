@@ -33,6 +33,7 @@ import cmsRoutes from "./routes/cmsRoutes.js";
 import homePageRoutes from "./routes/homePageRoutes.js";
 import warehouseRoutes from "./routes/warehouseRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
+import { adminShippingRouter, customerShippingRouter } from "./routes/shippingRoutes.js";
 import { enforceGhostAdminGuard } from "./middlewares/authMiddleware.js";
 
 const app = express();
@@ -121,6 +122,8 @@ app.use("/api/cms", homePageRoutes);
 app.use("/api/newsletter", homePageRoutes);
 app.use("/api/warehouses", warehouseRoutes);
 app.use("/api/inventory", inventoryRoutes);
+app.use("/api/admin/shipping", adminShippingRouter);
+app.use("/api/shipping", customerShippingRouter);
 
 // Global Error Handling Middleware
 app.use((err, req, res, next) => {

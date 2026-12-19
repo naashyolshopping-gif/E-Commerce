@@ -307,14 +307,54 @@ export const generateVariantsFromAttributes = ({
     .replace(/[^A-Z0-9-]/g, "")
     .slice(0, 16);
 
+  const buildAttrSkuToken = (rawVal) => {
+    const words = String(rawVal || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9\s]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (words.length === 0) return "";
+    if (words.length === 1) return words[0].slice(0, 6);
+    return words.map((w) => w.slice(0, 3)).join("").slice(0, 8);
+  };
+
+  const usedSkusLower = new Set();
+  const claimUniqueSku = (candidate) => {
+    const base = String(candidate || `${cleanBaseSku}-VAR`).trim();
+    let finalSku = base;
+    let n = 2;
+    while (usedSkusLower.has(finalSku.toLowerCase())) {
+      finalSku = `${base}-${n}`;
+      n += 1;
+    }
+    usedSkusLower.add(finalSku.toLowerCase());
+    return finalSku;
+  };
+
+  rawCombinations.forEach((combAttrs) => {
+    const combKey = normalizeCombinationKey(combAttrs);
+    const existing = existingMap.get(combKey);
+    if (existing?.sku && !usedSkusLower.has(existing.sku.trim().toLowerCase())) {
+      usedSkusLower.add(existing.sku.trim().toLowerCase());
+    }
+  });
+
+  const claimedExistingSkus = new Set();
   const combinations = rawCombinations.map((combAttrs, index) => {
     const combKey = normalizeCombinationKey(combAttrs);
     const existing = existingMap.get(combKey);
 
     if (existing) {
+      let keptSku = String(existing.sku || "").trim();
+      if (!keptSku || claimedExistingSkus.has(keptSku.toLowerCase())) {
+        const suffix = combAttrs.map((a) => buildAttrSkuToken(a.value)).filter(Boolean).join("-");
+        keptSku = claimUniqueSku(`${cleanBaseSku}-${suffix || index + 1}`);
+      }
+      claimedExistingSkus.add(keptSku.toLowerCase());
       return {
         _id: existing._id,
-        sku: existing.sku,
+        sku: keptSku,
         attributes: combAttrs,
         combinationKey: combKey,
         sellingPrice: existing.sellingPrice !== undefined ? Number(existing.sellingPrice) : Number(basePrice) || 0,
@@ -329,16 +369,12 @@ export const generateVariantsFromAttributes = ({
     }
 
     const suffix = combAttrs
-      .map((a) =>
-        a.value
-          .toUpperCase()
-          .replace(/[^A-Z0-9]/g, "")
-          .slice(0, 4)
-      )
+      .map((a) => buildAttrSkuToken(a.value))
       .filter(Boolean)
       .join("-");
 
-    const generatedSku = `${cleanBaseSku}-${suffix || index + 1}`;
+    const generatedSku = claimUniqueSku(`${cleanBaseSku}-${suffix || index + 1}`);
+    claimedExistingSkus.add(generatedSku.toLowerCase());
 
     return {
       sku: generatedSku,
@@ -1103,10 +1139,15 @@ export const createProduct = asyncHandler(async (req, res) => {
     variants = variants.map((v, idx) => {
       const combKey = normalizeCombinationKey(v.attributes);
       let sku = v.sku?.trim() || `${finalSku}-VAR-${idx + 1}`;
-      if (seenSkus.has(sku)) {
-        sku = `${sku}-${idx + 1}`;
+      if (seenSkus.has(sku.toLowerCase())) {
+        const baseDup = sku;
+        let suffixNum = 2;
+        while (seenSkus.has(`${baseDup}-${suffixNum}`.toLowerCase())) {
+          suffixNum += 1;
+        }
+        sku = `${baseDup}-${suffixNum}`;
       }
-      seenSkus.add(sku);
+      seenSkus.add(sku.toLowerCase());
       if (combKey) seenCombKeys.add(combKey);
 
       const vOrigInput =
@@ -1462,10 +1503,15 @@ export const updateProduct = asyncHandler(async (req, res) => {
         (v.sku && existingVariants.find((ev) => ev.sku === v.sku.trim()));
 
       let sku = v.sku?.trim() || existing?.sku || `${baseSku}-VAR-${idx + 1}`;
-      if (seenSkus.has(sku)) {
-        sku = `${sku}-${idx + 1}`;
+      if (seenSkus.has(sku.toLowerCase())) {
+        const baseDup = sku;
+        let suffixNum = 2;
+        while (seenSkus.has(`${baseDup}-${suffixNum}`.toLowerCase())) {
+          suffixNum += 1;
+        }
+        sku = `${baseDup}-${suffixNum}`;
       }
-      seenSkus.add(sku);
+      seenSkus.add(sku.toLowerCase());
 
       const vOrigInput =
         v.originalPrice != null && v.originalPrice !== "" ? Number(v.originalPrice) : null;

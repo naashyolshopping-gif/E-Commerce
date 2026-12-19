@@ -13,6 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import { addressesApi, ordersApi, returnsApi, reviewsApi, referralsApi, couponsApi, uploadApi, paymentsApi, authApi, settingsApi } from "../../services/api";
 import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
+import { COUNTRIES, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
 import { toast } from "sonner";
 import { OrdersPage } from "./OrdersPage";
 import { WishlistPage } from "./WishlistPage";
@@ -46,7 +47,7 @@ export function AccountPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState({ street: "", city: "", state: "", pincode: "" });
+  const [address, setAddress] = useState({ street: "", city: "", state: "", pincode: "", country: "", countryCode: "" });
   const [addressId, setAddressId] = useState<string | null>(null);
   const [addressesList, setAddressesList] = useState<any[]>([]);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
@@ -60,6 +61,8 @@ export function AccountPage() {
     city: "",
     state: "",
     pincode: "",
+    country: "",
+    countryCode: "",
     type: "Home",
     isDefault: false,
   });
@@ -89,7 +92,14 @@ export function AccountPage() {
         const def = (list.find((a: any) => a.isDefault) || list[0]) as any;
         if (def) {
           setAddressId(def._id || null);
-          setAddress({ street: def.street || "", city: def.city || "", state: def.state || "", pincode: def.pincode || "" });
+          setAddress({
+            street: def.street || "",
+            city: def.city || "",
+            state: def.state || "",
+            pincode: def.pincode || "",
+            country: def.country || getCountryNameByCode(def.countryCode) || "",
+            countryCode: def.countryCode || getCountryCodeByName(def.country) || "",
+          });
         }
       })
       .catch(() => undefined);
@@ -179,6 +189,8 @@ export function AccountPage() {
       city: "",
       state: "",
       pincode: "",
+      country: "",
+      countryCode: "",
       type: "Home",
       isDefault: addressesList.length === 0,
     });
@@ -191,6 +203,8 @@ export function AccountPage() {
     const parts = rawFull.split(/\s+/).filter(Boolean);
     const fName = addr.firstName || parts[0] || "";
     const lName = addr.lastName || parts.slice(1).join(" ") || "";
+    const resolvedCode = (addr.countryCode || getCountryCodeByName(addr.country) || "").toUpperCase();
+    const resolvedName = addr.country || getCountryNameByCode(resolvedCode) || "";
     setAddressForm({
       firstName: fName,
       lastName: lName,
@@ -200,6 +214,8 @@ export function AccountPage() {
       city: addr.city || "",
       state: addr.state || "",
       pincode: addr.pincode || "",
+      country: resolvedName,
+      countryCode: resolvedCode,
       type: addr.type || "Home",
       isDefault: Boolean(addr.isDefault),
     });
@@ -214,9 +230,10 @@ export function AccountPage() {
       !addressForm.street.trim() ||
       !addressForm.city.trim() ||
       !addressForm.state.trim() ||
-      !addressForm.pincode.trim()
+      !addressForm.pincode.trim() ||
+      !addressForm.countryCode.trim()
     ) {
-      toast.error("Please fill in all address fields including First Name and Last Name");
+      toast.error("Please fill in all address fields including Country, First Name and Last Name");
       return;
     }
     const payload = {
@@ -224,6 +241,8 @@ export function AccountPage() {
       firstName: addressForm.firstName.trim(),
       lastName: addressForm.lastName.trim(),
       fullName: `${addressForm.firstName.trim()} ${addressForm.lastName.trim()}`.trim(),
+      countryCode: addressForm.countryCode.trim().toUpperCase(),
+      country: addressForm.country.trim() || getCountryNameByCode(addressForm.countryCode),
     };
     setSavingAddrModal(true);
     try {
@@ -723,6 +742,11 @@ export function AccountPage() {
                         </p>
                         <p className="text-xs text-foreground/90 leading-relaxed">
                           {addr.street}, {addr.city}, {addr.state} - <span className="font-mono font-semibold">{addr.pincode}</span>
+                          {(addr.country || addr.countryCode) && (
+                            <span className="block text-[11px] text-muted-foreground mt-0.5 font-medium">
+                              {addr.country || getCountryNameByCode(addr.countryCode)} {addr.countryCode ? `(${addr.countryCode})` : ""}
+                            </span>
+                          )}
                         </p>
                       </div>
 
@@ -845,6 +869,30 @@ export function AccountPage() {
                         className="h-10 text-xs font-mono"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="modal-country" className="text-xs font-semibold">Country *</Label>
+                    <select
+                      id="modal-country"
+                      value={addressForm.countryCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setAddressForm({
+                          ...addressForm,
+                          countryCode: code,
+                          country: getCountryNameByCode(code),
+                        });
+                      }}
+                      className="w-full h-10 rounded-md border border-input bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] cursor-pointer"
+                    >
+                      <option value="">Select Country</option>
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} ({c.code})
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1.5">

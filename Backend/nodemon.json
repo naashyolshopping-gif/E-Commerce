@@ -3,6 +3,8 @@
     "controllers",
     "models",
     "routes",
+    "services",
+    "modules",
     "utils",
     "middlewares",
     "server.js",

@@ -28,6 +28,8 @@ import {
   notifyOrderCancelled,
   notifyInventoryUpdated,
 } from "../services/realtimeService.js";
+import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
+import { resolveIsoCountryCode } from "../modules/shipping/skynet/utils/validation.js";
 
 const deductInventoryStock = async (product, sku, qty, reason = "Product sale (Order placed)") => {
   try {
@@ -183,12 +185,19 @@ export const createOrder = asyncHandler(async (req, res) => {
       city: saved.city,
       state: saved.state,
       pincode: saved.pincode,
+      country: saved.country || "",
+      countryCode: saved.countryCode || "",
     };
   }
   if (!shippingAddress?.fullName || !shippingAddress?.phone || !shippingAddress?.street || !shippingAddress?.city || !shippingAddress?.state || !shippingAddress?.pincode) {
     res.status(400);
     throw new Error("Valid shipping address is required");
   }
+  shippingAddress = {
+    ...shippingAddress,
+    country: String(shippingAddress.country || "").trim(),
+    countryCode: resolveIsoCountryCode(shippingAddress.countryCode, shippingAddress.country),
+  };
 
   const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
   if (!cart || !cart.items.length) {
@@ -271,6 +280,8 @@ export const createOrder = asyncHandler(async (req, res) => {
         dimensions: itemDimensions,
         fragile: itemFragile,
         packageSize: itemPackageSize,
+        hsCode: product.hsCode || "",
+        countryOfOrigin: product.countryOfOrigin || "",
       },
     });
     itemsSubtotal += price * qty;
@@ -565,6 +576,11 @@ export const createOrder = asyncHandler(async (req, res) => {
   // Trigger WhatsApp order confirmation notification in background
   handleOrderPlaced(order._id);
 
+  // Non-blocking SkyNet international shipping enqueue if payment already confirmed
+  if (initialPaymentStatus === "paid") {
+    enqueueShipmentBookingForOrder(order._id, { trigger: "order_paid" }).catch(() => {});
+  }
+
   res.status(201).json(order);
 });
 
@@ -625,6 +641,14 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   try {
     notifyOrderStatusChanged(order);
   } catch (_) {}
+
+  // Non-blocking SkyNet international shipping enqueue when COD order is confirmed/accepted (or paid order confirmed)
+  if (["confirmed", "processing"].includes(normalizedStatus)) {
+    enqueueShipmentBookingForOrder(order._id, {
+      trigger: `order_status_${normalizedStatus}`,
+      actor: req.user || null,
+    }).catch(() => {});
+  }
 
   // Push customer notifications on status transitions
   if (normalizedStatus !== "cancelled") {
@@ -784,16 +808,23 @@ export const getOrdersByUser = asyncHandler(async (req, res) => {
 });
 
 export const getOrderById = asyncHandler(async (req, res) => {
-  const isObjectId = mongoose.Types.ObjectId.isValid(req.params.id);
-  const order = await Order.findOne(
-    isObjectId
-      ? { $or: [{ _id: req.params.id }, { orderNumber: req.params.id.toUpperCase() }] }
-      : { orderNumber: req.params.id.toUpperCase() }
-  )
+  const cleanId = String(req.params.id || "").trim().replace(/^#+/, "");
+  const isObjectId = mongoose.Types.ObjectId.isValid(cleanId);
+  const escaped = cleanId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const orConditions = [
+    { orderNumber: new RegExp(`^${escaped}$`, "i") },
+    { trackingNumber: new RegExp(`^${escaped}$`, "i") },
+  ];
+  if (isObjectId) {
+    orConditions.unshift({ _id: cleanId });
+  }
+  const order = await Order.findOne({ $or: orConditions })
     .populate("user", "name email phone")
     .populate("items.productId", "title images variants");
 
-  if (!order || (order.user?._id?.toString() !== req.user._id.toString() && order.user?.toString() !== req.user._id.toString() && req.user.role !== "admin")) {
+  const userRole = String(req.user?.role || "").toLowerCase();
+  const isPrivileged = ["admin", "superadmin", "ghost_admin"].includes(userRole);
+  if (!order || (order.user?._id?.toString() !== req.user._id.toString() && order.user?.toString() !== req.user._id.toString() && !isPrivileged)) {
     res.status(404);
     throw new Error("Order not found");
   }

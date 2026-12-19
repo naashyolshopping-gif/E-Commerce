@@ -23,6 +23,7 @@ const AdminUsers = lazy(() => import("./pages/Adminusers"));
 const Cms = lazy(() => import("./pages/Cms"));
 const Support = lazy(() => import("./pages/Support"));
 const DeliveryStatus = lazy(() => import("./pages/Deliverystatus"));
+const Shipping = lazy(() => import("./pages/Shipping"));
 const ReferralSystem = lazy(() => import("./pages/Referralsystem"));
 const Categories = lazy(() => import("./pages/Categories"));
 const Inventory = lazy(() => import("./pages/Inventory"));
@@ -108,6 +109,7 @@ function App() {
             <Route path="/cms" element={<Suspense fallback={<PageLoader />}><Cms /></Suspense>} />
             <Route path="/top-offers" element={<Suspense fallback={<PageLoader />}><TopOffers /></Suspense>} />
             <Route path="/delivery" element={<Suspense fallback={<PageLoader />}><DeliveryStatus /></Suspense>} />
+            <Route path="/shipping" element={<Suspense fallback={<PageLoader />}><Shipping /></Suspense>} />
             <Route path="/referrals" element={<Suspense fallback={<PageLoader />}><ReferralSystem /></Suspense>} />
             <Route path="/support" element={<Suspense fallback={<PageLoader />}><Support /></Suspense>} />
             <Route path="/categories" element={<Suspense fallback={<PageLoader />}><Categories /></Suspense>} />

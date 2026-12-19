@@ -1,5 +1,6 @@
 import asyncHandler from "express-async-handler";
 import Address from "../models/Address.js";
+import { resolveIsoCountryCode } from "../modules/shipping/skynet/utils/validation.js";
 
 export const getAddresses = asyncHandler(async (req, res) => {
   const addresses = await Address.find({ user: req.user._id }).sort({ isDefault: -1, createdAt: -1 });
@@ -26,12 +27,14 @@ const resolveNames = ({ firstName, lastName, fullName }) => {
 };
 
 export const addAddress = asyncHandler(async (req, res) => {
-  const { firstName, lastName, fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
+  const { firstName, lastName, fullName, phone, street, city, state, pincode, country, countryCode, isDefault, type } = req.body;
   const names = resolveNames({ firstName, lastName, fullName });
   if (!names.fullName || !phone || !street || !city || !state || !pincode) {
     res.status(400);
     throw new Error("All address fields are required");
   }
+  const resolvedCode = resolveIsoCountryCode(countryCode, country);
+  const resolvedCountry = String(country || "").trim();
   if (isDefault) {
     await Address.updateMany({ user: req.user._id }, { isDefault: false });
   }
@@ -45,6 +48,8 @@ export const addAddress = asyncHandler(async (req, res) => {
     city,
     state,
     pincode,
+    country: resolvedCountry,
+    countryCode: resolvedCode,
     isDefault: !!isDefault,
     type: type || "Home",
   });
@@ -57,7 +62,7 @@ export const updateAddress = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Address not found");
   }
-  const { firstName, lastName, fullName, phone, street, city, state, pincode, isDefault, type } = req.body;
+  const { firstName, lastName, fullName, phone, street, city, state, pincode, country, countryCode, isDefault, type } = req.body;
   if (firstName != null || lastName != null || fullName != null) {
     const names = resolveNames({
       firstName: firstName != null ? firstName : address.firstName,
@@ -73,6 +78,13 @@ export const updateAddress = asyncHandler(async (req, res) => {
   if (city != null) address.city = city;
   if (state != null) address.state = state;
   if (pincode != null) address.pincode = pincode;
+  if (country != null) address.country = String(country).trim();
+  if (countryCode != null || country != null) {
+    address.countryCode = resolveIsoCountryCode(
+      countryCode != null ? countryCode : address.countryCode,
+      country != null ? country : address.country
+    );
+  }
   if (type != null) address.type = type;
   if (isDefault === true) {
     await Address.updateMany({ user: req.user._id }, { isDefault: false });

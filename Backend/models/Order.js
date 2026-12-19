@@ -47,6 +47,8 @@ const orderSchema = new mongoose.Schema(
           },
           fragile: { type: Boolean, default: false },
           packageSize: { type: String, default: "" },
+          hsCode: { type: String, default: "" },
+          countryOfOrigin: { type: String, default: "" },
         },
       },
     ],
@@ -184,6 +186,8 @@ const orderSchema = new mongoose.Schema(
       city: String,
       state: String,
       pincode: String,
+      country: { type: String, default: "" },
+      countryCode: { type: String, default: "" },
     },
 
     orderNumber: {
@@ -201,6 +205,13 @@ const orderSchema = new mongoose.Schema(
     carrier: { type: String, default: "" },
     trackingNumber: { type: String, default: "" },
     estimatedDelivery: { type: Date },
+    shipment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shipment",
+      default: null,
+      index: true,
+    },
+    shipmentStatus: { type: String, default: "" },
 
     paymentId: String,
 

@@ -351,23 +351,66 @@ export default function VendorAddProductModal({
         .replace(/[^A-Z0-9-]/g, "")
         .slice(0, 16) || "PROD";
 
+    const buildAttrSkuToken = (rawVal) => {
+      const words = String(rawVal || "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (words.length === 0) return "";
+      if (words.length === 1) return words[0].slice(0, 6);
+      return words.map((w) => w.slice(0, 3)).join("").slice(0, 8);
+    };
+
+    const usedSkusLower = new Set();
+    const claimUniqueSku = (candidate) => {
+      const base = String(candidate || `${baseSkuClean}-VAR`).trim();
+      let finalSku = base;
+      let n = 2;
+      while (usedSkusLower.has(finalSku.toLowerCase())) {
+        finalSku = `${base}-${n}`;
+        n += 1;
+      }
+      usedSkusLower.add(finalSku.toLowerCase());
+      return finalSku;
+    };
+
+    rawCombinations.forEach((combAttrs) => {
+      const idSig = buildVariantIdSignature(combAttrs);
+      const key = buildCombinationKey(combAttrs);
+      const existing = (idSig && existingByIdSig.get(idSig)) || existingMap.get(key);
+      if (existing?.sku && !usedSkusLower.has(existing.sku.trim().toLowerCase())) {
+        usedSkusLower.add(existing.sku.trim().toLowerCase());
+      }
+    });
+
+    const claimedExistingSkus = new Set();
     const generated = rawCombinations.map((combAttrs, idx) => {
       const idSig = buildVariantIdSignature(combAttrs);
       const key = buildCombinationKey(combAttrs);
       const existing = (idSig && existingByIdSig.get(idSig)) || existingMap.get(key);
       if (existing) {
-        return { ...existing, attributes: combAttrs, combinationKey: key };
+        let keptSku = String(existing.sku || "").trim();
+        if (!keptSku || claimedExistingSkus.has(keptSku.toLowerCase())) {
+          const suffix = combAttrs.map((a) => buildAttrSkuToken(a.value)).filter(Boolean).join("-");
+          keptSku = claimUniqueSku(`${baseSkuClean}-${suffix || idx + 1}`);
+        }
+        claimedExistingSkus.add(keptSku.toLowerCase());
+        return { ...existing, sku: keptSku, attributes: combAttrs, combinationKey: key };
       }
 
       const suffix = combAttrs
-        .map((a) => a.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4))
+        .map((a) => buildAttrSkuToken(a.value))
         .filter(Boolean)
         .join("-");
 
       const variantImgs = images[0] ? [images[0]] : [];
+      const uniqueSku = claimUniqueSku(`${baseSkuClean}-${suffix || idx + 1}`);
+      claimedExistingSkus.add(uniqueSku.toLowerCase());
 
       return {
-        sku: `${baseSkuClean}-${suffix || idx + 1}`,
+        sku: uniqueSku,
         attributes: combAttrs,
         combinationKey: key,
         currentVendorPrice: form.purchasePrice !== "" ? String(form.purchasePrice) : "",
@@ -563,10 +606,17 @@ export default function VendorAddProductModal({
       const seenSkus = new Set();
       for (const v of productVariants) {
         const vLabel = (v.attributes || []).map((a) => `${a.name}: ${a.value}`).join(", ") || v.sku;
-        const skuTrimmed = (v.sku || "").trim();
+        let skuTrimmed = (v.sku || "").trim();
         if (!skuTrimmed) return toast.error(`SKU is required for variant "${vLabel}"`);
-        if (seenSkus.has(skuTrimmed)) return toast.error(`Duplicate variant SKU "${skuTrimmed}"`);
-        seenSkus.add(skuTrimmed);
+        if (seenSkus.has(skuTrimmed.toLowerCase())) {
+          const baseDup = skuTrimmed;
+          let suffixNum = 2;
+          while (seenSkus.has(`${baseDup}-${suffixNum}`.toLowerCase())) {
+            suffixNum += 1;
+          }
+          skuTrimmed = `${baseDup}-${suffixNum}`;
+        }
+        seenSkus.add(skuTrimmed.toLowerCase());
 
         const vCost = Number(v.currentVendorPrice);
         if (v.currentVendorPrice === "" || isNaN(vCost) || vCost < 0) {

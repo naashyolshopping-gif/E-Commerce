@@ -22,10 +22,12 @@ import {
   Box,
   Home,
   XCircle,
+  AlertTriangle,
+  Globe,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { ordersApi } from "@/services/api";
+import { ordersApi, shippingApi } from "@/services/api";
 import { useRealtimeCustomerOrders } from "../contexts/SocketContext";
 
 function formatOrderStatusLabel(rawStatus: string): string {
@@ -72,16 +74,20 @@ export function TrackOrderPage() {
   const [trackingData, setTrackingData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
-  const performTracking = useCallback(async (targetNum: string) => {
-    const cleanNum = targetNum.trim();
+  const performTracking = useCallback(async (targetNum: string, forceRefresh = false) => {
+    const cleanNum = targetNum.trim().replace(/^#+/, "");
     if (!cleanNum) {
-      toast.error("Please enter an order number");
+      toast.error("Please enter an order number or SkyNet AWB");
       return;
     }
 
     setLoading(true);
     try {
-      const order: any = await ordersApi.getById(cleanNum);
+      const [order, skyNetRes]: any = await Promise.all([
+        ordersApi.getById(cleanNum),
+        shippingApi.getOrderTracking(cleanNum, forceRefresh).catch(() => null),
+      ]);
+      const skyNetShipment = skyNetRes?.hasShipment ? skyNetRes.shipment : null;
       if (order && (order._id || order.orderNumber)) {
         const rawStatus = String(order.orderStatus || order.status || "pending").toLowerCase().trim();
         const displayStatus = formatOrderStatusLabel(rawStatus);
@@ -185,24 +191,87 @@ export function TrackOrderPage() {
               },
             ];
 
+        const providerTimeline =
+          skyNetShipment && Array.isArray(skyNetShipment.trackingHistory) && skyNetShipment.trackingHistory.length > 0
+            ? skyNetShipment.trackingHistory.map((ev: any, idx: number, arr: any[]) => {
+                const evDate = ev.eventAt ? new Date(ev.eventAt) : null;
+                return {
+                  status: ev.status || "Update",
+                  description: ev.description || ev.status || "Courier scan",
+                  location: ev.location || destinationLabel,
+                  date: formatDate(evDate),
+                  time: formatTime(evDate),
+                  completed: true,
+                  current: idx === arr.length - 1,
+                  cancelled: ev.status === "Cancelled" || ev.status === "Delivery Exception",
+                };
+              })
+            : skyNetShipment?.awbNumber
+            ? [
+                {
+                  status: "Order Placed",
+                  description: "Your order has been received",
+                  location: "Storefront",
+                  date: formatDate(createdDate),
+                  time: formatTime(createdDate),
+                  completed: true,
+                  current: false,
+                },
+                {
+                  status: "Booked with SkyNet Worldwide Express",
+                  description: `AWB #${skyNetShipment.awbNumber} assigned — awaiting courier pickup & hub scan`,
+                  location: "Sharjah, AE",
+                  date: formatDate(skyNetShipment.bookedAt ? new Date(skyNetShipment.bookedAt) : updatedDate),
+                  time: formatTime(skyNetShipment.bookedAt ? new Date(skyNetShipment.bookedAt) : updatedDate),
+                  completed: true,
+                  current: true,
+                },
+                {
+                  status: "In Transit",
+                  description: "Live courier scan updates will appear here automatically",
+                  location: destinationLabel,
+                  date: "",
+                  time: "",
+                  completed: false,
+                  current: false,
+                },
+                {
+                  status: "Delivered",
+                  description: "Package delivered to recipient",
+                  location: destinationLabel,
+                  date: "",
+                  time: "",
+                  completed: false,
+                  current: false,
+                },
+              ]
+            : null;
+
         const estimatedDeliveryLabel = isCancelled
           ? "Cancelled"
           : stageIndex >= 4
           ? `Delivered${deliveredDate ? ` on ${formatDate(deliveredDate)}` : ""}`
+          : skyNetShipment
+          ? skyNetShipment.estimatedDeliveryAt
+            ? formatDate(new Date(skyNetShipment.estimatedDeliveryAt))
+            : "Pending carrier update"
           : order.estimatedDelivery
           ? formatDate(new Date(order.estimatedDelivery))
-          : order.estimatedDeliveryDate || "In 2-4 business days";
+          : order.estimatedDeliveryDate || "Pending carrier update";
 
         setTrackingData({
           rawId: order._id,
           orderNumber: order.orderNumber || order._id,
           rawStatus,
-          status: displayStatus,
+          status: skyNetShipment?.deliveryStatus || displayStatus,
           currentLocation: stageIndex >= 4 ? destinationLabel : city ? `${city}${state ? `, ${state}` : ""}` : "Fulfillment Center",
           estimatedDelivery: estimatedDeliveryLabel,
           orderDate: formatDate(createdDate),
-          trackingNumber: order.trackingNumber || `TRK-${(order._id || cleanNum).toString().slice(-8).toUpperCase()}`,
-          carrier: order.carrier || "Standard Shipping",
+          trackingNumber: skyNetShipment
+            ? (skyNetShipment.awbNumber || "Pending AWB Assignment")
+            : (order.trackingNumber || "Pending Dispatch"),
+          carrier: skyNetShipment?.courierProvider || order.carrier || "Standard Shipping",
+          skyNetShipment,
           items: (order.items || []).map((item: any, idx: number) => ({
             id: item.productId?._id || item.productId || item._id || idx,
             name: item.title || item.productId?.title || item.name || "Product",
@@ -221,7 +290,7 @@ export function TrackOrderPage() {
             phone,
             email,
           },
-          timeline,
+          timeline: providerTimeline || timeline,
         });
       } else {
         toast.error("Order not found. Please verify the order number.");
@@ -328,7 +397,7 @@ export function TrackOrderPage() {
             <div className="flex-1">
               <Input
                 id="orderNumber"
-                placeholder="e.g., ORD-2026-123456"
+                placeholder="e.g., ORD-44D183 or SkyNet AWB number"
                 value={orderNumber}
                 onChange={(e) => setOrderNumber(e.target.value)}
                 onKeyDown={handleKeyPress}
@@ -410,6 +479,47 @@ export function TrackOrderPage() {
                   </div>
                 </div>
               </div>
+
+              {trackingData.skyNetShipment && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
+                  <div className="flex items-center gap-2">
+                    <Globe className="size-4 text-[var(--primary-color)]" />
+                    <span className="font-medium text-foreground">
+                      International Shipment ({trackingData.skyNetShipment.courierProvider})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">
+                      Booking: {trackingData.skyNetShipment.bookingStatus}
+                    </Badge>
+                    <Badge variant="secondary">
+                      Status: {trackingData.skyNetShipment.deliveryStatus}
+                    </Badge>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={loading}
+                      onClick={() => performTracking(trackingData.orderNumber, true)}
+                      className="h-7 text-xs"
+                    >
+                      {loading ? "Syncing..." : "Refresh Live Tracking"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {trackingData.skyNetShipment?.isDeliveryException && (
+                <div className="mt-4 flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                  <AlertTriangle className="size-5 shrink-0 text-red-600 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">Delivery Exception Reported</p>
+                    <p className="text-xs mt-0.5">
+                      SkyNet reported a delivery exception for this shipment. Please review the latest tracking event below or contact support.
+                    </p>
+                  </div>
+                </div>
+              )}
             </Card>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

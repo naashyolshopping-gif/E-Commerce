@@ -578,4 +578,54 @@ export const notificationsAPI = {
   markAsRead: (id) => request("PUT", `/notifications/${id}/read`),
 };
 
+// ─────────────────────────────────────────────
+//  International Shipping (SkyNet FFDX)
+// ─────────────────────────────────────────────
+export const shippingAPI = {
+  getShipments: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== undefined && v !== null)
+    ).toString();
+    return request("GET", `/admin/shipping/shipments${qs ? `?${qs}` : ""}`);
+  },
+  getShipmentById: (id) => request("GET", `/admin/shipping/shipments/${id}`),
+  createFromOrder: (orderId, data = {}) => {
+    const clean = String(orderId || "").trim().replace(/^#+/, "");
+    return request("POST", `/admin/shipping/shipments/from-order/${encodeURIComponent(clean)}`, data);
+  },
+  updateCustoms: (id, data) => request("PUT", `/admin/shipping/shipments/${id}/customs`, data),
+  getTracking: (id, refresh = false) =>
+    request("GET", `/admin/shipping/shipments/${id}/tracking${refresh ? "?refresh=true" : ""}`),
+  retryBooking: (id, reason = "") =>
+    request("POST", `/admin/shipping/shipments/${id}/retry`, { reason }),
+  reconcileBooking: (id) => request("POST", `/admin/shipping/shipments/${id}/reconcile`),
+  bookCollection: (id, data) => request("POST", `/admin/shipping/shipments/${id}/collection`, data),
+  cancelShipment: (id, reason = "") =>
+    request("POST", `/admin/shipping/shipments/${id}/cancel`, { reason }),
+  calculateRates: (data) => request("POST", "/admin/shipping/rates", data),
+  getQueue: () => request("GET", "/admin/shipping/queue"),
+  getSettings: () => request("GET", "/admin/shipping/skynet/settings"),
+  updateSettings: (data) => request("PUT", "/admin/shipping/skynet/settings", data),
+  checkHealth: () => request("GET", "/admin/shipping/skynet/health"),
+  downloadLabel: async (id, { inline = false } = {}) => {
+    const token = getToken();
+    const res = await fetch(
+      `${BASE_URL}/admin/shipping/shipments/${id}/label${inline ? "?inline=true" : ""}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
+    );
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || `Label download failed (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="([^"]+)"/i);
+    const mime = (blob.type || res.headers.get("Content-Type") || "").toLowerCase();
+    const fallbackExt = mime.includes("png") ? "png" : mime.includes("pdf") ? "pdf" : mime.includes("html") ? "html" : "png";
+    return { blob, filename: match ? match[1] : `skynet-label-${id}.${fallbackExt}` };
+  },
+};
+
 

@@ -471,6 +471,73 @@ export const notifyWarehouseUpdated = (data) => {
   emitToAdmins(EVENTS.WAREHOUSE_UPDATED, entityId, data);
 };
 
+export const notifyAdminsShippingEvent = async ({
+  eventName = EVENTS.SHIPMENT_UPDATED,
+  shipment,
+  title,
+  message,
+  link = "/shipping",
+  notifyCustomer = false,
+  customerTitle = "",
+  customerMessage = "",
+}) => {
+  const shipmentId = shipment?._id ? String(shipment._id) : null;
+  const payload = {
+    shipmentId,
+    orderId: shipment?.order ? String(shipment.order?._id || shipment.order) : null,
+    orderNumber: shipment?.orderNumber || "",
+    internalReference: shipment?.internalReference || "",
+    awbNumber: shipment?.awbNumber || "",
+    bookingStatus: shipment?.bookingStatus || "",
+    shipmentStatus: shipment?.shipmentStatus || "",
+    provider: shipment?.provider || "skynet",
+    title,
+    message,
+  };
+
+  emitToAdmins(eventName, shipmentId, payload);
+  if (eventName !== EVENTS.SHIPMENT_UPDATED) {
+    emitToAdmins(EVENTS.SHIPMENT_UPDATED, shipmentId, payload);
+  }
+
+  try {
+    const { default: User } = await import("../models/User.js");
+    const admins = await User.find({ role: { $in: ["admin", "superadmin"] } }).select("_id").lean();
+    for (const adm of admins) {
+      sendRealtimeNotification({
+        userId: adm._id,
+        title: title || "Shipping Update",
+        message: message || `Shipment ${payload.internalReference} updated`,
+        type: "order",
+        link,
+      }).catch(() => {});
+    }
+  } catch (err) {
+    console.error("Admin shipping notification error:", err.message);
+  }
+
+  if (notifyCustomer && shipment?.customer) {
+    const custId = String(shipment.customer?._id || shipment.customer);
+    emitToCustomer(custId, EVENTS.SHIPMENT_UPDATED, shipmentId, {
+      shipmentId,
+      orderId: payload.orderId,
+      orderNumber: payload.orderNumber,
+      awbNumber: payload.awbNumber,
+      shipmentStatus: payload.shipmentStatus,
+      provider: "SkyNet Worldwide Express",
+    });
+    if (customerTitle && customerMessage) {
+      sendRealtimeNotification({
+        userId: custId,
+        title: customerTitle,
+        message: customerMessage,
+        type: "order",
+        link: payload.orderNumber ? `/track-order?order=${payload.orderNumber}` : "/orders",
+      }).catch(() => {});
+    }
+  }
+};
+
 export default {
   emitToAdmins,
   emitToCustomer,
@@ -497,5 +564,6 @@ export default {
   notifyVendorPurchaseCreated,
   notifyVendorPurchaseUpdated,
   notifyWarehouseUpdated,
+  notifyAdminsShippingEvent,
   sendRealtimeNotification,
 };

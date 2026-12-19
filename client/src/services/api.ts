@@ -373,7 +373,7 @@ export const couponsApi = {
 
 // Orders
 export const ordersApi = {
-  create: (body: { addressId?: string; address?: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string }; couponCode?: string; productReferrals?: Record<string, string>; productReferralCode?: string; useReferralPoints?: boolean; referralPointsToUse?: number; paymentMethod?: string; paymentStatus?: string; paymentId?: string }) =>
+  create: (body: { addressId?: string; address?: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string; country?: string; countryCode?: string }; couponCode?: string; productReferrals?: Record<string, string>; productReferralCode?: string; useReferralPoints?: boolean; referralPointsToUse?: number; paymentMethod?: string; paymentStatus?: string; paymentId?: string }) =>
     request<Record<string, unknown>>("/api/orders", { method: "POST", body: JSON.stringify(body) }),
   myOrders: () => request<Array<{ _id: string; items: Array<{ title?: string; quantity: number; price: number }>; totalAmount: number; orderStatus: string; createdAt: string }>>("/api/orders"),
   byId: (id: string) => request<Record<string, unknown>>(`/api/orders/${id}`),
@@ -388,9 +388,9 @@ export const ordersApi = {
 // Addresses
 export const addressesApi = {
   list: () => request<unknown[]>("/api/addresses"),
-  add: (body: { firstName?: string; lastName?: string; fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault?: boolean; type?: string }) =>
+  add: (body: { firstName?: string; lastName?: string; fullName: string; phone: string; street: string; city: string; state: string; pincode: string; country?: string; countryCode?: string; isDefault?: boolean; type?: string }) =>
     request<unknown>("/api/addresses", { method: "POST", body: JSON.stringify(body) }),
-  update: (id: string, body: Partial<{ firstName: string; lastName: string; fullName: string; phone: string; street: string; city: string; state: string; pincode: string; isDefault: boolean; type: string }>) =>
+  update: (id: string, body: Partial<{ firstName: string; lastName: string; fullName: string; phone: string; street: string; city: string; state: string; pincode: string; country: string; countryCode: string; isDefault: boolean; type: string }>) =>
     request<unknown>(`/api/addresses/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: string) => request<unknown>(`/api/addresses/${id}`, { method: "DELETE" }),
 };
@@ -441,4 +441,35 @@ export const homePageApi = {
       method: "POST",
       body: JSON.stringify({ email }),
     }),
+};
+
+// International Shipping (SkyNet) Tracking
+export const shippingApi = {
+  getOrderTracking: (orderId: string, refresh = false) => {
+    const clean = String(orderId || "").trim().replace(/^#+/, "");
+    return request<{
+      success: boolean;
+      hasShipment: boolean;
+      orderNumber: string;
+      shipment: {
+        courierProvider: string;
+        awbNumber: string;
+        bookingStatus: string;
+        deliveryStatus: string;
+        estimatedDeliveryAt: string | null;
+        deliveredAt: string | null;
+        lastTrackedAt: string | null;
+        bookedAt?: string | null;
+        isDeliveryException: boolean;
+        destinationCity: string;
+        destinationCountry: string;
+        trackingHistory: Array<{
+          status: string;
+          description: string;
+          location: string;
+          eventAt: string;
+        }>;
+      } | null;
+    }>(`/api/shipping/orders/${encodeURIComponent(clean)}/tracking${refresh ? "?refresh=true" : ""}`);
+  },
 };

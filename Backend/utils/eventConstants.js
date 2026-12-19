@@ -46,6 +46,16 @@ export const EVENTS = {
   SUPPORT_MESSAGE_RECEIVED: "support:message",
   SUPPORT_TICKET_UPDATED: "support:ticket-updated",
 
+  // Shipping (SkyNet)
+  SHIPMENT_UPDATED: "shipment:updated",
+  SHIPMENT_BOOKED: "shipment:booked",
+  SHIPMENT_BOOKING_FAILED: "shipment:booking-failed",
+  SHIPMENT_BOOKING_UNKNOWN: "shipment:booking-unknown",
+  SHIPMENT_LABEL_READY: "shipment:label-ready",
+  SHIPMENT_COLLECTION_CONFIRMED: "shipment:collection-confirmed",
+  SHIPMENT_EXCEPTION: "shipment:exception",
+  SHIPMENT_DELIVERED: "shipment:delivered",
+
   // Legacy event aliases for backward compatibility
   LEGACY_NEW_ORDER: "new_order",
   LEGACY_ORDER_UPDATED: "order_updated",

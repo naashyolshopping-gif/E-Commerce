@@ -14,6 +14,7 @@ import { PaymentGateway } from "../components/PaymentGateway";
 import { useCart } from "../contexts/CartContext";
 import { useAuth } from "../contexts/AuthContext";
 import { paymentsApi, ordersApi, addressesApi, settingsApi, couponsApi, referralsApi } from "@/services/api";
+import { COUNTRIES, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
 import { StripePaymentModal } from "../components/StripePaymentModal";
 
 export function CheckoutPage() {
@@ -28,6 +29,8 @@ export function CheckoutPage() {
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [zip, setZip] = useState("");
+  const [country, setCountry] = useState("");
+  const [countryCode, setCountryCode] = useState("");
   const [phone, setPhone] = useState("");
   const [addressType, setAddressType] = useState<"Home" | "Office" | "Commercial" | "Other">("Home");
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
@@ -293,6 +296,9 @@ export function CheckoutPage() {
               setCity(saved.city || "");
               setState(saved.state || "");
               setZip(saved.pincode || "");
+              const savedCode = (saved.countryCode || getCountryCodeByName(saved.country) || "").toUpperCase();
+              setCountryCode(savedCode);
+              setCountry(saved.country || getCountryNameByCode(savedCode) || "");
               if (saved.type) setAddressType(saved.type);
               return;
             }
@@ -301,18 +307,24 @@ export function CheckoutPage() {
           setCity("");
           setState("");
           setZip("");
+          setCountry("");
+          setCountryCode("");
         })
         .catch(() => {
           setAddress("");
           setCity("");
           setState("");
           setZip("");
+          setCountry("");
+          setCountryCode("");
         });
     } else {
       setAddress("");
       setCity("");
       setState("");
       setZip("");
+      setCountry("");
+      setCountryCode("");
     }
   }, [user]);
 
@@ -323,6 +335,8 @@ export function CheckoutPage() {
       setCity("");
       setState("");
       setZip("");
+      setCountry("");
+      setCountryCode("");
       setIsAddressOpen(true);
       return;
     }
@@ -338,6 +352,9 @@ export function CheckoutPage() {
       setCity(found.city || "");
       setState(found.state || "");
       setZip(found.pincode || "");
+      const foundCode = (found.countryCode || getCountryCodeByName(found.country) || "").toUpperCase();
+      setCountryCode(foundCode);
+      setCountry(found.country || getCountryNameByCode(foundCode) || "");
       if (found.type) setAddressType(found.type);
     }
   };
@@ -356,6 +373,11 @@ export function CheckoutPage() {
     if (!address.trim() || !city.trim() || !state.trim() || !zip.trim()) {
       setIsAddressOpen(true);
       toast.error("Please complete your shipping address");
+      return false;
+    }
+    if (!countryCode.trim()) {
+      setIsAddressOpen(true);
+      toast.error("Please select your destination country");
       return false;
     }
     if (!phone.trim()) {
@@ -392,6 +414,8 @@ export function CheckoutPage() {
           city,
           state,
           pincode: zip,
+          country: country || getCountryNameByCode(countryCode),
+          countryCode: countryCode.trim().toUpperCase(),
           type: addressType,
         }).catch(() => {});
       }
@@ -431,6 +455,8 @@ export function CheckoutPage() {
           city,
           state,
           pincode: zip,
+          country: country || getCountryNameByCode(countryCode),
+          countryCode: countryCode.trim().toUpperCase(),
         },
         paymentId: "manual-payment",
         paymentMethod: "cod",
@@ -724,7 +750,7 @@ export function CheckoutPage() {
   );
 
   const addressPreview = (() => {
-    const startParts = [address.trim(), city.trim()].filter(Boolean);
+    const startParts = [address.trim(), city.trim(), country.trim() || getCountryNameByCode(countryCode)].filter(Boolean);
     if (startParts.length > 0) {
       const prefix = selectedAddressId !== "new" && addressType ? `${addressType}: ` : "";
       return `${prefix}${startParts.join(", ")}`;
@@ -934,6 +960,26 @@ export function CheckoutPage() {
                       className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
                     />
                   </div>
+                  <div className="space-y-1.5 md:col-span-2 min-w-0">
+                    <Label htmlFor="country" className="text-xs font-medium text-foreground/90">Country *</Label>
+                    <select
+                      id="country"
+                      value={countryCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setCountryCode(code);
+                        setCountry(getCountryNameByCode(code));
+                      }}
+                      className="w-full h-11 md:h-10 px-3 text-sm md:text-[13px] rounded-lg border border-border/80 bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] transition-colors duration-150 cursor-pointer"
+                    >
+                      <option value="">Select destination country</option>
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} ({c.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                   {user && selectedAddressId === "new" && (
@@ -1128,6 +1174,8 @@ export function CheckoutPage() {
                 city,
                 state,
                 pincode: zip,
+                country: country || getCountryNameByCode(countryCode),
+                countryCode: countryCode.trim().toUpperCase(),
               },
               paymentId: paymentIntentId || "stripe-payment",
               paymentMethod: "card",

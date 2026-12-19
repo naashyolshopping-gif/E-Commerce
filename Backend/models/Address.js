@@ -11,6 +11,8 @@ const addressSchema = new mongoose.Schema(
     city: { type: String, required: true },
     state: { type: String, required: true },
     pincode: { type: String, required: true },
+    country: { type: String, default: "", trim: true },
+    countryCode: { type: String, default: "", trim: true, uppercase: true },
     type: {
       type: String,
       enum: ["Home", "Office", "Commercial", "Other"],
