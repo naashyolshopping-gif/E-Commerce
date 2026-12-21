@@ -322,13 +322,15 @@ export const paymentsApi = {
     couponCode?: string,
     useReferralPoints?: boolean,
     referralPointsToUse?: number,
-    productReferrals?: Record<string, string>
+    productReferrals?: Record<string, string>,
+    address?: { country?: string; countryCode?: string; city?: string; pincode?: string },
+    addressId?: string
   ) =>
-    request<{ clientSecret: string; paymentIntentId: string; totalAmount: number }>(
+    request<{ clientSecret: string; paymentIntentId: string; totalAmount: number; shippingFee?: number }>(
       "/api/payments/create-intent-cart",
       {
         method: "POST",
-        body: JSON.stringify({ couponCode, useReferralPoints, referralPointsToUse, productReferrals }),
+        body: JSON.stringify({ couponCode, useReferralPoints, referralPointsToUse, productReferrals, address, addressId }),
       }
     ),
   createIntent: (orderId: string) =>
@@ -373,7 +375,7 @@ export const couponsApi = {
 
 // Orders
 export const ordersApi = {
-  create: (body: { addressId?: string; address?: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string; country?: string; countryCode?: string }; couponCode?: string; productReferrals?: Record<string, string>; productReferralCode?: string; useReferralPoints?: boolean; referralPointsToUse?: number; paymentMethod?: string; paymentStatus?: string; paymentId?: string }) =>
+  create: (body: { addressId?: string; addressType?: string; address?: { fullName: string; phone: string; street: string; city: string; state: string; pincode: string; country?: string; countryCode?: string }; couponCode?: string; productReferrals?: Record<string, string>; productReferralCode?: string; useReferralPoints?: boolean; referralPointsToUse?: number; paymentMethod?: string; paymentStatus?: string; paymentId?: string }) =>
     request<Record<string, unknown>>("/api/orders", { method: "POST", body: JSON.stringify(body) }),
   myOrders: () => request<Array<{ _id: string; items: Array<{ title?: string; quantity: number; price: number }>; totalAmount: number; orderStatus: string; createdAt: string }>>("/api/orders"),
   byId: (id: string) => request<Record<string, unknown>>(`/api/orders/${id}`),
@@ -443,8 +445,55 @@ export const homePageApi = {
     }),
 };
 
-// International Shipping (SkyNet) Tracking
+// International Shipping (SkyNet) Tracking & Checkout Rate Calculator
+export interface CheckoutShippingQuote {
+  success?: boolean;
+  itemsSubtotal?: number;
+  shippingEnabled: boolean;
+  isActivated: boolean;
+  needsCountry: boolean;
+  isFreeShipping: boolean;
+  shippingFee: number;
+  currency: string;
+  baseAmount: number;
+  surcharges: Array<{ code?: string; name?: string; amount: number }>;
+  serviceCode: string;
+  serviceName: string;
+  provider: string;
+  source: "disabled" | "free_threshold" | "needs_country" | "skynet" | "fallback";
+  reason: string;
+  freeShippingThreshold: number;
+  amountForFreeShipping?: number;
+  fallbackShippingCharge: number;
+  weightKg: number;
+  usedDefaultWeight: boolean;
+  origin: {
+    city: string;
+    country: string;
+    countryCode: string;
+  };
+  destination: {
+    city: string;
+    country: string;
+    countryCode: string;
+    postalCode?: string;
+    resolvedName?: string;
+  };
+  cached?: boolean;
+}
+
 export const shippingApi = {
+  getCheckoutQuote: (body: {
+    destinationCountryCode?: string;
+    destinationCountry?: string;
+    destinationCity?: string;
+    destinationPostalCode?: string;
+    subtotal?: number;
+  }) =>
+    request<CheckoutShippingQuote>("/api/shipping/checkout-quote", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getOrderTracking: (orderId: string, refresh = false) => {
     const clean = String(orderId || "").trim().replace(/^#+/, "");
     return request<{

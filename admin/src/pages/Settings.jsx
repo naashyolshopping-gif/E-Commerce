@@ -596,15 +596,15 @@ export default function SettingsPage() {
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
               <div>
-                <div style={{ fontWeight: 600, fontSize: 15, color: "#0f172a" }}>Shipping Charges & Free Delivery</div>
-                <div style={{ fontSize: 13, color: "#64748b" }}>Standard base delivery fee and threshold for free shipping</div>
+                <div style={{ fontWeight: 600, fontSize: 15, color: "#0f172a" }}>Shipping Rate Calculator & Free Shipping</div>
+                <div style={{ fontSize: 13, color: "#64748b" }}>Orders at or above the threshold ship free; orders below it activate the live SkyNet shipping rate calculator</div>
               </div>
               <Toggle checked={shippingOn} onChange={setShippingOn} />
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 500, color: "#4b5563", marginBottom: 4 }}>
-                  Standard Base Delivery Charge (AED)
+                  Fallback Flat Shipping Charge (AED)
                 </label>
                 <input
                   type="number"
@@ -617,7 +617,7 @@ export default function SettingsPage() {
               </div>
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 500, color: "#4b5563", marginBottom: 4 }}>
-                  Free Delivery For Orders Above (AED)
+                  Free Shipping Threshold — FREE Delivery At & Above (AED)
                 </label>
                 <input
                   type="number"

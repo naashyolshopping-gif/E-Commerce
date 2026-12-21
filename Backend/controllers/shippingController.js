@@ -3,6 +3,9 @@ import mongoose from "mongoose";
 import Shipment from "../models/Shipment.js";
 import Order from "../models/Order.js";
 import Setting from "../models/Setting.js";
+import Cart from "../models/Cart.js";
+import Product from "../models/Product.js";
+import { resolveCheckoutShipping } from "../services/checkoutShippingService.js";
 import {
   SKYNET_SETTINGS_KEY,
   DEFAULT_DB_SETTINGS,
@@ -499,6 +502,68 @@ export const calculateInternationalRates = asyncHandler(async (req, res) => {
   } catch (err) {
     return sendShippingError(res, err);
   }
+});
+
+// ─────────────────────────────────────────────────────────────────
+// CUSTOMER: CHECKOUT LIVE SHIPPING RATE QUOTE (SkyNet + Free Threshold)
+// POST /api/shipping/checkout-quote
+// ─────────────────────────────────────────────────────────────────
+export const getCheckoutShippingQuote = asyncHandler(async (req, res) => {
+  const {
+    destinationCountryCode = "",
+    destinationCountry = "",
+    destinationCity = "",
+    destinationPostalCode = "",
+    subtotal: bodySubtotal,
+  } = req.body || {};
+
+  const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
+  const cartItems = [];
+  let itemsSubtotal = 0;
+
+  if (cart && Array.isArray(cart.items) && cart.items.length > 0) {
+    for (const line of cart.items) {
+      if (!line.product) continue;
+      const product =
+        typeof line.product === "object" && line.product._id
+          ? line.product
+          : await Product.findById(line.product);
+      if (!product || product.isActive === false) continue;
+
+      const variant =
+        (line.variantId && product.variants?.id?.(line.variantId)) ||
+        product.variants?.find((v) => v.sku === line.sku) ||
+        product.variants?.[0];
+      if (!variant || variant.isActive === false) continue;
+
+      const qty = Math.min(Number(line.quantity) || 1, Number(variant.currentStock) || Number(line.quantity) || 1);
+      if (qty < 1) continue;
+
+      itemsSubtotal += (Number(variant.sellingPrice) || 0) * qty;
+      cartItems.push({
+        quantity: qty,
+        product,
+        variant,
+      });
+    }
+  } else if (Number(bodySubtotal) > 0) {
+    itemsSubtotal = Number(bodySubtotal);
+  }
+
+  const quote = await resolveCheckoutShipping({
+    itemsSubtotal,
+    cartItems,
+    destinationCountryCode,
+    destinationCountry,
+    destinationCity,
+    destinationPostalCode,
+  });
+
+  res.json({
+    success: true,
+    itemsSubtotal: Math.round(itemsSubtotal * 100) / 100,
+    ...quote,
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────

@@ -11,6 +11,8 @@ import { logTransaction } from "./transactionController.js";
 import { rewardReferrer, getStoredReferralSettings } from "./referralController.js";
 import { sendOrderConfirmation } from "../utils/whatsappService.js";
 import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
+import { resolveCheckoutShipping } from "../services/checkoutShippingService.js";
+import Address from "../models/Address.js";
 
 const triggerOrderConfirmationWhatsApp = (orderId) => {
   Order.findById(orderId)
@@ -224,7 +226,7 @@ export const createPaymentIntent = asyncHandler(async (req, res) => {
 // @route   POST /api/payments/create-intent-cart
 // @access  Private
 export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
-  const { couponCode, useReferralPoints, referralPointsToUse, productReferrals } = req.body;
+  const { couponCode, useReferralPoints, referralPointsToUse, productReferrals, address, addressId } = req.body;
 
   const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
   if (!cart || !cart.items.length) {
@@ -233,19 +235,26 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
   }
 
   let itemsSubtotal = 0;
+  const cartItemsForShipping = [];
   for (const line of cart.items) {
     if (!line.product) continue;
     const product = await Product.findById(line.product._id);
     if (!product || !product.isActive) continue;
 
     const variant = (line.variantId && product.variants.id(line.variantId)) ||
-      product.variants.find((v) => v.sku === line.sku);
+      product.variants.find((v) => v.sku === line.sku) ||
+      product.variants[0];
     if (!variant || !variant.isActive) continue;
 
     const qty = Math.min(line.quantity, variant.currentStock);
     if (qty < 1) continue;
 
     itemsSubtotal += variant.sellingPrice * qty;
+    cartItemsForShipping.push({
+      quantity: qty,
+      product,
+      variant,
+    });
   }
 
   if (itemsSubtotal === 0) {
@@ -267,17 +276,34 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
     }
   }
 
-  const shippingOnSetting = await Setting.findOne({ key: "shippingOn" }).lean();
-  const shippingChargeSetting = await Setting.findOne({ key: "shippingCharge" }).lean();
-  const freeShippingThresholdSetting = await Setting.findOne({ key: "freeShippingThreshold" }).lean();
+  let destAddr = address || {};
+  if (addressId && addressId !== "new" && !destAddr.countryCode && !destAddr.country) {
+    const saved = await Address.findOne({ _id: addressId, user: req.user._id }).lean();
+    if (saved) {
+      destAddr = {
+        country: saved.country || "",
+        countryCode: saved.countryCode || "",
+        city: saved.city || "",
+        pincode: saved.pincode || "",
+      };
+    }
+  }
 
-  const shippingEnabled = shippingOnSetting?.value !== false;
-  const configuredShippingCharge = shippingChargeSetting ? Math.max(0, Number(shippingChargeSetting.value) || 0) : 10;
-  const configuredFreeThreshold = freeShippingThresholdSetting ? Math.max(0, Number(freeShippingThresholdSetting.value) || 0) : 100;
+  const shippingQuote = await resolveCheckoutShipping({
+    itemsSubtotal,
+    cartItems: cartItemsForShipping,
+    destinationCountryCode: destAddr.countryCode || "",
+    destinationCountry: destAddr.country || "",
+    destinationCity: destAddr.city || "",
+    destinationPostalCode: destAddr.pincode || "",
+  });
 
-  const shipping = shippingEnabled
-    ? (configuredFreeThreshold > 0 && itemsSubtotal >= configuredFreeThreshold ? 0 : configuredShippingCharge)
-    : 0;
+  if (shippingQuote.isActivated && shippingQuote.needsCountry) {
+    res.status(400);
+    throw new Error("Please select your destination country before proceeding to payment");
+  }
+
+  const shipping = Math.max(0, Number(shippingQuote.shippingFee) || 0);
 
   let customerDiscount = 0;
   try {
@@ -383,6 +409,7 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     totalAmount,
+    shippingFee: shipping,
   });
 });
 

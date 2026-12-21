@@ -13,6 +13,7 @@ import {
   bookAdminShipmentCollection,
   cancelAdminShipment,
   calculateInternationalRates,
+  getCheckoutShippingQuote,
   getAdminShippingQueue,
   getAdminSkyNetSettings,
   updateAdminSkyNetSettings,
@@ -51,6 +52,7 @@ export const customerShippingRouter = express.Router();
 customerShippingRouter.use(protect, shippingRateLimiter);
 customerShippingRouter.get("/orders/:orderId/tracking", getCustomerOrderShipmentTracking);
 customerShippingRouter.post("/rates", calculateInternationalRates);
+customerShippingRouter.post("/checkout-quote", getCheckoutShippingQuote);
 
 export default { adminShippingRouter, customerShippingRouter };
 

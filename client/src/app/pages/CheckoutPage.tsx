@@ -8,12 +8,12 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Checkbox } from "../components/ui/checkbox";
-import { Package, Truck, CheckCircle2, Tag, Check, X, MapPin, Building2, Briefcase, Home, ChevronDown, Lock, Shield } from "lucide-react";
+import { Package, Truck, CheckCircle2, Tag, Check, X, MapPin, Building2, Briefcase, Home, ChevronDown, Lock, Shield, Globe, Calculator, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { PaymentGateway } from "../components/PaymentGateway";
 import { useCart } from "../contexts/CartContext";
 import { useAuth } from "../contexts/AuthContext";
-import { paymentsApi, ordersApi, addressesApi, settingsApi, couponsApi, referralsApi } from "@/services/api";
+import { paymentsApi, ordersApi, addressesApi, settingsApi, couponsApi, referralsApi, shippingApi, CheckoutShippingQuote } from "@/services/api";
 import { COUNTRIES, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
 import { StripePaymentModal } from "../components/StripePaymentModal";
 
@@ -50,6 +50,24 @@ export function CheckoutPage() {
   const [shippingCharge, setShippingCharge] = useState(10);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(100);
   const [taxRate, setTaxRate] = useState(0);
+  const [storeOrigin, setStoreOrigin] = useState({
+    city: "Sharjah",
+    country: "United Arab Emirates",
+    countryCode: "AE",
+  });
+
+  // First-order & saved-country tracking
+  const [isFirstOrder, setIsFirstOrder] = useState(false);
+  const [hasSavedCountry, setHasSavedCountry] = useState(false);
+  const [countryLoadedFromSaved, setCountryLoadedFromSaved] = useState(false);
+  const [addressesLoaded, setAddressesLoaded] = useState(false);
+
+  // Live Shipping Rate Calculator state
+  const [shippingQuote, setShippingQuote] = useState<CheckoutShippingQuote | null>(null);
+  const [isCalculatingShipping, setIsCalculatingShipping] = useState(false);
+  const [shippingQuoteError, setShippingQuoteError] = useState<string | null>(null);
+  const [shippingQuoteNonce, setShippingQuoteNonce] = useState(0);
+  const quoteRequestIdRef = useRef(0);
 
   // Stripe Modal state
   const [stripeModalOpen, setStripeModalOpen] = useState(false);
@@ -116,7 +134,23 @@ export function CheckoutPage() {
     return Math.round(sum * 100) / 100;
   }, [items, activeProductReferrals, referralSettings]);
 
-  const shipping = shippingOn ? (subtotal >= freeShippingThreshold ? 0 : shippingCharge) : 0;
+  // Standard Free Shipping rule: FREE when subtotal >= freeShippingThreshold;
+  // live shipping rate calculator activates when subtotal < freeShippingThreshold.
+  const isShippingCalculatorActive =
+    shippingOn &&
+    subtotal > 0 &&
+    (freeShippingThreshold > 0 ? subtotal < freeShippingThreshold : true);
+
+  const amountNeededForFreeShipping =
+    freeShippingThreshold > 0 && subtotal < freeShippingThreshold
+      ? Math.round((freeShippingThreshold - subtotal) * 100) / 100
+      : 0;
+
+  const shipping = isShippingCalculatorActive
+    ? (shippingQuote && !shippingQuote.needsCountry
+        ? Math.max(0, Number(shippingQuote.shippingFee) || 0)
+        : 0)
+    : 0;
   const codDeliveryCharge = paymentMethod === "cod"
     ? hasGlobalCodCharge ? codCharge : items.reduce((sum, item) => sum + (item.deliveryCharge || 0) * item.quantity, 0)
     : 0;
@@ -237,6 +271,14 @@ export function CheckoutPage() {
         if (settings.taxRate !== undefined) {
           setTaxRate(Math.max(0, Number(settings.taxRate) || 0));
         }
+        const sender = settings?.skynet_shipping_config?.sender;
+        if (sender && (sender.city || sender.country || sender.countryCode)) {
+          setStoreOrigin({
+            city: sender.city || "Sharjah",
+            country: sender.country || "United Arab Emirates",
+            countryCode: (sender.countryCode || "AE").toUpperCase(),
+          });
+        }
         const isRewardPointsOn = settings.rewardPointsEnabled !== false;
         setRewardPointsEnabled(isRewardPointsOn);
         if (!isRewardPointsOn) {
@@ -278,12 +320,19 @@ export function CheckoutPage() {
         setPhone(user.phone);
       }
 
-      // Fetch saved profile addresses Per Issues 22 & 40
-      addressesApi.list()
-        .then((items: any) => {
-          if (Array.isArray(items) && items.length > 0) {
-            setSavedAddresses(items);
-            const saved = items.find((a: any) => a.isDefault) || items[0];
+      // Fetch saved profile addresses & order history to detect first-order vs returning saved country
+      Promise.all([
+        addressesApi.list().catch(() => []),
+        ordersApi.myOrders().catch(() => []),
+      ])
+        .then(([addrList, ordersList]: [any, any]) => {
+          const priorOrdersCount = Array.isArray(ordersList) ? ordersList.length : 0;
+          const firstOrderFlag = priorOrdersCount === 0;
+          setIsFirstOrder(firstOrderFlag);
+
+          if (Array.isArray(addrList) && addrList.length > 0) {
+            setSavedAddresses(addrList);
+            const saved = addrList.find((a: any) => a.isDefault) || addrList[0];
             if (saved && (saved.street || saved.city || saved.state || saved.pincode)) {
               setSelectedAddressId(saved._id || "default");
               const parts = (saved.fullName || "").trim().split(/\s+/).filter(Boolean);
@@ -297,26 +346,53 @@ export function CheckoutPage() {
               setState(saved.state || "");
               setZip(saved.pincode || "");
               const savedCode = (saved.countryCode || getCountryCodeByName(saved.country) || "").toUpperCase();
+              const savedCountryName = saved.country || getCountryNameByCode(savedCode) || "";
               setCountryCode(savedCode);
-              setCountry(saved.country || getCountryNameByCode(savedCode) || "");
+              setCountry(savedCountryName);
               if (saved.type) setAddressType(saved.type);
+
+              if (savedCode) {
+                setHasSavedCountry(true);
+                setCountryLoadedFromSaved(true);
+              } else {
+                // Legacy saved address without a country: prompt customer once and auto-save on selection
+                setHasSavedCountry(false);
+                setCountryLoadedFromSaved(false);
+                setIsAddressOpen(true);
+              }
+              setAddressesLoaded(true);
               return;
             }
           }
+
+          // First order / no saved addresses yet: open shipping form and default to saving address + country
+          setSavedAddresses([]);
+          setSelectedAddressId("new");
+          setSaveAddressToProfile(true);
+          setHasSavedCountry(false);
+          setCountryLoadedFromSaved(false);
+          setIsAddressOpen(true);
           setAddress("");
           setCity("");
           setState("");
           setZip("");
           setCountry("");
           setCountryCode("");
+          setAddressesLoaded(true);
         })
         .catch(() => {
+          setIsFirstOrder(true);
+          setHasSavedCountry(false);
+          setCountryLoadedFromSaved(false);
+          setSaveAddressToProfile(true);
+          setIsAddressOpen(true);
           setAddress("");
           setCity("");
           setState("");
           setZip("");
           setCountry("");
           setCountryCode("");
+          setAddressesLoaded(true);
         });
     } else {
       setAddress("");
@@ -325,8 +401,137 @@ export function CheckoutPage() {
       setZip("");
       setCountry("");
       setCountryCode("");
+      setHasSavedCountry(false);
+      setCountryLoadedFromSaved(false);
+      setAddressesLoaded(true);
     }
   }, [user]);
+
+  // Live Shipping Rate Calculator effect:
+  // Only calls backend SkyNet quote when calculator is activated (subtotal > freeShippingThreshold) AND country is selected.
+  useEffect(() => {
+    if (!isShippingCalculatorActive) {
+      setShippingQuote(null);
+      setIsCalculatingShipping(false);
+      setShippingQuoteError(null);
+      return;
+    }
+
+    if (!user || !countryCode.trim()) {
+      setShippingQuote(null);
+      setIsCalculatingShipping(false);
+      setShippingQuoteError(null);
+      return;
+    }
+
+    const reqId = ++quoteRequestIdRef.current;
+    setIsCalculatingShipping(true);
+    setShippingQuoteError(null);
+
+    const timer = setTimeout(() => {
+      shippingApi
+        .getCheckoutQuote({
+          destinationCountryCode: countryCode.trim().toUpperCase(),
+          destinationCountry: country.trim() || getCountryNameByCode(countryCode),
+          destinationCity: city.trim(),
+          destinationPostalCode: zip.trim(),
+          subtotal,
+        })
+        .then((res) => {
+          if (quoteRequestIdRef.current !== reqId) return;
+          setShippingQuote(res);
+          if (res?.origin?.city || res?.origin?.countryCode) {
+            setStoreOrigin({
+              city: res.origin.city || "Sharjah",
+              country: res.origin.country || "United Arab Emirates",
+              countryCode: (res.origin.countryCode || "AE").toUpperCase(),
+            });
+          }
+        })
+        .catch((err: any) => {
+          if (quoteRequestIdRef.current !== reqId) return;
+          setShippingQuoteError(err?.message || "Could not fetch live shipping rate");
+          // Graceful client-side fallback matching server fallback rule
+          setShippingQuote({
+            shippingEnabled: true,
+            isActivated: true,
+            needsCountry: false,
+            isFreeShipping: shippingCharge <= 0,
+            shippingFee: shippingCharge,
+            currency: "AED",
+            baseAmount: shippingCharge,
+            surcharges: [],
+            serviceCode: "STANDARD",
+            serviceName: "Standard Shipping",
+            provider: "NAASHYOL Standard Delivery",
+            source: "fallback",
+            reason: "client_fallback",
+            freeShippingThreshold,
+            fallbackShippingCharge: shippingCharge,
+            weightKg: 0.5,
+            usedDefaultWeight: true,
+            origin: storeOrigin,
+            destination: {
+              city: city.trim(),
+              country: country.trim() || getCountryNameByCode(countryCode),
+              countryCode: countryCode.trim().toUpperCase(),
+            },
+          });
+        })
+        .finally(() => {
+          if (quoteRequestIdRef.current === reqId) {
+            setIsCalculatingShipping(false);
+          }
+        });
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [
+    isShippingCalculatorActive,
+    user,
+    countryCode,
+    country,
+    city,
+    zip,
+    subtotal,
+    items.length,
+    shippingCharge,
+    freeShippingThreshold,
+    shippingQuoteNonce,
+  ]);
+
+  const handleCountryChange = (code: string) => {
+    const normalizedCode = code.trim().toUpperCase();
+    const resolvedName = getCountryNameByCode(normalizedCode);
+    setCountryCode(normalizedCode);
+    setCountry(resolvedName);
+    setCountryLoadedFromSaved(false);
+
+    // If a saved address is currently selected and was missing a country (or customer updated it),
+    // automatically persist the country to that saved address so future checkouts auto-fetch it.
+    if (user && selectedAddressId && selectedAddressId !== "new" && normalizedCode) {
+      const targetAddr = savedAddresses.find((a: any) => (a._id || a.id) === selectedAddressId);
+      if (targetAddr && (!targetAddr.countryCode || targetAddr.countryCode.toUpperCase() !== normalizedCode)) {
+        addressesApi
+          .update(selectedAddressId, {
+            country: resolvedName,
+            countryCode: normalizedCode,
+          })
+          .then(() => {
+            setSavedAddresses((prev) =>
+              prev.map((a: any) =>
+                (a._id || a.id) === selectedAddressId
+                  ? { ...a, country: resolvedName, countryCode: normalizedCode }
+                  : a
+              )
+            );
+            setHasSavedCountry(true);
+            setCountryLoadedFromSaved(true);
+          })
+          .catch(() => {});
+      }
+    }
+  };
 
   const handleSelectSavedAddress = (addrId: string) => {
     setSelectedAddressId(addrId);
@@ -337,6 +542,9 @@ export function CheckoutPage() {
       setZip("");
       setCountry("");
       setCountryCode("");
+      setHasSavedCountry(false);
+      setCountryLoadedFromSaved(false);
+      setSaveAddressToProfile(true);
       setIsAddressOpen(true);
       return;
     }
@@ -355,6 +563,11 @@ export function CheckoutPage() {
       const foundCode = (found.countryCode || getCountryCodeByName(found.country) || "").toUpperCase();
       setCountryCode(foundCode);
       setCountry(found.country || getCountryNameByCode(foundCode) || "");
+      setHasSavedCountry(Boolean(foundCode));
+      setCountryLoadedFromSaved(Boolean(foundCode));
+      if (!foundCode) {
+        setIsAddressOpen(true);
+      }
       if (found.type) setAddressType(found.type);
     }
   };
@@ -378,6 +591,10 @@ export function CheckoutPage() {
     if (!countryCode.trim()) {
       setIsAddressOpen(true);
       toast.error("Please select your destination country");
+      return false;
+    }
+    if (isShippingCalculatorActive && isCalculatingShipping) {
+      toast.info("Calculating live shipping rate for your country, please wait a moment...");
       return false;
     }
     if (!phone.trim()) {
@@ -404,20 +621,36 @@ export function CheckoutPage() {
 
     setIsProcessing(true);
     try {
-      if (user && saveAddressToProfile && selectedAddressId === "new") {
-        addressesApi.add({
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          fullName: `${firstName.trim()} ${lastName.trim()}`.trim(),
-          phone,
-          street: address,
-          city,
-          state,
-          pincode: zip,
-          country: country || getCountryNameByCode(countryCode),
-          countryCode: countryCode.trim().toUpperCase(),
-          type: addressType,
-        }).catch(() => {});
+      let resolvedAddressId = selectedAddressId !== "new" ? selectedAddressId : undefined;
+      const shouldAutoSaveAddress =
+        user &&
+        selectedAddressId === "new" &&
+        (saveAddressToProfile || savedAddresses.length === 0 || isFirstOrder);
+
+      if (shouldAutoSaveAddress) {
+        try {
+          const createdAddr: any = await addressesApi.add({
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+            fullName: `${firstName.trim()} ${lastName.trim()}`.trim(),
+            phone,
+            street: address,
+            city,
+            state,
+            pincode: zip,
+            country: country || getCountryNameByCode(countryCode),
+            countryCode: countryCode.trim().toUpperCase(),
+            type: addressType,
+            isDefault: savedAddresses.length === 0,
+          });
+          if (createdAddr?._id) {
+            resolvedAddressId = createdAddr._id;
+            setSelectedAddressId(createdAddr._id);
+            setSavedAddresses((prev) => [createdAddr, ...prev]);
+            setHasSavedCountry(true);
+            setCountryLoadedFromSaved(true);
+          }
+        } catch {}
       }
 
       const finalMethod = paymentData.method || paymentMethod || "card";
@@ -428,7 +661,14 @@ export function CheckoutPage() {
             appliedCoupon?.code,
             useReferralPoints && pointsToUse > 0,
             pointsToUse,
-            activeProductReferrals
+            activeProductReferrals,
+            {
+              country: country || getCountryNameByCode(countryCode),
+              countryCode: countryCode.trim().toUpperCase(),
+              city: city.trim(),
+              pincode: zip.trim(),
+            },
+            resolvedAddressId
           );
           setStripeClientSecret(intentData.clientSecret);
           setStripeOrderId(null);
@@ -444,6 +684,8 @@ export function CheckoutPage() {
       const productReferrals: Record<string, string> = { ...activeProductReferrals };
 
       const orderData = {
+        addressId: resolvedAddressId,
+        addressType,
         couponCode: appliedCoupon?.code || undefined,
         productReferrals,
         useReferralPoints: useReferralPoints && pointsToUse > 0,
@@ -695,6 +937,173 @@ export function CheckoutPage() {
     );
   };
 
+  const renderShippingCalculatorBlock = () => {
+    const destCountryName = country.trim() || getCountryNameByCode(countryCode) || "";
+    const originText = `${storeOrigin.city}, ${storeOrigin.countryCode}`;
+
+    // Calculator NOT activated (within free shipping limit or shipping disabled)
+    if (!isShippingCalculatorActive) {
+      return (
+        <div className="p-3 bg-emerald-50/80 dark:bg-emerald-950/25 rounded-xl border border-emerald-500/30 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Truck className="size-3.5 text-emerald-500 shrink-0" />
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">
+                Free Shipping Applied
+              </span>
+            </div>
+            <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+              FREE
+            </span>
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-snug">
+            {shippingOn && freeShippingThreshold > 0
+              ? `Your order qualifies for FREE shipping (orders AED ${freeShippingThreshold.toFixed(2)} and above).`
+              : "Shipping charges are currently waived for your order."}
+          </p>
+          {countryCode && (
+            <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
+              <span className="flex items-center gap-1 truncate">
+                <Globe className="size-3 shrink-0 text-emerald-500" />
+                <span className="truncate">
+                  {originText} → {destCountryName} ({countryCode})
+                </span>
+              </span>
+              {countryLoadedFromSaved && (
+                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                  Saved
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // Calculator ACTIVATED (subtotal > freeShippingThreshold)
+    return (
+      <div className="p-3 bg-muted/40 dark:bg-muted/20 rounded-xl border border-[var(--primary-color)]/35 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Calculator className="size-3.5 text-[var(--primary-color)] shrink-0" />
+            <span className="text-[11px] font-bold text-foreground uppercase tracking-wider truncate">
+              Shipping Rate Calculator
+            </span>
+          </div>
+          {isCalculatingShipping ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--primary-color)] shrink-0">
+              <Loader2 className="size-3 animate-spin" />
+              Calculating...
+            </span>
+          ) : shippingQuote?.source === "skynet" ? (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--primary-color)]/15 text-[var(--primary-color)] shrink-0">
+              SkyNet Live Rate
+            </span>
+          ) : shippingQuote?.source === "fallback" ? (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground shrink-0">
+              Standard Rate
+            </span>
+          ) : (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+              Country Needed
+            </span>
+          )}
+        </div>
+
+        {/* Route summary: Naashyol Origin -> Customer Country */}
+        <div className="flex items-center justify-between gap-2 text-[11px] bg-background/70 px-2.5 py-2 rounded-lg border border-border/70">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Globe className="size-3.5 text-[var(--primary-color)] shrink-0" />
+            <span className="font-medium text-foreground truncate">
+              {originText}
+            </span>
+            <span className="text-muted-foreground">→</span>
+            <span className={`font-semibold truncate ${countryCode ? "text-foreground" : "text-amber-500"}`}>
+              {countryCode ? `${destCountryName} (${countryCode})` : "Select country"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {countryCode && countryLoadedFromSaved && (
+              <span className="text-[10px] font-semibold text-emerald-500">
+                Saved
+              </span>
+            )}
+            {countryCode && !isCalculatingShipping && (
+              <button
+                type="button"
+                onClick={() => setShippingQuoteNonce((n) => n + 1)}
+                title="Recalculate shipping rate"
+                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              >
+                <RefreshCw className="size-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsAddressOpen(true)}
+              className="text-[10px] font-semibold text-[var(--primary-color)] hover:underline cursor-pointer"
+            >
+              {countryCode ? "Change" : "Set"}
+            </button>
+          </div>
+        </div>
+
+        {/* Inline Country selector when customer hasn't selected/saved a country yet (first order or legacy address) */}
+        {addressesLoaded && !countryCode && (
+          <div className="space-y-1">
+            <select
+              value={countryCode}
+              onChange={(e) => handleCountryChange(e.target.value)}
+              className="w-full h-9 px-2.5 text-xs rounded-lg border border-amber-500/60 bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/35 cursor-pointer"
+            >
+              <option value="">Select your destination country *</option>
+              {COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </select>
+            <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
+              Select your country once — it will be saved with your address and auto-filled on future orders.
+            </p>
+          </div>
+        )}
+
+        {/* Calculated Shipping Rate Details */}
+        {countryCode && !isCalculatingShipping && shippingQuote && !shippingQuote.needsCountry && (
+          <div className="space-y-1 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground truncate">
+                {shippingQuote.serviceName || "Express Delivery"}
+                {shippingQuote.weightKg ? ` · ${shippingQuote.weightKg} kg` : ""}
+              </span>
+              <span className="font-bold text-foreground tabular-nums shrink-0">
+                AED {shipping.toFixed(2)}
+              </span>
+            </div>
+            {Array.isArray(shippingQuote.surcharges) && shippingQuote.surcharges.length > 0 && (
+              <p className="text-[10px] text-muted-foreground">
+                Base AED {Number(shippingQuote.baseAmount || 0).toFixed(2)}
+                {shippingQuote.surcharges.map((s) => ` + ${s.name || s.code} AED ${Number(s.amount || 0).toFixed(2)}`).join("")}
+              </p>
+            )}
+            {shippingQuoteError && (
+              <p className="text-[10px] text-muted-foreground">
+                Live carrier rate temporarily unavailable; applied standard shipping rate.
+              </p>
+            )}
+          </div>
+        )}
+
+        {amountNeededForFreeShipping > 0 && (
+          <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium pt-0.5 border-t border-border/60">
+            Add AED {amountNeededForFreeShipping.toFixed(2)} more to unlock FREE shipping (orders AED {freeShippingThreshold.toFixed(2)}+).
+          </p>
+        )}
+      </div>
+    );
+  };
+
   const renderPriceBreakdown = () => (
     <div className="space-y-2.5 text-xs sm:text-[13px]">
       <div className="flex items-center justify-between text-muted-foreground">
@@ -723,9 +1132,28 @@ export function CheckoutPage() {
         </div>
       )}
       <div className="flex items-center justify-between text-muted-foreground">
-        <span>Shipping</span>
-        <span className={`font-semibold tabular-nums ${shipping === 0 ? "text-emerald-500" : "text-foreground"}`}>
-          {shipping === 0 ? "FREE" : `AED ${shipping.toFixed(2)}`}
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span>Shipping</span>
+          {isShippingCalculatorActive && countryCode && (
+            <span className="text-[10px] text-muted-foreground/80 truncate">
+              ({storeOrigin.countryCode} → {countryCode})
+            </span>
+          )}
+        </span>
+        <span className={`font-semibold tabular-nums ${
+          !isShippingCalculatorActive || (!isCalculatingShipping && countryCode && shipping === 0)
+            ? "text-emerald-500"
+            : "text-foreground"
+        }`}>
+          {!isShippingCalculatorActive
+            ? "FREE"
+            : !countryCode
+            ? "Select Country"
+            : isCalculatingShipping
+            ? "Calculating..."
+            : shipping === 0
+            ? "FREE"
+            : `AED ${shipping.toFixed(2)}`}
         </span>
       </div>
       {paymentMethod === "cod" && (
@@ -961,16 +1389,28 @@ export function CheckoutPage() {
                     />
                   </div>
                   <div className="space-y-1.5 md:col-span-2 min-w-0">
-                    <Label htmlFor="country" className="text-xs font-medium text-foreground/90">Country *</Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="country" className="text-xs font-medium text-foreground/90">
+                        Country *
+                      </Label>
+                      {countryLoadedFromSaved && countryCode ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <Check className="size-3" />
+                          Auto-filled from saved address
+                        </span>
+                      ) : (isFirstOrder || !hasSavedCountry) ? (
+                        <span className="text-[10px] font-semibold text-[var(--primary-color)]">
+                          Will be saved for future orders
+                        </span>
+                      ) : null}
+                    </div>
                     <select
                       id="country"
                       value={countryCode}
-                      onChange={(e) => {
-                        const code = e.target.value;
-                        setCountryCode(code);
-                        setCountry(getCountryNameByCode(code));
-                      }}
-                      className="w-full h-11 md:h-10 px-3 text-sm md:text-[13px] rounded-lg border border-border/80 bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] transition-colors duration-150 cursor-pointer"
+                      onChange={(e) => handleCountryChange(e.target.value)}
+                      className={`w-full h-11 md:h-10 px-3 text-sm md:text-[13px] rounded-lg border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] transition-colors duration-150 cursor-pointer ${
+                        !countryCode ? "border-amber-500/70" : "border-border/80"
+                      }`}
                     >
                       <option value="">Select destination country</option>
                       {COUNTRIES.map((c) => (
@@ -1042,8 +1482,9 @@ export function CheckoutPage() {
                 )}
               </Card>
 
-              {/* 3. MOBILE / TABLET Coupon & Referral Points (< lg) */}
+              {/* 3. MOBILE / TABLET Shipping Calculator, Coupon & Referral Points (< lg) */}
               <Card className="gap-0 p-4 border border-border/80 shadow-sm rounded-2xl bg-card space-y-3">
+                {renderShippingCalculatorBlock()}
                 {renderCouponBlock()}
                 {renderReferralPointsBlock()}
               </Card>
@@ -1092,6 +1533,7 @@ export function CheckoutPage() {
                 {renderOrderItemsList()}
 
                 <div className="space-y-3 pt-1">
+                  {renderShippingCalculatorBlock()}
                   {renderCouponBlock()}
                   {renderReferralPointsBlock()}
                 </div>
@@ -1163,6 +1605,8 @@ export function CheckoutPage() {
             const productReferrals: Record<string, string> = { ...activeProductReferrals };
 
             const orderData = {
+              addressId: selectedAddressId !== "new" ? selectedAddressId : undefined,
+              addressType,
               couponCode: appliedCoupon?.code || undefined,
               productReferrals,
               useReferralPoints: useReferralPoints && pointsToUse > 0,

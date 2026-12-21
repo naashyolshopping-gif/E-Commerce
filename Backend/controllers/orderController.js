@@ -30,6 +30,8 @@ import {
 } from "../services/realtimeService.js";
 import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
 import { resolveIsoCountryCode } from "../modules/shipping/skynet/utils/validation.js";
+import { resolveCheckoutShipping } from "../services/checkoutShippingService.js";
+import Address from "../models/Address.js";
 
 const deductInventoryStock = async (product, sku, qty, reason = "Product sale (Order placed)") => {
   try {
@@ -205,14 +207,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     throw new Error("Cart is empty");
   }
 
-  const shippingOnSetting = await Setting.findOne({ key: "shippingOn" }).lean();
-  const shippingChargeSetting = await Setting.findOne({ key: "shippingCharge" }).lean();
-  const freeShippingThresholdSetting = await Setting.findOne({ key: "freeShippingThreshold" }).lean();
   const taxRateSetting = await Setting.findOne({ key: "taxRate" }).lean();
-
-  const shippingEnabled = shippingOnSetting?.value !== false;
-  const configuredShippingCharge = shippingChargeSetting ? Math.max(0, Number(shippingChargeSetting.value) || 0) : 10;
-  const configuredFreeThreshold = freeShippingThresholdSetting ? Math.max(0, Number(freeShippingThresholdSetting.value) || 0) : 100;
   const taxRate = taxRateSetting ? Math.max(0, Number(taxRateSetting.value) || 0) : 0;
 
   const items = [];
@@ -300,9 +295,21 @@ export const createOrder = asyncHandler(async (req, res) => {
     throw new Error("No valid items in cart");
   }
 
-  const baseShippingFee = shippingEnabled
-    ? (itemsSubtotal >= configuredFreeThreshold ? 0 : configuredShippingCharge)
-    : 0;
+  const shippingQuote = await resolveCheckoutShipping({
+    itemsSubtotal,
+    cartItems: items,
+    destinationCountryCode: shippingAddress.countryCode,
+    destinationCountry: shippingAddress.country,
+    destinationCity: shippingAddress.city,
+    destinationPostalCode: shippingAddress.pincode,
+  });
+
+  if (shippingQuote.isActivated && shippingQuote.needsCountry) {
+    res.status(400);
+    throw new Error("Destination country is required to calculate shipping charges");
+  }
+
+  const baseShippingFee = Math.max(0, Number(shippingQuote.shippingFee) || 0);
 
   const codDeliveryCharge = paymentMethod === "cod"
     ? (hasGlobalCodCharge ? configuredCodCharge : itemCodChargeSum)
@@ -526,6 +533,55 @@ export const createOrder = asyncHandler(async (req, res) => {
 
   // Mark customer as verified once they make at least one purchase
   await User.findByIdAndUpdate(req.user._id, { isVerified: true });
+
+  // Persist customer's destination country along with their saved addresses on first order
+  // or backfill missing country on an existing saved address so future checkouts auto-fetch it.
+  try {
+    const resolvedCountry = String(shippingAddress.country || "").trim();
+    const resolvedCountryCode = String(shippingAddress.countryCode || "").trim().toUpperCase();
+    if (resolvedCountry || resolvedCountryCode) {
+      const existingAddresses = await Address.find({ user: req.user._id });
+      if (existingAddresses.length === 0) {
+        const nameParts = String(shippingAddress.fullName || "").trim().split(/\s+/).filter(Boolean);
+        await Address.create({
+          user: req.user._id,
+          firstName: nameParts[0] || "",
+          lastName: nameParts.slice(1).join(" ") || "",
+          fullName: shippingAddress.fullName,
+          phone: shippingAddress.phone,
+          street: shippingAddress.street,
+          city: shippingAddress.city,
+          state: shippingAddress.state,
+          pincode: shippingAddress.pincode,
+          country: resolvedCountry,
+          countryCode: resolvedCountryCode,
+          type: ["Home", "Office", "Commercial", "Other"].includes(req.body.addressType)
+            ? req.body.addressType
+            : "Home",
+          isDefault: true,
+        });
+      } else {
+        const matchedAddr =
+          (addressId && addressId !== "new"
+            ? existingAddresses.find((a) => String(a._id) === String(addressId))
+            : null) ||
+          existingAddresses.find(
+            (a) =>
+              String(a.street || "").trim().toLowerCase() === String(shippingAddress.street || "").trim().toLowerCase() &&
+              String(a.city || "").trim().toLowerCase() === String(shippingAddress.city || "").trim().toLowerCase() &&
+              String(a.pincode || "").trim().toLowerCase() === String(shippingAddress.pincode || "").trim().toLowerCase()
+          );
+
+        if (matchedAddr && (!matchedAddr.countryCode || !matchedAddr.country)) {
+          matchedAddr.country = resolvedCountry || matchedAddr.country;
+          matchedAddr.countryCode = resolvedCountryCode || matchedAddr.countryCode;
+          await matchedAddr.save();
+        }
+      }
+    }
+  } catch (addrSyncErr) {
+    console.error("Non-fatal saved address country sync error:", addrSyncErr);
+  }
 
   if (initialPaymentStatus === "paid") {
     await logTransaction(
