@@ -9,7 +9,7 @@ import { Separator } from "../components/ui/separator";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { toast } from "sonner";
 import Link from "next/link";
-import { returnsApi, cmsApi, uploadApi } from "../../services/api";
+import { returnsApi, cmsApi, uploadApi, shippingApi } from "../../services/api";
 import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 import { useSocket } from "../contexts/SocketContext";
 import { SOCKET_EVENTS } from "../../constants/socketEvents";
@@ -38,6 +38,8 @@ export function ReturnsRefundsPage() {
   const [trackQuery, setTrackQuery] = useState("");
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackedReturn, setTrackedReturn] = useState<any>(null);
+  const [trackedReturnShipment, setTrackedReturnShipment] = useState<any>(null);
+  const [refreshingCourier, setRefreshingCourier] = useState(false);
   const [trackError, setTrackError] = useState("");
   const [myReturns, setMyReturns] = useState<any[]>([]);
   const [myReturnsLoading, setMyReturnsLoading] = useState(false);
@@ -215,11 +217,26 @@ export function ReturnsRefundsPage() {
     setTrackingLoading(true);
     setTrackError("");
     setTrackedReturn(null);
+    setTrackedReturnShipment(null);
 
     try {
       const res = await returnsApi.track(q);
       if (res && res._id) {
         setTrackedReturn(res);
+        if (res.shipment) {
+          setTrackedReturnShipment(res.shipment);
+        }
+        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        if (token) {
+          shippingApi
+            .getReturnTracking(res._id, false)
+            .then((shipRes) => {
+              if (shipRes?.hasShipment && shipRes.shipment) {
+                setTrackedReturnShipment(shipRes.shipment);
+              }
+            })
+            .catch(() => {});
+        }
       } else {
         setTrackError(`No return record found for "${q}". Please check your ID and try again.`);
       }
@@ -227,6 +244,24 @@ export function ReturnsRefundsPage() {
       setTrackError(err.message || `No return found for "${q}"`);
     } finally {
       setTrackingLoading(false);
+    }
+  };
+
+  const handleRefreshReturnCourier = async () => {
+    if (!trackedReturn?._id) return;
+    setRefreshingCourier(true);
+    try {
+      const shipRes = await shippingApi.getReturnTracking(trackedReturn._id, true);
+      if (shipRes?.hasShipment && shipRes.shipment) {
+        setTrackedReturnShipment(shipRes.shipment);
+        toast.success("Return courier tracking synced with SkyNet");
+      } else {
+        toast.info("Return pickup has not been booked with SkyNet yet");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Unable to refresh SkyNet return tracking");
+    } finally {
+      setRefreshingCourier(false);
     }
   };
 
@@ -471,14 +506,59 @@ export function ReturnsRefundsPage() {
                       {trackedReturn.refundMethod && (
                         <span className="text-gray-500">via {trackedReturn.refundMethod}</span>
                       )}
-                      {trackedReturn.tracking && (
+                      {(trackedReturnShipment?.awbNumber || trackedReturn.tracking) && (
                         <span className="font-mono bg-gray-100 dark:bg-muted px-2 py-0.5 rounded text-gray-700 dark:text-gray-300">
-                          Tracking: {trackedReturn.tracking}
+                          SkyNet AWB: {trackedReturnShipment?.awbNumber || trackedReturn.tracking}
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
+
+                {/* Live SkyNet UAE Return Pickup Courier Card */}
+                {(trackedReturnShipment?.awbNumber || trackedReturn.shipment?.awbNumber) && (
+                  <div className="mb-4 p-3.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/50 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Truck className="size-4 text-blue-600 dark:text-blue-400" />
+                        <span className="font-semibold text-blue-900 dark:text-blue-200">
+                          SkyNet UAE Return Pickup ({trackedReturnShipment?.serviceCode || trackedReturn.shipment?.serviceCode || "EDOR"})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRefreshReturnCourier}
+                        disabled={refreshingCourier}
+                        className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {refreshingCourier ? "Syncing..." : "Refresh Live Tracking"}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-blue-900/90 dark:text-blue-200/90">
+                      <span>
+                        AWB: <strong className="font-mono">{trackedReturnShipment?.awbNumber || trackedReturn.shipment?.awbNumber}</strong>
+                      </span>
+                      <span>
+                        Courier Status: <strong>{trackedReturnShipment?.deliveryStatus || trackedReturn.shipment?.shipmentStatus || trackedReturn.deliveryStatus}</strong>
+                      </span>
+                    </div>
+                    {Array.isArray(trackedReturnShipment?.trackingHistory) && trackedReturnShipment.trackingHistory.length > 0 && (
+                      <div className="pt-2 border-t border-blue-200/70 dark:border-blue-800/60 space-y-1">
+                        {trackedReturnShipment.trackingHistory.slice(-3).reverse().map((ev: any, idx: number) => (
+                          <div key={idx} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-blue-950 dark:text-blue-100">
+                              <strong>{ev.status || ev.normalizedStatus}</strong> — {ev.description || ev.providerDescription}
+                              {ev.location ? ` (${ev.location})` : ""}
+                            </span>
+                            <span className="text-[10px] text-blue-700/80 dark:text-blue-300/80 shrink-0">
+                              {ev.eventAt ? new Date(ev.eventAt).toLocaleString() : ""}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Progress Steps */}
                 <div className="bg-gray-50 dark:bg-card/60 rounded-lg p-4 border border-transparent dark:border-border">

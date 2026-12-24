@@ -7,7 +7,9 @@ import { getSkyNetRuntimeConfig } from "../client/endpoint.config.js";
 import {
   isOrderEligibleForBooking,
   findOrderByIdOrNumber,
+  findReturnByIdOrCode,
   ensureShipmentForOrder,
+  ensureShipmentForReturn,
   executeSkyNetShipmentBooking,
   reconcileShipmentWithSkyNet,
 } from "../services/shipment.service.js";
@@ -68,6 +70,8 @@ export const enqueueShipmentBookingForOrder = async (
         nextRunAt: new Date(),
         payload: { trigger },
       });
+      // Kick queue immediately instead of waiting for the next 5s polling tick
+      processShipmentQueueTick().catch(() => {});
       return { enqueued: true, job, shipment };
     } catch (dupErr) {
       if (dupErr?.code === 11000) {
@@ -79,6 +83,73 @@ export const enqueueShipmentBookingForOrder = async (
   } catch (err) {
     console.error("Non-fatal enqueueShipmentBookingForOrder error:", redactSensitiveData(err?.message || err));
     return { enqueued: false, error: redactSensitiveData(err?.message || "Enqueue failed") };
+  }
+};
+
+/**
+ * Non-blocking hook called when a return request is approved (or force-returned).
+ * Safely creates a UAE domestic return pickup Shipment (EDOR) & durable ShipmentJob.
+ */
+export const enqueueReturnShipmentBooking = async (
+  returnId,
+  { trigger = "return_approved", force = false, actor = null } = {}
+) => {
+  try {
+    const cfg = await getSkyNetRuntimeConfig();
+    if (!force && (!cfg.enabled || !cfg.autoBookingEnabled)) {
+      return { enqueued: false, reason: "SkyNet auto-booking disabled" };
+    }
+
+    const returnDoc = await findReturnByIdOrCode(returnId);
+    if (!returnDoc) {
+      return { enqueued: false, reason: "Return not found" };
+    }
+    const status = String(returnDoc.status || "").toLowerCase();
+    // Always enforce admin verification & approval gate (even when force=true)
+    if (status !== "approved" && !returnDoc.isForce) {
+      return {
+        enqueued: false,
+        reason: `Return status "${status}" requires admin verification and approval before SkyNet pickup booking`,
+      };
+    }
+
+    const { shipment } = await ensureShipmentForReturn(returnDoc._id, { actor });
+
+    if (shipment.bookingStatus === "booked") {
+      return { enqueued: false, reason: "Return pickup already booked", shipment };
+    }
+    if (shipment.bookingStatus === "unknown") {
+      return {
+        enqueued: false,
+        reason: "Return shipment is in Booking Unknown state; reconcile before retrying",
+        shipment,
+      };
+    }
+
+    const idempotencyKey = `book-ret:${shipment._id}:${shipment.bookingAttempts?.length || 0}`;
+    try {
+      const job = await ShipmentJob.create({
+        jobType: "book_shipment",
+        shipment: shipment._id,
+        order: shipment.order,
+        idempotencyKey,
+        status: "pending",
+        maxAttempts: 1,
+        nextRunAt: new Date(),
+        payload: { trigger, shipmentType: "return", returnOrderId: String(returnDoc._id) },
+      });
+      processShipmentQueueTick().catch(() => {});
+      return { enqueued: true, job, shipment };
+    } catch (dupErr) {
+      if (dupErr?.code === 11000) {
+        const existingJob = await ShipmentJob.findOne({ idempotencyKey });
+        return { enqueued: false, duplicate: true, job: existingJob, shipment };
+      }
+      throw dupErr;
+    }
+  } catch (err) {
+    console.error("Non-fatal enqueueReturnShipmentBooking error:", redactSensitiveData(err?.message || err));
+    return { enqueued: false, error: redactSensitiveData(err?.message || "Return enqueue failed") };
   }
 };
 
@@ -263,6 +334,17 @@ export const getQueueMonitoringStats = async () => {
 export const startShipmentWorker = async () => {
   if (pollTimer) return;
   try {
+    // One-time safe migration: drop legacy order-only unique index so an order can hold both outbound + return shipments
+    try {
+      const existingIndexes = await Shipment.collection.indexes();
+      const legacyIdx = existingIndexes.find((i) => i.name === "unique_active_shipment_per_order_provider");
+      if (legacyIdx) {
+        await Shipment.collection.dropIndex("unique_active_shipment_per_order_provider");
+        await Shipment.syncIndexes();
+        console.log("📦 Migrated Shipment unique index to support separate outbound + return shipments per order");
+      }
+    } catch (_) {}
+
     const rec = await recoverStaleShipmentJobs();
     if (rec.recoveredUnknown > 0 || rec.requeuedSafe > 0) {
       console.log(

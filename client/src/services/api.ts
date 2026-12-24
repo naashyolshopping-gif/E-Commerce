@@ -323,7 +323,7 @@ export const paymentsApi = {
     useReferralPoints?: boolean,
     referralPointsToUse?: number,
     productReferrals?: Record<string, string>,
-    address?: { country?: string; countryCode?: string; city?: string; pincode?: string },
+    address?: { country?: string; countryCode?: string; city?: string; state?: string; pincode?: string },
     addressId?: string
   ) =>
     request<{ clientSecret: string; paymentIntentId: string; totalAmount: number; shippingFee?: number }>(
@@ -487,6 +487,7 @@ export const shippingApi = {
     destinationCountryCode?: string;
     destinationCountry?: string;
     destinationCity?: string;
+    destinationState?: string;
     destinationPostalCode?: string;
     subtotal?: number;
   }) =>
@@ -520,5 +521,35 @@ export const shippingApi = {
         }>;
       } | null;
     }>(`/api/shipping/orders/${encodeURIComponent(clean)}/tracking${refresh ? "?refresh=true" : ""}`);
+  },
+  getReturnTracking: (returnId: string, refresh = false) => {
+    const clean = String(returnId || "").trim().replace(/^#+/, "");
+    return request<{
+      success: boolean;
+      hasShipment: boolean;
+      returnId: string;
+      orderNumber?: string;
+      shipment: {
+        shipmentType: "return";
+        courierProvider: string;
+        serviceCode: string;
+        serviceName: string;
+        awbNumber: string;
+        bookingStatus: string;
+        deliveryStatus: string;
+        pickupCity: string;
+        warehouseCity: string;
+        collectionScheduledDate?: string;
+        estimatedDeliveryAt: string | null;
+        deliveredAt: string | null;
+        lastTrackedAt: string | null;
+        trackingHistory: Array<{
+          status: string;
+          description: string;
+          location: string;
+          eventAt: string;
+        }>;
+      } | null;
+    }>(`/api/shipping/returns/${encodeURIComponent(clean)}/tracking${refresh ? "?refresh=true" : ""}`);
   },
 };

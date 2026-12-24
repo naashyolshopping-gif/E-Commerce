@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ordersAPI } from "../services/api";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import {
 import {
   COMPANY_INFO,
   formatMoney,
+  getInvoiceCompactLayout,
   normalizeAdminOrderForInvoice,
   printTaxInvoice,
 } from "../utils/invoiceTemplate";
@@ -408,7 +409,7 @@ function UpdateDeliveryModal({ order, onClose, onSave }) {
   );
 }
 
-/* ── Official NAASHYOL TAX INVOICE Component ── */
+/* ── Official NAASHYOL TAX INVOICE Component (Guaranteed Single Page 10×15 cm) ── */
 function ThermalReceiptCard({
   order,
   subtotal,
@@ -435,23 +436,36 @@ function ThermalReceiptCard({
     total,
   });
 
+  const layout = getInvoiceCompactLayout(inv);
+  const isDense = layout.tier === "dense" || layout.tier === "ultra";
+  const isUltra = layout.tier === "ultra";
+
+  const sheetRef = useRef(null);
+  const [previewScale, setPreviewScale] = useState(1);
+
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    el.style.transform = "none";
+    const maxH = 543; // 567px (15cm) minus 24px vertical padding
+    const naturalH = el.scrollHeight;
+    if (naturalH > maxH) {
+      setPreviewScale(Math.max(0.35, maxH / naturalH));
+    } else {
+      setPreviewScale(1);
+    }
+  }, [inv.invoiceNumber, inv.items.length, inv.grandTotal, layout.tier]);
+
   const handlePrintOrPDF = () => {
     printTaxInvoice(inv);
   };
-
-  const extraFooterMeta = [
-    inv.paymentStatus ? `Payment status: ${inv.paymentStatus}` : "",
-    inv.orderStatus ? `Order status: ${inv.orderStatus}` : "",
-    inv.paymentId ? `Ref: ${inv.paymentId}` : "",
-    inv.trackingNumber ? `Tracking: ${inv.trackingNumber}${inv.carrier ? ` (${inv.carrier})` : ""}` : "",
-  ].filter(Boolean);
 
   return (
     <div className="od-card" style={{ marginTop: 20 }}>
       <div className="od-card-hdr">
         <div className="od-card-hdr-left">
           <FileText size={17} color="#6b7280" />
-          <span className="od-card-hdr-title">Tax Invoice ({inv.invoiceNumber} · 10×15 cm)</span>
+          <span className="od-card-hdr-title">Tax Invoice ({inv.invoiceNumber} · 10×15 cm · 1 Page)</span>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
@@ -460,7 +474,7 @@ function ThermalReceiptCard({
             className="od-edit-btn"
             style={{ background: "#f97316", color: "#fff", borderColor: "#f97316", fontWeight: 600 }}
           >
-            <Printer size={13} /> Print Invoice (10×15 cm)
+            <Printer size={13} /> Print Invoice (1 Page)
           </button>
           <button
             type="button"
@@ -473,204 +487,221 @@ function ThermalReceiptCard({
         </div>
       </div>
 
-      <div className="od-card-body" style={{ display: "flex", justifyContent: "center", background: "#f8fafc", padding: "24px 16px" }}>
-        {/* Official NAASHYOL TAX INVOICE Preview (10 cm × 15 cm proportion = 378px × 567px) */}
+      <div className="od-card-body" style={{ display: "flex", justifyContent: "center", background: "#f8fafc", padding: "20px 16px" }}>
+        {/* Fixed Single-Page 10 cm × 15 cm Viewport (378px × 567px) */}
         <div
           id="thermal-slip-view"
           style={{
             width: "100%",
             maxWidth: "378px",
-            minHeight: "567px",
+            height: "567px",
+            overflow: "hidden",
             background: "#ffffff",
             border: "1px solid #e5e7eb",
             borderRadius: "8px",
-            padding: "18px 18px",
+            padding: "12px 13px",
             boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
             fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-            fontSize: "11px",
+            fontSize: isUltra ? "8.5px" : isDense ? "9px" : "9.8px",
             color: "#111827",
-            lineHeight: 1.45,
-            display: "flex",
-            flexDirection: "column",
+            lineHeight: isUltra ? 1.2 : 1.32,
           }}
         >
-          {/* Original NAASHYOL Logo Header */}
-          <div style={{ marginBottom: 8 }}>
-            <img
-              src={COMPANY_INFO.logoPath}
-              alt={COMPANY_INFO.brand}
-              style={{ height: 32, width: "auto", maxWidth: 160, objectFit: "contain", display: "block" }}
-            />
-          </div>
-          <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", color: "#111827", marginBottom: 5 }}>
-            {COMPANY_INFO.documentTitle}
-          </div>
-          <div style={{ fontSize: 10.5, color: "#1f2937", lineHeight: 1.5 }}>
-            <div>{COMPANY_INFO.legalName}</div>
-            <div>{COMPANY_INFO.location}</div>
-            <div style={{ marginTop: 3 }}>TRN: {COMPANY_INFO.trn}</div>
-          </div>
+          <div
+            ref={sheetRef}
+            style={{
+              width: "100%",
+              minHeight: previewScale < 1 ? "auto" : "543px",
+              display: "flex",
+              flexDirection: "column",
+              transform: previewScale < 1 ? `scale(${previewScale})` : "none",
+              transformOrigin: "top center",
+            }}
+          >
+            {/* Compact Side-by-Side Header */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+              <div>
+                <img
+                  src={COMPANY_INFO.logoPath}
+                  alt={COMPANY_INFO.brand}
+                  style={{ height: isUltra ? 18 : isDense ? 20 : 24, width: "auto", maxWidth: 128, objectFit: "contain", display: "block" }}
+                />
+                <div style={{ fontSize: isUltra ? 9 : 10, fontWeight: 800, letterSpacing: "0.05em", color: "#111827", marginTop: 3 }}>
+                  {COMPANY_INFO.documentTitle}
+                </div>
+              </div>
+              <div style={{ textAlign: "right", fontSize: isUltra ? 8 : 8.8, color: "#374151", lineHeight: 1.32 }}>
+                <div style={{ fontWeight: 700, color: "#111827", fontSize: isUltra ? 8.5 : 9.3 }}>{COMPANY_INFO.legalName}</div>
+                <div>{COMPANY_INFO.location}</div>
+                <div>TRN: {COMPANY_INFO.trn}</div>
+              </div>
+            </div>
 
-          <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: "11px 0" }} />
+            <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: isUltra ? "5px 0" : "7px 0" }} />
 
-          {/* 2-Column Metadata Grid */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 14px" }}>
-            <div>
-              <div style={{ fontSize: 8.5, fontWeight: 600, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase", marginBottom: 2 }}>
-                INVOICE NUMBER
+            {/* Compact 2-Column Metadata Grid */}
+            <div style={{ display: "grid", gridTemplateColumns: "0.92fr 1.08fr", gap: "5px 10px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: isUltra ? 3 : 4 }}>
+                <div>
+                  <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase" }}>
+                    INVOICE NUMBER
+                  </div>
+                  <div style={{ fontSize: isUltra ? 9 : 9.8, fontWeight: 600, color: "#111827", wordBreak: "break-word" }}>
+                    {inv.invoiceNumber}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase" }}>
+                    ORDER NUMBER
+                  </div>
+                  <div style={{ fontSize: isUltra ? 9 : 9.8, fontWeight: 600, color: "#111827" }}>
+                    {inv.orderNumber}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase" }}>
+                    INVOICE DATE
+                  </div>
+                  <div style={{ fontSize: isUltra ? 9 : 9.8, fontWeight: 600, color: "#111827" }}>
+                    {inv.invoiceDate}
+                  </div>
+                </div>
               </div>
-              <div style={{ fontSize: 11, fontWeight: 500, color: "#111827", wordBreak: "break-word" }}>
-                {inv.invoiceNumber}
+              <div>
+                <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase" }}>
+                  BILL TO
+                </div>
+                <div style={{ fontSize: isUltra ? 9 : 9.8, fontWeight: 600, color: "#111827" }}>
+                  {layout.billToName}
+                </div>
+                {layout.billToAddress && (
+                  <div style={{ fontSize: 8.3, color: "#4b5563", marginTop: 1, lineHeight: 1.25 }}>
+                    {layout.billToAddress}
+                  </div>
+                )}
+                {layout.billToPhone && (
+                  <div style={{ fontSize: 8.3, color: "#4b5563", marginTop: 1 }}>{layout.billToPhone}</div>
+                )}
+                {layout.billToEmail && (
+                  <div style={{ fontSize: 8.3, color: "#4b5563", marginTop: 1, wordBreak: "break-all" }}>{layout.billToEmail}</div>
+                )}
               </div>
             </div>
-            <div>
-              <div style={{ fontSize: 8.5, fontWeight: 600, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase", marginBottom: 2 }}>
-                INVOICE DATE
+
+            <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: isUltra ? "5px 0" : "7px 0" }} />
+
+            {/* Items Table (Product Name Always Kept) */}
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: "left", fontSize: isUltra ? 8.5 : 9.3, fontWeight: 700, color: "#111827", paddingBottom: 4, borderBottom: "1px solid #e5e7eb" }}>
+                    Description
+                  </th>
+                  <th style={{ textAlign: "center", fontSize: isUltra ? 8.5 : 9.3, fontWeight: 700, color: "#111827", paddingBottom: 4, borderBottom: "1px solid #e5e7eb", width: 32 }}>
+                    Qty
+                  </th>
+                  <th style={{ textAlign: "right", fontSize: isUltra ? 8.5 : 9.3, fontWeight: 700, color: "#111827", paddingBottom: 4, borderBottom: "1px solid #e5e7eb", width: 78, whiteSpace: "nowrap" }}>
+                    Amount (AED)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {layout.items.map((it, idx) => (
+                  <tr key={idx}>
+                    <td style={{ padding: isUltra ? "2.5px 6px 2.5px 0" : isDense ? "3.5px 6px 3.5px 0" : "5px 6px 5px 0", verticalAlign: "top", borderBottom: idx < layout.items.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                      <div
+                        style={{
+                          fontWeight: 600,
+                          color: "#111827",
+                          ...(isDense
+                            ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "215px" }
+                            : {}),
+                        }}
+                      >
+                        {it.displayName}
+                      </div>
+                      {it.displayMeta && (
+                        <div style={{ fontSize: 8, color: "#6b7280", marginTop: 1 }}>{it.displayMeta}</div>
+                      )}
+                    </td>
+                    <td style={{ padding: isUltra ? "2.5px 0" : isDense ? "3.5px 0" : "5px 0", textAlign: "center", verticalAlign: "top", borderBottom: idx < layout.items.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                      {it.qty}
+                    </td>
+                    <td style={{ padding: isUltra ? "2.5px 0" : isDense ? "3.5px 0" : "5px 0", textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap", borderBottom: idx < layout.items.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                      {formatMoney(it.amount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: isUltra ? "5px 0" : "7px 0" }} />
+
+            {/* Compact Financial Summary */}
+            <div style={{ display: "flex", flexDirection: "column", gap: isUltra ? 1.5 : 2.5 }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Subtotal</span>
+                <span>{formatMoney(inv.subtotal)}</span>
               </div>
-              <div style={{ fontSize: 11, fontWeight: 500, color: "#111827" }}>
-                {inv.invoiceDate}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: 8.5, fontWeight: 600, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase", marginBottom: 2 }}>
-                ORDER NUMBER
-              </div>
-              <div style={{ fontSize: 11, fontWeight: 500, color: "#111827" }}>
-                {inv.orderNumber}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: 8.5, fontWeight: 600, letterSpacing: "0.04em", color: "#6b7280", textTransform: "uppercase", marginBottom: 2 }}>
-                BILL TO
-              </div>
-              <div style={{ fontSize: 11, fontWeight: 500, color: "#111827" }}>
-                {inv.billToName}
-              </div>
-              {inv.billToAddress && (
-                <div style={{ fontSize: 9.5, color: "#4b5563", marginTop: 1, lineHeight: 1.35 }}>
-                  {inv.billToAddress}
+              {layout.showDiscountRow && (
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>Discount</span>
+                  <span>{inv.discount > 0 ? `-${formatMoney(inv.discount)}` : "0.00"}</span>
                 </div>
               )}
-              {inv.billToPhone && (
-                <div style={{ fontSize: 9.5, color: "#4b5563", marginTop: 1 }}>{inv.billToPhone}</div>
+              {layout.discountDetailsText && (
+                <div style={{ fontSize: 8, color: "#6b7280", marginTop: -1 }}>
+                  {layout.discountDetailsText}
+                </div>
               )}
-              {inv.billToEmail && (
-                <div style={{ fontSize: 9.5, color: "#4b5563", marginTop: 1, wordBreak: "break-all" }}>{inv.billToEmail}</div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Shipping fee</span>
+                <span>{formatMoney(inv.shippingFee)}</span>
+              </div>
+              {layout.showCodRow && (
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>COD fee</span>
+                  <span>{formatMoney(inv.codFee)}</span>
+                </div>
               )}
-            </div>
-          </div>
-
-          <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: "11px 0" }} />
-
-          {/* Items Table */}
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: "left", fontSize: 10.5, fontWeight: 700, color: "#111827", paddingBottom: 6, borderBottom: "1px solid #e5e7eb" }}>
-                  Description
-                </th>
-                <th style={{ textAlign: "center", fontSize: 10.5, fontWeight: 700, color: "#111827", paddingBottom: 6, borderBottom: "1px solid #e5e7eb", width: 42 }}>
-                  Qty
-                </th>
-                <th style={{ textAlign: "right", fontSize: 10.5, fontWeight: 700, color: "#111827", paddingBottom: 6, borderBottom: "1px solid #e5e7eb", width: 92, whiteSpace: "nowrap" }}>
-                  Amount (AED)
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {inv.items.map((it, idx) => (
-                <tr key={idx}>
-                  <td style={{ padding: "8px 8px 8px 0", verticalAlign: "top", borderBottom: idx < inv.items.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                    <div style={{ fontWeight: 500, color: "#111827" }}>{it.description}</div>
-                    {it.sku && (
-                      <div style={{ fontSize: 9.5, color: "#6b7280", marginTop: 2 }}>SKU: {it.sku}</div>
-                    )}
-                    {it.attributesText && (
-                      <div style={{ fontSize: 9.5, color: "#6b7280", marginTop: 1 }}>{it.attributesText}</div>
-                    )}
-                    {it.qty > 1 && (
-                      <div style={{ fontSize: 9.5, color: "#6b7280", marginTop: 1 }}>
-                        Unit: AED {formatMoney(it.unitPrice)}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: "8px 0", textAlign: "center", verticalAlign: "top", borderBottom: idx < inv.items.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                    {it.qty}
-                  </td>
-                  <td style={{ padding: "8px 0", textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap", borderBottom: idx < inv.items.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                    {formatMoney(it.amount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: "10px 0" }} />
-
-          {/* Financial Summary */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>Subtotal</span>
-              <span>{formatMoney(inv.subtotal)}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>Discount</span>
-              <span>{inv.discount > 0 ? `-${formatMoney(inv.discount)}` : "0.00"}</span>
-            </div>
-            {inv.discountDetails.length > 0 && (
-              <div style={{ fontSize: 9, color: "#6b7280", marginTop: -2 }}>
-                {inv.discountDetails.join(" · ")}
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Taxable amount</span>
+                <span>{formatMoney(inv.taxableAmount)}</span>
               </div>
-            )}
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>Shipping fee</span>
-              <span>{formatMoney(inv.shippingFee)}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>COD fee</span>
-              <span>{formatMoney(inv.codFee)}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>Taxable amount</span>
-              <span>{formatMoney(inv.taxableAmount)}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>VAT{inv.vatRate > 0 ? ` (${inv.vatRate}%)` : ""}</span>
-              <span>{formatMoney(inv.vatAmount)}</span>
-            </div>
-          </div>
-
-          <hr style={{ border: "none", borderTop: "1.5px solid #111827", margin: "10px 0" }} />
-
-          {/* Grand Total, Paid & Due */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.02em", color: "#111827" }}>
-              GRAND TOTAL
-            </span>
-            <span style={{ fontSize: 15.5, fontWeight: 800, color: "#000000" }}>
-              AED {formatMoney(inv.grandTotal)}
-            </span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-            <span>Amount paid</span>
-            <span>AED {formatMoney(inv.amountPaid)}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Amount due</span>
-            <span style={{ fontWeight: 700, color: "#111827" }}>AED {formatMoney(inv.amountDue)}</span>
-          </div>
-
-          <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: "11px 0" }} />
-
-          {/* Footer */}
-          <div style={{ textAlign: "center", fontSize: 10, color: "#4b5563", lineHeight: 1.55, marginTop: "auto" }}>
-            <div>Payment method: {inv.paymentMethodLabel}</div>
-            {extraFooterMeta.length > 0 && (
-              <div style={{ fontSize: 9, color: "#6b7280", marginTop: 1 }}>
-                {extraFooterMeta.join(" · ")}
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>VAT{inv.vatRate > 0 ? ` (${inv.vatRate}%)` : ""}</span>
+                <span>{formatMoney(inv.vatAmount)}</span>
               </div>
-            )}
-            <div style={{ marginTop: 1 }}>{COMPANY_INFO.footerNotice}</div>
+            </div>
+
+            <hr style={{ border: "none", borderTop: "1.5px solid #111827", margin: isUltra ? "5px 0" : "7px 0" }} />
+
+            {/* Grand Total + Inline Paid/Due */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+              <span style={{ fontSize: isUltra ? 9.5 : 10.8, fontWeight: 800, letterSpacing: "0.02em", color: "#111827" }}>
+                GRAND TOTAL
+              </span>
+              <span style={{ fontSize: isUltra ? 12.5 : 14.5, fontWeight: 800, color: "#000000" }}>
+                AED {formatMoney(inv.grandTotal)}
+              </span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: isUltra ? 8.3 : 9.3, color: "#374151" }}>
+              <span>Paid: <strong>AED {formatMoney(inv.amountPaid)}</strong></span>
+              <span>Due: <strong style={{ color: "#111827" }}>AED {formatMoney(inv.amountDue)}</strong></span>
+            </div>
+
+            <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: isUltra ? "5px 0" : "7px 0" }} />
+
+            {/* Compact Footer */}
+            <div style={{ textAlign: "center", fontSize: isUltra ? 8 : 8.8, color: "#4b5563", lineHeight: 1.38, marginTop: "auto" }}>
+              <div>Payment: {inv.paymentMethodLabel}</div>
+              {layout.footerMetaText && (
+                <div style={{ fontSize: 7.8, color: "#6b7280", marginTop: 1 }}>
+                  {layout.footerMetaText}
+                </div>
+              )}
+              <div style={{ marginTop: 1 }}>{COMPANY_INFO.footerNotice}</div>
+            </div>
           </div>
         </div>
       </div>
@@ -725,6 +756,12 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
           amount: res.totalAmount || 0,
           deliveryCharge: res.deliveryCharge || 0,
           shippingCharge: res.shippingCharge !== undefined ? res.shippingCharge : (res.paymentMethod === "cod" ? 0 : res.deliveryCharge || 0),
+          actualShippingCharge: Number(res.actualShippingCharge ?? res.shippingCharge ?? 0),
+          shippingCustomerPercentage:
+            res.shippingCustomerPercentage !== undefined && res.shippingCustomerPercentage !== null
+              ? Number(res.shippingCustomerPercentage)
+              : 100,
+          shippingSubsidyAmount: Number(res.shippingSubsidyAmount || 0),
           codFee: res.codFee !== undefined ? res.codFee : (res.paymentMethod === "cod" ? res.deliveryCharge || 0 : 0),
           discountAmount: res.discountAmount || 0,
           couponDiscount: res.couponDiscount,
@@ -810,6 +847,16 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
     ? Number(order.codFee ?? order.deliveryCharge ?? 0)
     : 0;
   const shippingCharge = Number(order.shippingCharge || 0);
+  const actualShippingCharge = Number(order.actualShippingCharge ?? shippingCharge) || 0;
+  const shippingCustomerPercentage =
+    order.shippingCustomerPercentage !== undefined && order.shippingCustomerPercentage !== null
+      ? Number(order.shippingCustomerPercentage)
+      : 100;
+  const shippingSubsidyAmount =
+    order.shippingSubsidyAmount !== undefined && order.shippingSubsidyAmount !== null
+      ? Number(order.shippingSubsidyAmount)
+      : Math.max(0, Math.round((actualShippingCharge - shippingCharge) * 100) / 100);
+  const hasShippingShareSplit = actualShippingCharge > 0 && (shippingCustomerPercentage < 100 || shippingSubsidyAmount > 0.005);
   const taxRate = Number(order.taxRate || 0);
   const tax = Number(order.tax ?? order.taxAmount ?? 0);
 
@@ -968,11 +1015,18 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
                 <div className="od-del-row">
                   <span className="od-del-label">Estimated Delivery</span>
                   <span className="od-del-value">
-                    {order.tracking?.estimatedDelivery
-                      ? new Date(order.tracking.estimatedDelivery).toLocaleDateString()
-                      : order.estimatedDelivery
-                      ? new Date(order.estimatedDelivery).toLocaleDateString()
-                      : "—"}
+                    {(() => {
+                      const rawEta =
+                        order.tracking?.estimatedDelivery ||
+                        order.estimatedDelivery ||
+                        order.shipment?.estimatedDeliveryAt ||
+                        "";
+                      if (!rawEta) return "—";
+                      const d = new Date(rawEta);
+                      return Number.isNaN(d.getTime())
+                        ? String(rawEta)
+                        : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+                    })()}
                   </span>
                 </div>
               </div>
@@ -1039,12 +1093,44 @@ export default function OrderDetail({ order: orderProp, onBack, onUpdateOrder })
                     <span style={{ fontSize: 14, fontWeight: 700, color: "#111" }}>AED {productSubtotalAfterCoupon.toFixed(2)}</span>
                   </div>
                 )}
-                {shippingCharge > 0 && (
+                {hasShippingShareSplit ? (
+                  <>
+                    <div className="od-pay-row">
+                      <span style={{ fontSize: 14, color: "#6b7280" }}>Actual Shipping Charge (Full Carrier Rate):</span>
+                      <span style={{ fontSize: 14, fontWeight: 700, color: "#111" }}>AED {actualShippingCharge.toFixed(2)}</span>
+                    </div>
+                    <div className="od-pay-row">
+                      <span style={{ fontSize: 14, color: "#6b7280" }}>
+                        Customer Paid Shipping ({shippingCustomerPercentage}%):
+                      </span>
+                      <span style={{ fontSize: 14, fontWeight: 600, color: "#111" }}>+AED {shippingCharge.toFixed(2)}</span>
+                    </div>
+                    <div
+                      style={{
+                        background: "#fff7ed",
+                        border: "1px solid #fed7aa",
+                        borderRadius: 8,
+                        padding: "8px 10px",
+                        margin: "6px 0 8px",
+                        fontSize: 12,
+                        color: "#9a3412",
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      <strong>Shipping Share Note:</strong> Actual shipping cost is{" "}
+                      <strong>AED {actualShippingCharge.toFixed(2)}</strong>. Customer paid{" "}
+                      <strong>{shippingCustomerPercentage}%</strong> (<strong>AED {shippingCharge.toFixed(2)}</strong>);
+                      store absorbs <strong>AED {shippingSubsidyAmount.toFixed(2)}</strong> (
+                      {Math.round((100 - shippingCustomerPercentage) * 100) / 100}%). Order total reflects the
+                      customer-paid amount.
+                    </div>
+                  </>
+                ) : shippingCharge > 0 ? (
                   <div className="od-pay-row">
                     <span style={{ fontSize: 14, color: "#6b7280" }}>Shipping Charge:</span>
                     <span style={{ fontSize: 14, fontWeight: 600, color: "#111" }}>+AED {shippingCharge.toFixed(2)}</span>
                   </div>
-                )}
+                ) : null}
                 {codFee > 0 && (
                   <div className="od-pay-row">
                     <span style={{ fontSize: 14, color: "#6b7280" }}>COD Fee:</span>

@@ -2,6 +2,45 @@ import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 export const SUPPORTED_INCOTERMS = ["DAP", "DDP", "DDU", "EXW", "FCA", "CPT", "CIP"];
 
+export const UAE_COUNTRY_CODE = "AE";
+export const UAE_COUNTRY_NAME = "United Arab Emirates";
+export const UAE_ONLY_ERROR_MESSAGE =
+  "Delivery is only available within the United Arab Emirates (UAE). International deliveries are not supported.";
+
+export const UAE_EMIRATES_MAP = {
+  dubai: "Dubai",
+  dxb: "Dubai",
+  "abu dhabi": "Abu Dhabi",
+  abudhabi: "Abu Dhabi",
+  auh: "Abu Dhabi",
+  sharjah: "Sharjah",
+  shj: "Sharjah",
+  ajman: "Ajman",
+  "ras al khaimah": "Ras Al Khaimah",
+  "ras al-khaimah": "Ras Al Khaimah",
+  "ras al khaimah (rak)": "Ras Al Khaimah",
+  rak: "Ras Al Khaimah",
+  fujairah: "Fujairah",
+  "al fujairah": "Fujairah",
+  "umm al quwain": "Umm Al Quwain",
+  "umm al-quwain": "Umm Al Quwain",
+  uaq: "Umm Al Quwain",
+  "al ain": "Al Ain",
+  alain: "Al Ain",
+  "al dhafra": "Abu Dhabi",
+  "al dhafra (western region)": "Abu Dhabi",
+};
+
+export const normalizeUaeEmirate = (raw) => {
+  const clean = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!clean) return "";
+  if (UAE_EMIRATES_MAP[clean]) return UAE_EMIRATES_MAP[clean];
+  for (const [key, canonical] of Object.entries(UAE_EMIRATES_MAP)) {
+    if (clean.includes(key)) return canonical;
+  }
+  return "";
+};
+
 // Common ISO-3166-1 alpha-2 country mapping (used ONLY when country name is explicitly present on the order/address)
 export const COUNTRY_NAME_TO_ISO = {
   "united arab emirates": "AE",
@@ -124,6 +163,11 @@ export const resolveCountryNameFromIso = (isoCode) => {
   return ISO_TO_CANONICAL_COUNTRY[clean] || "";
 };
 
+export const isUaeCountry = (countryCode, countryName) => {
+  const iso = resolveIsoCountryCode(countryCode, countryName);
+  return iso === UAE_COUNTRY_CODE;
+};
+
 export const normalizeInternationalPhone = (rawPhone, defaultCountryCode = undefined) => {
   const cleaned = String(rawPhone || "").trim();
   if (!cleaned) return { valid: false, e164: "", raw: "" };
@@ -170,51 +214,48 @@ export const isValidHsCode = (code) => {
 };
 
 /**
- * Validates all mandatory international shipment and customs fields.
- * NEVER fabricates HS codes, country of origin, weights, dimensions, or addresses.
- * Returns { valid: boolean, missingFields: string[], warnings: string[] }.
+ * Validates mandatory UAE domestic shipment fields (both outbound and return pickup).
+ * Strictly rejects any international origin or destination outside the United Arab Emirates (AE).
+ * Does NOT require international customs HS codes / Incoterms for UAE domestic shipments.
+ * Returns { valid: boolean, isInternational: false, senderIso, receiverIso, missingFields: string[], warnings: string[] }.
  */
-export const validateInternationalShipmentData = ({
+export const validateDomesticUaeShipmentData = ({
   sender = {},
   receiver = {},
   packages = [],
-  customs = {},
-  supportedCountries = [],
 }) => {
   const missingFields = [];
   const warnings = [];
 
   // Sender checks
   if (!String(sender.companyName || sender.contactName || "").trim()) {
-    missingFields.push("sender.companyName");
+    missingFields.push("sender.contactName");
   }
   if (!String(sender.addressLine1 || "").trim()) missingFields.push("sender.addressLine1");
   if (!String(sender.city || "").trim()) missingFields.push("sender.city");
-  const senderIso = resolveIsoCountryCode(sender.countryCode, sender.country);
-  if (!senderIso) missingFields.push("sender.countryCode");
-  const senderPhone = normalizeInternationalPhone(sender.phone, senderIso || undefined);
-  if (!senderPhone.valid) missingFields.push("sender.phone (valid international format)");
+  const senderIso = resolveIsoCountryCode(sender.countryCode, sender.country) || UAE_COUNTRY_CODE;
+  if (senderIso !== UAE_COUNTRY_CODE) {
+    missingFields.push(`sender.countryCode must be AE (UAE). ${UAE_ONLY_ERROR_MESSAGE}`);
+  }
+  const senderPhone = normalizeInternationalPhone(sender.phone, UAE_COUNTRY_CODE);
+  if (!senderPhone.valid) missingFields.push("sender.phone (valid UAE phone number required)");
 
   // Receiver checks
-  if (!String(receiver.contactName || "").trim()) missingFields.push("receiver.contactName");
+  if (!String(receiver.contactName || receiver.companyName || "").trim()) {
+    missingFields.push("receiver.contactName");
+  }
   if (!String(receiver.addressLine1 || "").trim()) missingFields.push("receiver.addressLine1");
   if (!String(receiver.city || "").trim()) missingFields.push("receiver.city");
-  if (!String(receiver.postalCode || "").trim()) missingFields.push("receiver.postalCode");
   const receiverIso = resolveIsoCountryCode(receiver.countryCode, receiver.country);
-  if (!receiverIso) missingFields.push("receiver.countryCode (ISO-2 destination country required)");
-  const receiverPhone = normalizeInternationalPhone(receiver.phone, receiverIso || undefined);
-  if (!receiverPhone.valid) missingFields.push("receiver.phone (valid international phone required)");
-
-  if (
-    receiverIso &&
-    Array.isArray(supportedCountries) &&
-    supportedCountries.length > 0 &&
-    !supportedCountries.includes(receiverIso)
-  ) {
-    missingFields.push(`destination country "${receiverIso}" is not enabled in supported destinations`);
+  if (!receiverIso) {
+    missingFields.push("receiver.countryCode (AE — United Arab Emirates required)");
+  } else if (receiverIso !== UAE_COUNTRY_CODE) {
+    missingFields.push(`destination "${receiverIso}" is outside UAE. ${UAE_ONLY_ERROR_MESSAGE}`);
   }
+  const receiverPhone = normalizeInternationalPhone(receiver.phone, UAE_COUNTRY_CODE);
+  if (!receiverPhone.valid) missingFields.push("receiver.phone (valid UAE phone number required)");
 
-  // Package weight & dimensions checks
+  // Package weight checks (dimensions are optional for UAE domestic courier parcels)
   if (!Array.isArray(packages) || packages.length === 0) {
     missingFields.push("packages (at least one parcel required)");
   } else {
@@ -222,73 +263,19 @@ export const validateInternationalShipmentData = ({
       if (!Number.isFinite(Number(pkg.weightKg)) || Number(pkg.weightKg) <= 0) {
         missingFields.push(`packages[${idx}].weightKg`);
       }
-      if (!Number.isFinite(Number(pkg.lengthCm)) || Number(pkg.lengthCm) <= 0) {
-        missingFields.push(`packages[${idx}].lengthCm`);
-      }
-      if (!Number.isFinite(Number(pkg.widthCm)) || Number(pkg.widthCm) <= 0) {
-        missingFields.push(`packages[${idx}].widthCm`);
-      }
-      if (!Number.isFinite(Number(pkg.heightCm)) || Number(pkg.heightCm) <= 0) {
-        missingFields.push(`packages[${idx}].heightCm`);
-      }
     });
-  }
-
-  // International customs checks (when cross-border or explicitly international)
-  const isInternational = !senderIso || !receiverIso || senderIso !== receiverIso;
-  if (isInternational) {
-    const incoterms = String(customs.incoterms || "").trim().toUpperCase();
-    if (!SUPPORTED_INCOTERMS.includes(incoterms)) {
-      missingFields.push(`customs.incoterms (must be one of ${SUPPORTED_INCOTERMS.join(", ")})`);
-    }
-    if (!String(customs.currency || "").trim() || !/^[A-Z]{3}$/.test(String(customs.currency).trim().toUpperCase())) {
-      missingFields.push("customs.currency (3-letter ISO currency)");
-    }
-    if (!Number.isFinite(Number(customs.declaredValue)) || Number(customs.declaredValue) <= 0) {
-      missingFields.push("customs.declaredValue");
-    }
-    if (!String(customs.commercialInvoiceNumber || "").trim()) {
-      missingFields.push("customs.commercialInvoiceNumber");
-    }
-    if (!String(customs.declarationStatement || "").trim()) {
-      missingFields.push("customs.declarationStatement");
-    }
-
-    const items = Array.isArray(customs.items) ? customs.items : [];
-    if (items.length === 0) {
-      missingFields.push("customs.items (at least one line item required)");
-    } else {
-      items.forEach((item, idx) => {
-        const label = item.sku || `item #${idx + 1}`;
-        if (!String(item.description || "").trim()) {
-          missingFields.push(`customs.items[${idx}].description (${label})`);
-        }
-        if (!Number.isFinite(Number(item.quantity)) || Number(item.quantity) < 1) {
-          missingFields.push(`customs.items[${idx}].quantity (${label})`);
-        }
-        if (!Number.isFinite(Number(item.unitValue)) || Number(item.unitValue) <= 0) {
-          missingFields.push(`customs.items[${idx}].unitValue (${label})`);
-        }
-        // Strictly require explicit HS code — NEVER auto-fabricate generic HS codes
-        if (!isValidHsCode(item.hsCode)) {
-          missingFields.push(`customs.items[${idx}].hsCode (6-10 digit HS code required for ${label})`);
-        }
-        if (!resolveIsoCountryCode(item.countryOfOrigin, item.countryOfOrigin)) {
-          missingFields.push(`customs.items[${idx}].countryOfOrigin (ISO-2 country required for ${label})`);
-        }
-      });
-    }
-  } else {
-    warnings.push("Domestic shipment detected (origin and destination country codes match).");
   }
 
   return {
     valid: missingFields.length === 0,
-    isInternational,
+    isInternational: false,
     senderIso,
-    receiverIso,
+    receiverIso: receiverIso || "",
     missingFields,
     warnings,
   };
 };
+
+// Backward-compatible alias so existing imports continue working seamlessly
+export const validateInternationalShipmentData = validateDomesticUaeShipmentData;
 

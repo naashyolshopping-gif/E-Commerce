@@ -12,6 +12,7 @@ import { rewardReferrer, getStoredReferralSettings } from "./referralController.
 import { sendOrderConfirmation } from "../utils/whatsappService.js";
 import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
 import { resolveCheckoutShipping } from "../services/checkoutShippingService.js";
+import { UAE_ONLY_ERROR_MESSAGE } from "../modules/shipping/skynet/utils/validation.js";
 import Address from "../models/Address.js";
 
 const triggerOrderConfirmationWhatsApp = (orderId) => {
@@ -284,6 +285,7 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
         country: saved.country || "",
         countryCode: saved.countryCode || "",
         city: saved.city || "",
+        state: saved.state || "",
         pincode: saved.pincode || "",
       };
     }
@@ -295,8 +297,14 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
     destinationCountryCode: destAddr.countryCode || "",
     destinationCountry: destAddr.country || "",
     destinationCity: destAddr.city || "",
+    destinationState: destAddr.state || "",
     destinationPostalCode: destAddr.pincode || "",
   });
+
+  if (shippingQuote.unsupportedCountry) {
+    res.status(400);
+    throw new Error(shippingQuote.error || UAE_ONLY_ERROR_MESSAGE);
+  }
 
   if (shippingQuote.isActivated && shippingQuote.needsCountry) {
     res.status(400);

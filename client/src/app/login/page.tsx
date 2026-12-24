@@ -11,7 +11,7 @@ import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import { Phone, Lock, ShieldCheck, UserPlus, MessageCircle, CheckCircle2, Eye, EyeOff, ArrowLeft } from "lucide-react";
-import InternationalPhoneInput from "../components/InternationalPhoneInput";
+import InternationalPhoneInput, { analyzePhoneNumber } from "../components/InternationalPhoneInput";
 
 function AuthForm() {
   const router = useRouter();
@@ -38,16 +38,16 @@ function AuthForm() {
     }
   }, [searchParams]);
 
-  // Login form state (Phone only)
-  const [loginPhone, setLoginPhone] = useState("+91");
+  // Login form state (Phone only, default UAE +971)
+  const [loginPhone, setLoginPhone] = useState("+971");
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
 
-  // Register form state
+  // Register form state (default UAE +971)
   const [regStep, setRegStep] = useState<1 | 2>(1);
-  const [regPhone, setRegPhone] = useState("+91");
+  const [regPhone, setRegPhone] = useState("+971");
   const [regOtp, setRegOtp] = useState("");
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
@@ -100,7 +100,7 @@ function AuthForm() {
     try {
       const cleanPhone = loginPhone.trim();
       if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
-        throw new Error("Please enter a valid phone number with country code (e.g. +91...)");
+        throw new Error("Please enter a valid phone number with country code (e.g. +971...)");
       }
       await loginWithPhone(cleanPhone, loginPassword);
       toast.success("Welcome back! Logged in successfully.");
@@ -127,14 +127,19 @@ function AuthForm() {
   const handleSendOTP = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanPhone = regPhone.trim();
-    if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
-      toast.error("Please enter a valid phone number with country code (e.g. +91...)");
+    const uaeMeta = analyzePhoneNumber(cleanPhone, true);
+    if (uaeMeta.isForeignBlocked) {
+      toast.error("Only UAE (+971) phone numbers are accepted to create a new account.");
+      return;
+    }
+    if (!uaeMeta.isValid || !uaeMeta.isUae) {
+      toast.error("Please enter a valid UAE (+971) phone number (e.g. +971 50 123 4567).");
       return;
     }
 
     try {
       setRegLoading(true);
-      const res: any = await authApi.sendRegistrationOTP({ phone: cleanPhone });
+      const res: any = await authApi.sendRegistrationOTP({ phone: uaeMeta.e164 || cleanPhone });
       toast.success(res.message || "OTP sent to your WhatsApp!");
       setRegOtp(res.otp || "");
       setRegStep(2);
@@ -155,6 +160,12 @@ function AuthForm() {
   const handleCompleteRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    const uaeMeta = analyzePhoneNumber(regPhone.trim(), true);
+    if (uaeMeta.isForeignBlocked || !uaeMeta.isValid || !uaeMeta.isUae) {
+      toast.error("Only UAE (+971) phone numbers are accepted to create a new account.");
+      setRegStep(1);
+      return;
+    }
     if (!regOtp || regOtp.length !== 6) {
       toast.error("Please enter the 6-digit OTP code");
       return;
@@ -176,7 +187,7 @@ function AuthForm() {
     try {
       setRegLoading(true);
       await registerWithPhoneOtp({
-        phone: regPhone.trim(),
+        phone: uaeMeta.e164 || regPhone.trim(),
         otp: regOtp,
         name: regName.trim(),
         email: regEmail.trim().toLowerCase(),
@@ -248,6 +259,7 @@ function AuthForm() {
                   id="login-phone"
                   value={loginPhone}
                   onChange={(val) => setLoginPhone(val)}
+                  helperText="Default UAE (+971). Existing accounts can log in with their registered country code."
                   required
                 />
               </div>
@@ -352,23 +364,24 @@ function AuthForm() {
               <form onSubmit={handleSendOTP} className="space-y-4">
                 <div>
                   <Label htmlFor="reg-phone" className="text-sm font-medium mb-1 block">
-                    WhatsApp Phone Number
+                    UAE WhatsApp Phone Number
                   </Label>
                   <InternationalPhoneInput
                     id="reg-phone"
                     value={regPhone}
                     onChange={(val) => setRegPhone(val)}
+                    uaeOnly
                     required
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
-                    We will send a 6-digit verification code to your WhatsApp to verify your identity.
+                    We will send a 6-digit verification code to your UAE WhatsApp number to verify your identity.
                   </p>
                 </div>
 
                 <Button
                   type="submit"
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-11 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2"
-                  disabled={regLoading || regPhone.trim().length < 8}
+                  disabled={regLoading || !analyzePhoneNumber(regPhone, true).isValid}
                 >
                   <MessageCircle className="h-4 w-4" />
                   {regLoading ? "Sending WhatsApp OTP..." : "Get OTP via WhatsApp"}

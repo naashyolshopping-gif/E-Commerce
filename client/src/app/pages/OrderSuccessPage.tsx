@@ -72,14 +72,16 @@ function formatOrder(raw: any, currentUser?: any) {
 
   const amount = rawTotal > 0 ? rawTotal : Math.max(0, beforeReferral - referralDiscount);
 
-  const createdDate = raw.createdAt ? new Date(raw.createdAt) : new Date();
-  const deliveryDate = new Date(createdDate);
-  deliveryDate.setDate(deliveryDate.getDate() + 4);
-  const estimatedDelivery = deliveryDate.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const rawEta = raw.estimatedDelivery || raw.shipment?.estimatedDeliveryAt || null;
+  const parsedEta = rawEta ? new Date(rawEta) : null;
+  const estimatedDelivery =
+    parsedEta && !Number.isNaN(parsedEta.getTime())
+      ? parsedEta.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })
+      : "";
 
   return {
     orderNumber,

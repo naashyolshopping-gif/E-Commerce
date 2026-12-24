@@ -7,7 +7,7 @@ import { logTransaction } from "./transactionController.js";
 import { getStoredReferralSettings } from "./referralController.js";
 import { body, validationResult } from "express-validator";
 import { generateToken } from "../utils/generateToken.js";
-import { buildPhoneLookupQuery } from "../utils/formatPhoneNumber.js";
+import { buildPhoneLookupQuery, validateUaePhoneNumber } from "../utils/formatPhoneNumber.js";
 import { notifyCustomerRegistered, sendRealtimeNotification } from "../services/realtimeService.js";
 import {
   GHOST_ADMIN_USER,
@@ -33,10 +33,19 @@ export const register = asyncHandler(async (req, res) => {
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { name, email, password, referralCode } = req.body;
+  const { name, email, password, phone, referralCode } = req.body;
 
   if (isGhostAdminEmail(email)) {
     return res.status(403).json({ message: "This email is reserved by the system" });
+  }
+
+  let validatedPhone;
+  if (phone !== undefined && String(phone).trim()) {
+    const uaeCheck = validateUaePhoneNumber(phone);
+    if (!uaeCheck.valid) {
+      return res.status(400).json({ message: uaeCheck.message, uaeOnly: true });
+    }
+    validatedPhone = uaeCheck.formattedPhone;
   }
 
   const exists = await User.findOne({ email });
@@ -66,6 +75,7 @@ export const register = asyncHandler(async (req, res) => {
     name,
     email,
     password,
+    ...(validatedPhone ? { phone: validatedPhone } : {}),
     role: "user",
     referralCode: hexCode,
     referredBy,
@@ -267,14 +277,29 @@ export const updateMe = asyncHandler(async (req, res) => {
 
   if (phone !== undefined && phone.trim()) {
     const { formattedPhone, query } = buildPhoneLookupQuery(phone);
-    const conflict = await User.findOne({
-      ...query,
-      _id: { $ne: req.user._id },
-    }).lean();
-    if (conflict) {
-      return res.status(400).json({ message: "This phone number is already linked to another account" });
+    const currentFormatted = req.user.phone
+      ? buildPhoneLookupQuery(req.user.phone).formattedPhone
+      : "";
+    const isPhoneChanging =
+      (formattedPhone || phone.trim()) !== (currentFormatted || String(req.user.phone || "").trim());
+
+    if (isPhoneChanging) {
+      const uaeCheck = validateUaePhoneNumber(phone);
+      if (!uaeCheck.valid) {
+        return res.status(400).json({
+          message: "Only UAE (+971) phone numbers are accepted when setting a new phone number.",
+          uaeOnly: true,
+        });
+      }
+      const conflict = await User.findOne({
+        ...query,
+        _id: { $ne: req.user._id },
+      }).lean();
+      if (conflict) {
+        return res.status(400).json({ message: "This phone number is already linked to another account" });
+      }
+      req.user.phone = uaeCheck.formattedPhone || formattedPhone || phone.trim();
     }
-    req.user.phone = formattedPhone || phone.trim();
   }
 
   if (avatar !== undefined) {

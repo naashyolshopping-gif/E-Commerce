@@ -247,17 +247,26 @@ export function TrackOrderPage() {
               ]
             : null;
 
+        const resolvedEtaRaw =
+          skyNetShipment?.estimatedDeliveryAt ||
+          order.estimatedDelivery ||
+          order.shipment?.estimatedDeliveryAt ||
+          order.estimatedDeliveryDate ||
+          null;
+        const resolvedEtaDate = resolvedEtaRaw ? new Date(resolvedEtaRaw) : null;
+        const hasValidEta = Boolean(resolvedEtaDate && !Number.isNaN(resolvedEtaDate.getTime()));
+
         const estimatedDeliveryLabel = isCancelled
           ? "Cancelled"
           : stageIndex >= 4
           ? `Delivered${deliveredDate ? ` on ${formatDate(deliveredDate)}` : ""}`
-          : skyNetShipment
-          ? skyNetShipment.estimatedDeliveryAt
-            ? formatDate(new Date(skyNetShipment.estimatedDeliveryAt))
-            : "Pending carrier update"
-          : order.estimatedDelivery
-          ? formatDate(new Date(order.estimatedDelivery))
-          : order.estimatedDeliveryDate || "Pending carrier update";
+          : hasValidEta
+          ? resolvedEtaDate!.toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          : "Pending carrier update";
 
         setTrackingData({
           rawId: order._id,

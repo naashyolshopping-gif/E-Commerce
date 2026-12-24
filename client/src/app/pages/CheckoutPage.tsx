@@ -14,7 +14,7 @@ import { PaymentGateway } from "../components/PaymentGateway";
 import { useCart } from "../contexts/CartContext";
 import { useAuth } from "../contexts/AuthContext";
 import { paymentsApi, ordersApi, addressesApi, settingsApi, couponsApi, referralsApi, shippingApi, CheckoutShippingQuote } from "@/services/api";
-import { COUNTRIES, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
+import { COUNTRIES, UAE_EMIRATES, UAE_COUNTRY_CODE, UAE_COUNTRY_NAME, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
 import { StripePaymentModal } from "../components/StripePaymentModal";
 
 export function CheckoutPage() {
@@ -28,9 +28,9 @@ export function CheckoutPage() {
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
-  const [zip, setZip] = useState("");
-  const [country, setCountry] = useState("");
-  const [countryCode, setCountryCode] = useState("");
+  const [zip, setZip] = useState("00000");
+  const [country, setCountry] = useState(UAE_COUNTRY_NAME);
+  const [countryCode, setCountryCode] = useState(UAE_COUNTRY_CODE);
   const [phone, setPhone] = useState("");
   const [addressType, setAddressType] = useState<"Home" | "Office" | "Commercial" | "Other">("Home");
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
@@ -342,20 +342,24 @@ export function CheckoutPage() {
               if (lName) setLastName(lName);
               if (saved.phone) setPhone(saved.phone);
               setAddress(saved.street || "");
-              setCity(saved.city || "");
-              setState(saved.state || "");
-              setZip(saved.pincode || "");
-              const savedCode = (saved.countryCode || getCountryCodeByName(saved.country) || "").toUpperCase();
-              const savedCountryName = saved.country || getCountryNameByCode(savedCode) || "";
-              setCountryCode(savedCode);
-              setCountry(savedCountryName);
+              const rawSavedCode = (saved.countryCode || getCountryCodeByName(saved.country) || "").toUpperCase();
+              const matchedEmirate =
+                UAE_EMIRATES.find((em) => em.toLowerCase() === String(saved.state || "").trim().toLowerCase()) ||
+                UAE_EMIRATES.find((em) => em.toLowerCase() === String(saved.city || "").trim().toLowerCase()) ||
+                "";
+              const isValidUaeSaved = rawSavedCode === UAE_COUNTRY_CODE && Boolean(matchedEmirate);
+              setCity(isValidUaeSaved ? (saved.city || matchedEmirate) : "");
+              setState(isValidUaeSaved ? matchedEmirate : "");
+              setZip(saved.pincode || "00000");
+              setCountryCode(UAE_COUNTRY_CODE);
+              setCountry(UAE_COUNTRY_NAME);
               if (saved.type) setAddressType(saved.type);
 
-              if (savedCode) {
+              if (isValidUaeSaved) {
                 setHasSavedCountry(true);
                 setCountryLoadedFromSaved(true);
               } else {
-                // Legacy saved address without a country: prompt customer once and auto-save on selection
+                // Legacy non-UAE saved address (e.g. India/Kerala): clear non-UAE state/city & prompt UAE address
                 setHasSavedCountry(false);
                 setCountryLoadedFromSaved(false);
                 setIsAddressOpen(true);
@@ -365,7 +369,7 @@ export function CheckoutPage() {
             }
           }
 
-          // First order / no saved addresses yet: open shipping form and default to saving address + country
+          // First order / no saved addresses yet: open shipping form pre-set to UAE domestic delivery
           setSavedAddresses([]);
           setSelectedAddressId("new");
           setSaveAddressToProfile(true);
@@ -373,11 +377,11 @@ export function CheckoutPage() {
           setCountryLoadedFromSaved(false);
           setIsAddressOpen(true);
           setAddress("");
-          setCity("");
-          setState("");
-          setZip("");
-          setCountry("");
-          setCountryCode("");
+          setCity("Dubai");
+          setState("Dubai");
+          setZip("00000");
+          setCountry(UAE_COUNTRY_NAME);
+          setCountryCode(UAE_COUNTRY_CODE);
           setAddressesLoaded(true);
         })
         .catch(() => {
@@ -387,20 +391,20 @@ export function CheckoutPage() {
           setSaveAddressToProfile(true);
           setIsAddressOpen(true);
           setAddress("");
-          setCity("");
-          setState("");
-          setZip("");
-          setCountry("");
-          setCountryCode("");
+          setCity("Dubai");
+          setState("Dubai");
+          setZip("00000");
+          setCountry(UAE_COUNTRY_NAME);
+          setCountryCode(UAE_COUNTRY_CODE);
           setAddressesLoaded(true);
         });
     } else {
       setAddress("");
-      setCity("");
-      setState("");
-      setZip("");
-      setCountry("");
-      setCountryCode("");
+      setCity("Dubai");
+      setState("Dubai");
+      setZip("00000");
+      setCountry(UAE_COUNTRY_NAME);
+      setCountryCode(UAE_COUNTRY_CODE);
       setHasSavedCountry(false);
       setCountryLoadedFromSaved(false);
       setAddressesLoaded(true);
@@ -431,9 +435,10 @@ export function CheckoutPage() {
     const timer = setTimeout(() => {
       shippingApi
         .getCheckoutQuote({
-          destinationCountryCode: countryCode.trim().toUpperCase(),
-          destinationCountry: country.trim() || getCountryNameByCode(countryCode),
+          destinationCountryCode: UAE_COUNTRY_CODE,
+          destinationCountry: UAE_COUNTRY_NAME,
           destinationCity: city.trim(),
+          destinationState: state.trim(),
           destinationPostalCode: zip.trim(),
           subtotal,
         })
@@ -492,6 +497,7 @@ export function CheckoutPage() {
     countryCode,
     country,
     city,
+    state,
     zip,
     subtotal,
     items.length,
@@ -500,48 +506,20 @@ export function CheckoutPage() {
     shippingQuoteNonce,
   ]);
 
-  const handleCountryChange = (code: string) => {
-    const normalizedCode = code.trim().toUpperCase();
-    const resolvedName = getCountryNameByCode(normalizedCode);
-    setCountryCode(normalizedCode);
-    setCountry(resolvedName);
-    setCountryLoadedFromSaved(false);
-
-    // If a saved address is currently selected and was missing a country (or customer updated it),
-    // automatically persist the country to that saved address so future checkouts auto-fetch it.
-    if (user && selectedAddressId && selectedAddressId !== "new" && normalizedCode) {
-      const targetAddr = savedAddresses.find((a: any) => (a._id || a.id) === selectedAddressId);
-      if (targetAddr && (!targetAddr.countryCode || targetAddr.countryCode.toUpperCase() !== normalizedCode)) {
-        addressesApi
-          .update(selectedAddressId, {
-            country: resolvedName,
-            countryCode: normalizedCode,
-          })
-          .then(() => {
-            setSavedAddresses((prev) =>
-              prev.map((a: any) =>
-                (a._id || a.id) === selectedAddressId
-                  ? { ...a, country: resolvedName, countryCode: normalizedCode }
-                  : a
-              )
-            );
-            setHasSavedCountry(true);
-            setCountryLoadedFromSaved(true);
-          })
-          .catch(() => {});
-      }
-    }
+  const handleCountryChange = (_code: string) => {
+    setCountryCode(UAE_COUNTRY_CODE);
+    setCountry(UAE_COUNTRY_NAME);
   };
 
   const handleSelectSavedAddress = (addrId: string) => {
     setSelectedAddressId(addrId);
     if (addrId === "new") {
       setAddress("");
-      setCity("");
-      setState("");
-      setZip("");
-      setCountry("");
-      setCountryCode("");
+      setCity("Dubai");
+      setState("Dubai");
+      setZip("00000");
+      setCountry(UAE_COUNTRY_NAME);
+      setCountryCode(UAE_COUNTRY_CODE);
       setHasSavedCountry(false);
       setCountryLoadedFromSaved(false);
       setSaveAddressToProfile(true);
@@ -557,15 +535,21 @@ export function CheckoutPage() {
       setLastName(lName);
       if (found.phone) setPhone(found.phone);
       setAddress(found.street || "");
-      setCity(found.city || "");
-      setState(found.state || "");
-      setZip(found.pincode || "");
       const foundCode = (found.countryCode || getCountryCodeByName(found.country) || "").toUpperCase();
-      setCountryCode(foundCode);
-      setCountry(found.country || getCountryNameByCode(foundCode) || "");
-      setHasSavedCountry(Boolean(foundCode));
-      setCountryLoadedFromSaved(Boolean(foundCode));
-      if (!foundCode) {
+      const matchedEmirate =
+        UAE_EMIRATES.find((em) => em.toLowerCase() === String(found.state || "").trim().toLowerCase()) ||
+        UAE_EMIRATES.find((em) => em.toLowerCase() === String(found.city || "").trim().toLowerCase()) ||
+        "";
+      const isValidUaeSaved = foundCode === UAE_COUNTRY_CODE && Boolean(matchedEmirate);
+      setCity(isValidUaeSaved ? (found.city || matchedEmirate) : "");
+      setState(isValidUaeSaved ? matchedEmirate : "");
+      setZip(found.pincode || "00000");
+      setCountryCode(UAE_COUNTRY_CODE);
+      setCountry(UAE_COUNTRY_NAME);
+      setHasSavedCountry(isValidUaeSaved);
+      setCountryLoadedFromSaved(isValidUaeSaved);
+      if (!isValidUaeSaved) {
+        toast.info("Delivery is available within the UAE only. Please select a UAE Emirate and City.");
         setIsAddressOpen(true);
       }
       if (found.type) setAddressType(found.type);
@@ -583,18 +567,23 @@ export function CheckoutPage() {
       toast.error("Please enter a valid email address");
       return false;
     }
-    if (!address.trim() || !city.trim() || !state.trim() || !zip.trim()) {
+    if (!address.trim() || !city.trim() || !state.trim()) {
       setIsAddressOpen(true);
-      toast.error("Please complete your shipping address");
+      toast.error("Please complete your UAE shipping address (street, city, and emirate)");
       return false;
     }
-    if (!countryCode.trim()) {
+    if (!UAE_EMIRATES.includes(state.trim())) {
       setIsAddressOpen(true);
-      toast.error("Please select your destination country");
+      toast.error("Please select a valid UAE Emirate. Delivery is available within the UAE only.");
+      return false;
+    }
+    if (countryCode.trim().toUpperCase() !== UAE_COUNTRY_CODE) {
+      setIsAddressOpen(true);
+      toast.error("Delivery is only available within the United Arab Emirates (UAE)");
       return false;
     }
     if (isShippingCalculatorActive && isCalculatingShipping) {
-      toast.info("Calculating live shipping rate for your country, please wait a moment...");
+      toast.info("Calculating live UAE shipping rate, please wait a moment...");
       return false;
     }
     if (!phone.trim()) {
@@ -663,10 +652,11 @@ export function CheckoutPage() {
             pointsToUse,
             activeProductReferrals,
             {
-              country: country || getCountryNameByCode(countryCode),
-              countryCode: countryCode.trim().toUpperCase(),
+              country: UAE_COUNTRY_NAME,
+              countryCode: UAE_COUNTRY_CODE,
               city: city.trim(),
-              pincode: zip.trim(),
+              state: state.trim(),
+              pincode: zip.trim() || "00000",
             },
             resolvedAddressId
           );
@@ -1348,71 +1338,73 @@ export function CheckoutPage() {
                     />
                   </div>
                   <div className="space-y-1.5 min-w-0">
-                    <Label htmlFor="city" className="text-xs font-medium text-foreground/90">City</Label>
+                    <Label htmlFor="city" className="text-xs font-medium text-foreground/90">City / Area *</Label>
                     <Input
                       id="city"
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="Enter your city"
+                      placeholder="e.g. Dubai, Sharjah, Abu Dhabi"
                       className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
                     />
                   </div>
                   <div className="space-y-1.5 min-w-0">
-                    <Label htmlFor="state" className="text-xs font-medium text-foreground/90">State / Province</Label>
-                    <Input
+                    <Label htmlFor="state" className="text-xs font-medium text-foreground/90">Emirate *</Label>
+                    <select
                       id="state"
-                      value={state}
-                      onChange={(e) => setState(e.target.value)}
-                      placeholder="Enter your state"
-                      className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
-                    />
+                      value={UAE_EMIRATES.includes(state) ? state : ""}
+                      onChange={(e) => {
+                        const emirate = e.target.value;
+                        setState(emirate);
+                        if (!city.trim() || UAE_EMIRATES.includes(city.trim())) {
+                          setCity(emirate);
+                        }
+                      }}
+                      className="w-full h-11 md:h-10 px-3 text-sm md:text-[13px] rounded-lg border border-border/80 bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] transition-colors duration-150 cursor-pointer"
+                    >
+                      <option value="">Select UAE Emirate</option>
+                      {UAE_EMIRATES.map((em) => (
+                        <option key={em} value={em}>{em}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="space-y-1.5 min-w-0">
-                    <Label htmlFor="zip" className="text-xs font-medium text-foreground/90">ZIP / Postal Code</Label>
+                    <Label htmlFor="zip" className="text-xs font-medium text-foreground/90">Postal / P.O. Box (Optional)</Label>
                     <Input
                       id="zip"
                       value={zip}
                       onChange={(e) => setZip(e.target.value)}
-                      placeholder="Enter your zip code"
+                      placeholder="00000"
                       className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
                     />
                   </div>
                   <div className="space-y-1.5 min-w-0">
-                    <Label htmlFor="phone" className="text-xs font-medium text-foreground/90">Phone Number</Label>
+                    <Label htmlFor="phone" className="text-xs font-medium text-foreground/90">UAE Phone Number *</Label>
                     <Input
                       id="phone"
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Enter your phone number"
+                      placeholder="+971 50 123 4567"
                       className="h-11 md:h-10 text-sm md:text-[13px] rounded-lg border-border/80 bg-background/60 focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30 transition-colors duration-150"
                     />
                   </div>
                   <div className="space-y-1.5 md:col-span-2 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <Label htmlFor="country" className="text-xs font-medium text-foreground/90">
-                        Country *
+                        Delivery Country
                       </Label>
-                      {countryLoadedFromSaved && countryCode ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          <Check className="size-3" />
-                          Auto-filled from saved address
-                        </span>
-                      ) : (isFirstOrder || !hasSavedCountry) ? (
-                        <span className="text-[10px] font-semibold text-[var(--primary-color)]">
-                          Will be saved for future orders
-                        </span>
-                      ) : null}
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        <Check className="size-3" />
+                        UAE Domestic Delivery Only
+                      </span>
                     </div>
                     <select
                       id="country"
-                      value={countryCode}
+                      value={UAE_COUNTRY_CODE}
                       onChange={(e) => handleCountryChange(e.target.value)}
-                      className={`w-full h-11 md:h-10 px-3 text-sm md:text-[13px] rounded-lg border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] transition-colors duration-150 cursor-pointer ${
-                        !countryCode ? "border-amber-500/70" : "border-border/80"
-                      }`}
+                      disabled
+                      className="w-full h-11 md:h-10 px-3 text-sm md:text-[13px] rounded-lg border border-border/80 bg-muted/60 text-foreground cursor-not-allowed opacity-90"
                     >
-                      <option value="">Select destination country</option>
                       {COUNTRIES.map((c) => (
                         <option key={c.code} value={c.code}>
                           {c.name} ({c.code})

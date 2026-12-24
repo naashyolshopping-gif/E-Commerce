@@ -10,6 +10,13 @@ import { restoreVariantAndInventoryStock } from "../services/stockService.js";
 import { sendNotification } from "./notificationController.js";
 import { emitToAdmin } from "../utils/socket.js";
 import { notifyReturnRequested, notifyRefundUpdated } from "../services/realtimeService.js";
+import { enqueueReturnShipmentBooking } from "../modules/shipping/skynet/queue/shipmentQueue.js";
+
+const RETURN_SHIPMENT_POPULATE = {
+  path: "shipment",
+  select:
+    "_id shipmentType internalReference awbNumber skynetReference serviceCode serviceName bookingStatus shipmentStatus collection.status collection.scheduledDate collection.referenceNumber lastTrackedAt deliveredAt trackingHistory",
+};
 
 // Helper to auto-seed returns from real orders if collection is empty
 const seedDefaultReturnsIfEmpty = async () => {
@@ -191,8 +198,9 @@ export const createReturn = asyncHandler(async (req, res) => {
     }
   }
 
-  const trackingNumber = "TRK-" + Math.random().toString(36).substring(2, 9).toUpperCase();
   const isForceReturn = Boolean(isForce || tag?.includes("Force") || type?.includes("Force"));
+  // Customer return requests stay pending with NO courier tracking until verified and approved by an admin
+  const trackingNumber = "";
   const returnTag = tag || (isForceReturn ? "Force Return / Refund" : (type === "Exchange" ? "Exchange" : ""));
   const returnType = type || (isForceReturn ? "Force Return / Refund" : "Return");
   const proofImages = Array.isArray(req.body.images) ? req.body.images : (Array.isArray(req.body.proofImages) ? req.body.proofImages : []);
@@ -204,7 +212,7 @@ export const createReturn = asyncHandler(async (req, res) => {
     reason: reason || items?.[0]?.reason || (isForceReturn ? "Force return initiated by administrator" : "Return / refund requested by customer"),
     refundAmount: Number(amount) || refundAmount || order.totalAmount || 0,
     refundMethod: refundMethod || "Original Payment Method",
-    deliveryStatus: isForceReturn ? "In Transit" : "Pickup Pending",
+    deliveryStatus: isForceReturn ? "Pickup Pending" : "N/A",
     tracking: trackingNumber,
     status: isForceReturn ? "approved" : "pending",
     type: returnType,
@@ -287,10 +295,35 @@ export const createReturn = asyncHandler(async (req, res) => {
     console.error("Failed to set order returnStatus on createReturn:", ordErr);
   }
 
+  // Notify admin users of new customer return request awaiting verification & approval
+  if (!isForceReturn) {
+    try {
+      const adminUsers = await User.find({ role: { $in: ["admin", "superadmin"] } }).select("_id");
+      for (const adm of adminUsers) {
+        sendNotification(
+          adm._id,
+          "New Return Request (Verification Required)",
+          `Return request submitted for order #${order.orderNumber || order._id}. Verify and approve before processing pickup.`,
+          "return",
+          "/returns"
+        ).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  // For force returns (initiated & approved by admin directly), enqueue UAE domestic SkyNet return pickup non-blockingly
+  if (isForceReturn) {
+    enqueueReturnShipmentBooking(returnReq._id, {
+      trigger: "force_return_created",
+      actor: req.user || null,
+    }).catch(() => {});
+  }
+
   const populated = await Return.findById(returnReq._id)
     .populate("userId", "name email phone")
     .populate("orderId")
-    .populate("items.productId", "title images price SKU");
+    .populate("items.productId", "title images price SKU")
+    .populate(RETURN_SHIPMENT_POPULATE);
 
   // Real-time synchronization event for return request
   notifyReturnRequested(populated);
@@ -307,6 +340,7 @@ export const getMyReturns = asyncHandler(async (req, res) => {
   const returns = await Return.find({ userId: req.user._id })
     .populate("orderId")
     .populate("items.productId", "title images price SKU")
+    .populate(RETURN_SHIPMENT_POPULATE)
     .sort({ createdAt: -1 });
 
   res.json(returns);
@@ -322,6 +356,7 @@ export const getAllReturns = asyncHandler(async (req, res) => {
     .populate("userId", "name email phone")
     .populate("orderId")
     .populate("items.productId", "title images price SKU")
+    .populate(RETURN_SHIPMENT_POPULATE)
     .sort({ createdAt: -1 });
 
   res.json(returns);
@@ -340,7 +375,15 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
   }
 
   const prevStatus = returnReq.status;
+  // Require admin verification & approval before a pending return can be refunded
+  if (status === "refunded" && prevStatus === "pending") {
+    res.status(400);
+    throw new Error("Return request must be verified and approved before issuing a refund.");
+  }
   if (status) returnReq.status = status;
+  if (status === "approved" && prevStatus !== "approved" && (!returnReq.deliveryStatus || returnReq.deliveryStatus === "N/A")) {
+    returnReq.deliveryStatus = "Pickup Pending";
+  }
   if (refundAmount !== undefined && refundAmount !== null) returnReq.refundAmount = Number(refundAmount);
   if (refundMethod) returnReq.refundMethod = refundMethod;
   if (deliveryStatus) returnReq.deliveryStatus = deliveryStatus;
@@ -437,10 +480,19 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     }
   }
 
+  // When a return is newly approved, non-blockingly enqueue a UAE domestic SkyNet return pickup (EDOR)
+  if (status === "approved" && prevStatus !== "approved") {
+    enqueueReturnShipmentBooking(returnReq._id, {
+      trigger: "admin_return_approved",
+      actor: req.user || null,
+    }).catch(() => {});
+  }
+
   const updated = await Return.findById(returnReq._id)
     .populate("userId", "name email phone")
     .populate("orderId")
-    .populate("items.productId", "title images price SKU");
+    .populate("items.productId", "title images price SKU")
+    .populate(RETURN_SHIPMENT_POPULATE);
 
   // Real-time synchronization event for return/refund status update
   notifyRefundUpdated(updated);
@@ -472,7 +524,8 @@ export const trackReturn = asyncHandler(async (req, res) => {
     })
       .populate("userId", "name email")
       .populate("orderId")
-      .populate("items.productId", "title images price");
+      .populate("items.productId", "title images price")
+      .populate(RETURN_SHIPMENT_POPULATE);
   }
 
   // 2. Match by Order Number
@@ -488,7 +541,8 @@ export const trackReturn = asyncHandler(async (req, res) => {
       match = await Return.findOne({ orderId: matchedOrder._id })
         .populate("userId", "name email")
         .populate("orderId")
-        .populate("items.productId", "title images price");
+        .populate("items.productId", "title images price")
+        .populate(RETURN_SHIPMENT_POPULATE);
     }
   }
 
@@ -499,7 +553,8 @@ export const trackReturn = asyncHandler(async (req, res) => {
     })
       .populate("userId", "name email")
       .populate("orderId")
-      .populate("items.productId", "title images price");
+      .populate("items.productId", "title images price")
+      .populate(RETURN_SHIPMENT_POPULATE);
   }
 
   // 4. Fallback: Search all returns by ending substring of _id, orderId._id, or orderId.orderNumber
@@ -507,7 +562,8 @@ export const trackReturn = asyncHandler(async (req, res) => {
     const all = await Return.find()
       .populate("userId", "name email")
       .populate("orderId")
-      .populate("items.productId", "title images price");
+      .populate("items.productId", "title images price")
+      .populate(RETURN_SHIPMENT_POPULATE);
 
     match = all.find((r) => {
       const retIdStr = r._id.toString().toUpperCase();

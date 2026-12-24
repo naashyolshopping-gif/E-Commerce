@@ -158,7 +158,11 @@ function AssignDeliveryModal({ order, onClose, onSave }) {
     status: matchedStatus,
     trackingNo: order.tracking?.trackingNo || "",
     carrier: order.tracking?.carrier || "",
-    estimatedDelivery: order.tracking?.estimatedDelivery || "",
+    estimatedDelivery: order.tracking?.estimatedDelivery
+      ? String(order.tracking.estimatedDelivery).slice(0, 10)
+      : order.estimatedDelivery
+      ? String(order.estimatedDelivery).slice(0, 10)
+      : "",
     location: order.tracking?.location || "",
     notes: order.tracking?.notes || "",
   });
@@ -622,6 +626,12 @@ export default function Orders() {
               vendor: o.items?.[0]?.vendorId?.storeName || "",
               amount: calcTotal,
               shippingCharge,
+              actualShippingCharge: Number(o.actualShippingCharge ?? shippingCharge) || 0,
+              shippingCustomerPercentage:
+                o.shippingCustomerPercentage !== undefined && o.shippingCustomerPercentage !== null
+                  ? Number(o.shippingCustomerPercentage)
+                  : 100,
+              shippingSubsidyAmount: Number(o.shippingSubsidyAmount || 0),
               codFee,
               deliveryCharge: o.deliveryCharge || 0,
               discountAmount,
@@ -649,7 +659,14 @@ export default function Orders() {
               taxAmount,
               carrier: o.carrier || "",
               trackingNumber: o.trackingNumber || "",
-              tracking: { status: o.orderStatus, trackingNo: o.trackingNumber || "", carrier: o.carrier || "", estimatedDelivery: o.estimatedDelivery || "" },
+              estimatedDelivery: o.estimatedDelivery || o.shipment?.estimatedDeliveryAt || "",
+              shipment: o.shipment || null,
+              tracking: {
+                status: o.orderStatus,
+                trackingNo: o.trackingNumber || o.shipment?.awbNumber || "",
+                carrier: o.carrier || (o.shipment?.awbNumber ? "SkyNet Worldwide Express" : ""),
+                estimatedDelivery: o.estimatedDelivery || o.shipment?.estimatedDeliveryAt || "",
+              },
               products: (o.items || []).map((it) => ({
                 name: it.title || it.productId?.title || "Product Item",
                 sku: it.sku || it.productId?.sku || "",

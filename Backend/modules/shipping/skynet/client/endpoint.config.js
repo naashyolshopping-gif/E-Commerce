@@ -65,9 +65,39 @@ export const SKYNET_FILE_TYPES = Object.freeze({
   SHIPMENT_UPLOAD: 19,
 });
 
+export const UAE_COUNTRY_CODE = "AE";
+export const UAE_COUNTRY_NAME = "United Arab Emirates";
+
+export const UAE_EMIRATES = Object.freeze([
+  "Dubai",
+  "Abu Dhabi",
+  "Sharjah",
+  "Ajman",
+  "Ras Al Khaimah",
+  "Fujairah",
+  "Umm Al Quwain",
+  "Al Ain",
+]);
+
 /**
- * Official SkyNet FFDX Appendix A7 — Service Type Codes (31 codes).
- * Note per GETOnline documentation: actual service availability varies by account/network.
+ * UAE Domestic & Return SkyNet FFDX Service Type Codes (active selectable services).
+ */
+export const UAE_DOMESTIC_SERVICE_TYPE_CODES = [
+  { code: "EDO", name: "Domestic Express", category: "UAE Domestic" },
+  { code: "EDOB", name: "Domestic Express Bullet Service 4 to 6 Hrs.", category: "UAE Domestic" },
+  { code: "EDOSAME612", name: "Domestic Express Same Day Service 6 to 12 Hrs", category: "UAE Domestic" },
+  { code: "EDOC", name: "Domestic Routed Collection", category: "UAE Domestic" },
+  { code: "EDOR", name: "Domestic Express Return Services", category: "UAE Returns" },
+  { code: "RTO", name: "Return to Origin", category: "UAE Returns" },
+  { code: "RTTS", name: "Return Transportation Services", category: "UAE Returns" },
+];
+
+export const UAE_DOMESTIC_SERVICE_CODE_SET = new Set(
+  UAE_DOMESTIC_SERVICE_TYPE_CODES.map((s) => s.code)
+);
+
+/**
+ * Official SkyNet FFDX Appendix A7 — Full Service Type Code lookup map (kept for historical display).
  */
 export const SKYNET_SERVICE_TYPE_CODES = [
   { code: "EN", name: "Export Express Non Doc", category: "Export" },
@@ -124,13 +154,14 @@ export const DEFAULT_DB_SETTINGS = {
   apiVersion: "",
   customerServiceUrl: "",
   ffdxServiceUrl: "",
-  defaultServiceCode: "EN",
+  defaultServiceCode: "EDO",
+  defaultReturnServiceCode: "EDOR",
   defaultIncoterms: "DAP",
   defaultCurrency: "AED",
   levelConfirm: "Summary",
   xmlSchemaVerified: false,
   trackingPollIntervalMinutes: 30,
-  supportedDestinationCountries: [],
+  supportedDestinationCountries: [UAE_COUNTRY_CODE],
   sender: {
     companyName: "NASHIA FOR READY MADE CLOTHES TRADING LLC",
     contactName: "Ashna Ashkar",
@@ -141,8 +172,8 @@ export const DEFAULT_DB_SETTINGS = {
     city: "Sharjah",
     state: "Sharjah",
     postalCode: "00000",
-    country: "United Arab Emirates",
-    countryCode: "AE",
+    country: UAE_COUNTRY_NAME,
+    countryCode: UAE_COUNTRY_CODE,
   },
 };
 
@@ -226,6 +257,28 @@ export const getSkyNetRuntimeConfig = async (forceRefresh = false) => {
     (isSandbox && process.env.SKYNET_SANDBOX_ENTITY_PIN) || process.env.SKYNET_ENTITY_PIN || ""
   ).trim();
 
+  const rawDefaultService = String(process.env.SKYNET_DEFAULT_SERVICE_CODE || db.defaultServiceCode || "EDO")
+    .trim()
+    .toUpperCase();
+  // Platform is UAE domestic-only: coerce legacy international export default ("EN"/"ED"/"EC") to "EDO"
+  const resolvedDefaultService = UAE_DOMESTIC_SERVICE_CODE_SET.has(rawDefaultService)
+    ? rawDefaultService
+    : "EDO";
+
+  const rawReturnService = String(process.env.SKYNET_RETURN_SERVICE_CODE || db.defaultReturnServiceCode || "EDOR")
+    .trim()
+    .toUpperCase();
+  const resolvedReturnService = UAE_DOMESTIC_SERVICE_CODE_SET.has(rawReturnService)
+    ? rawReturnService
+    : "EDOR";
+
+  const mergedSender = {
+    ...DEFAULT_DB_SETTINGS.sender,
+    ...(db.sender || {}),
+    country: UAE_COUNTRY_NAME,
+    countryCode: UAE_COUNTRY_CODE,
+  };
+
   return {
     enabled: envEnabled || Boolean(db.enabled),
     autoBookingEnabled: envAutoBook || Boolean(db.autoBookingEnabled),
@@ -240,15 +293,16 @@ export const getSkyNetRuntimeConfig = async (forceRefresh = false) => {
     accountNumber: String(process.env.SKYNET_ACCOUNT_NUMBER || "").trim(),
     apiKey: String(process.env.SKYNET_API_KEY || "").trim(),
     levelConfirm: String(process.env.SKYNET_LEVEL_CONFIRM || db.levelConfirm || "Summary").trim(),
-    defaultServiceCode: String(process.env.SKYNET_DEFAULT_SERVICE_CODE || db.defaultServiceCode || "EN").trim().toUpperCase(),
+    defaultServiceCode: resolvedDefaultService,
+    defaultReturnServiceCode: resolvedReturnService,
     defaultIncoterms: String(db.defaultIncoterms || "DAP").trim().toUpperCase(),
     defaultCurrency: String(db.defaultCurrency || "AED").trim().toUpperCase(),
     timeoutMs: Math.max(3000, Number(process.env.SKYNET_TIMEOUT_MS || 45000)),
     trackingPollIntervalMinutes: Math.max(5, Number(db.trackingPollIntervalMinutes || 30)),
-    supportedDestinationCountries: Array.isArray(db.supportedDestinationCountries)
-      ? db.supportedDestinationCountries.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
-      : [],
-    sender: db.sender || DEFAULT_DB_SETTINGS.sender,
+    // Strictly UAE domestic-only delivery
+    supportedDestinationCountries: [UAE_COUNTRY_CODE],
+    domesticOnly: true,
+    sender: mergedSender,
     xmlSchemaVerified,
   };
 };
@@ -327,12 +381,16 @@ export const getSanitizedSkyNetSettings = async () => {
     },
     defaultServiceCode: cfg.defaultServiceCode,
     defaultServiceName: getServiceTypeName(cfg.defaultServiceCode),
-    serviceTypes: SKYNET_SERVICE_TYPE_CODES,
+    defaultReturnServiceCode: cfg.defaultReturnServiceCode,
+    defaultReturnServiceName: getServiceTypeName(cfg.defaultReturnServiceCode),
+    serviceTypes: UAE_DOMESTIC_SERVICE_TYPE_CODES,
+    uaeEmirates: UAE_EMIRATES,
+    domesticOnly: true,
     defaultIncoterms: cfg.defaultIncoterms,
     defaultCurrency: cfg.defaultCurrency,
     levelConfirm: cfg.levelConfirm,
     trackingPollIntervalMinutes: cfg.trackingPollIntervalMinutes,
-    supportedDestinationCountries: cfg.supportedDestinationCountries,
+    supportedDestinationCountries: [UAE_COUNTRY_CODE],
     sender: cfg.sender,
     xmlSchemaVerified: cfg.xmlSchemaVerified,
     readiness: validation,

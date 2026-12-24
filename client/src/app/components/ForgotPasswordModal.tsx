@@ -21,7 +21,7 @@ export default function ForgotPasswordModal({
   onSuccess,
 }: ForgotPasswordModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
-  const [phone, setPhone] = useState("+91");
+  const [phone, setPhone] = useState("+971");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -44,7 +44,7 @@ export default function ForgotPasswordModal({
     e.preventDefault();
     const cleanPhone = phone.trim();
     if (!cleanPhone || cleanPhone.length < 8 || !cleanPhone.startsWith("+")) {
-      toast.error("Please enter a valid phone number with country code (e.g. +91...)");
+      toast.error("Please enter a valid phone number with country code (e.g. +971...)");
       return;
     }
 

@@ -58,6 +58,20 @@ const returnSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    carrier: {
+      type: String,
+      default: "",
+    },
+    shipment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shipment",
+      default: null,
+      index: true,
+    },
+    shipmentStatus: {
+      type: String,
+      default: "",
+    },
     type: {
       type: String,
       default: "Return",

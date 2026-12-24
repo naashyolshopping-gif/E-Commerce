@@ -86,6 +86,25 @@ const orderSchema = new mongoose.Schema(
       min: 0,
     },
 
+    actualShippingCharge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    shippingCustomerPercentage: {
+      type: Number,
+      default: 100,
+      min: 0,
+      max: 100,
+    },
+
+    shippingSubsidyAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     codFee: {
       type: Number,
       default: 0,

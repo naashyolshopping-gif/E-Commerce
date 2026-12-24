@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { returnsAPI } from "../services/api";
+import { returnsAPI, shippingAPI } from "../services/api";
 import { downloadCSV } from "../utils/exportCSV";
 
 const statusColors = {
@@ -74,6 +74,7 @@ export default function ReturnsRefunds() {
   const [deliveryStatus, setDeliveryStatus] = useState("");
   const [trackingNum, setTrackingNum] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const [bookingPickupId, setBookingPickupId] = useState("");
 
   const fetchReturnRequests = async () => {
     setLoading(true);
@@ -113,7 +114,12 @@ export default function ReturnsRefunds() {
             isForce: Boolean(r.isForce || r.tag?.includes("Force")),
             type: r.type || (r.isForce ? "Force Return / Refund" : "Return"),
             deliveryStatus: r.deliveryStatus || "Pickup Pending",
-            tracking: r.tracking || "",
+            tracking: r.shipment?.awbNumber || r.tracking || "",
+            shipmentId: r.shipment?._id || null,
+            shipmentAwb: r.shipment?.awbNumber || "",
+            shipmentStatus: r.shipment?.shipmentStatus || r.shipmentStatus || "",
+            shipmentBookingStatus: r.shipment?.bookingStatus || "",
+            shipmentServiceCode: r.shipment?.serviceCode || "",
             adminNotes: r.adminNotes || "",
           };
         });
@@ -293,6 +299,26 @@ export default function ReturnsRefunds() {
     }
   };
 
+  const handleBookSkyNetPickup = async (ret) => {
+    if (!ret?._id) return;
+    setBookingPickupId(ret._id);
+    try {
+      const res = await shippingAPI.createFromReturn(ret._id, { executeNow: true });
+      const awb = res?.shipment?.awbNumber;
+      toast.success(
+        awb
+          ? `SkyNet UAE return pickup booked! AWB: ${awb}`
+          : `SkyNet return pickup initialized (${res?.shipment?.internalReference || "queued"})`
+      );
+      await fetchReturnRequests();
+    } catch (err) {
+      toast.error(err?.message || "Failed to book SkyNet return pickup");
+      await fetchReturnRequests();
+    } finally {
+      setBookingPickupId("");
+    }
+  };
+
   const doDelivery = async () => {
     setActionLoading(true);
     try {
@@ -357,6 +383,7 @@ export default function ReturnsRefunds() {
         approve: { bg: "#16A34A", color: "#fff", border: "none" },
         reject: { bg: "#fff", color: "#DC2626", border: "1px solid #FECACA" },
         refund: { bg: "#F97316", color: "#fff", border: "none" },
+        skynet: { bg: "#4F46E5", color: "#fff", border: "none" },
         delivery: { bg: "#fff", color: "#374151", border: "1px solid #E5E7EB" },
         deliveryDisabled: { bg: "#F9FAFB", color: "#9CA3AF", border: "1px solid #E5E7EB" },
       }[variant] || { bg: "#fff", color: "#374151", border: "1px solid #E5E7EB" };
@@ -514,13 +541,16 @@ export default function ReturnsRefunds() {
         </div>
         <div style={styles.modalBody}>
           <div style={styles.idBox}><div style={styles.idLabel}>Return ID</div><div style={styles.idValue}>{ret.id}</div></div>
-          <label style={styles.label}>Admin Notes (Optional)</label>
-          <textarea style={styles.textarea} placeholder="Add any notes about this approval..." value={approveNote} onChange={e => setApproveNote(e.target.value)} />
+          <div style={{ background: "#EFF6FF", border: "1px solid #BFDBFE", borderRadius: 8, padding: "10px 12px", fontSize: 12, color: "#1E40AF", marginBottom: 14 }}>
+            Verifying and approving this return request will automatically schedule a SkyNet UAE return pickup (EDOR) from the customer to the Sharjah warehouse.
+          </div>
+          <label style={styles.label}>Admin Verification Notes (Optional)</label>
+          <textarea style={styles.textarea} placeholder="Add any verification notes about this approval..." value={approveNote} onChange={e => setApproveNote(e.target.value)} />
         </div>
         <div style={styles.modalFooter}>
           <button style={styles.btnCancel} onClick={closeModal} disabled={actionLoading}>Cancel</button>
           <button style={styles.btnPrimary("#16A34A")} onClick={doApprove} disabled={actionLoading}>
-            <Icons.Check /> {actionLoading ? "Approving..." : "Approve Return"}
+            <Icons.Check /> {actionLoading ? "Approving..." : "Verify & Approve Return"}
           </button>
         </div>
       </div>
@@ -781,19 +811,38 @@ export default function ReturnsRefunds() {
                       <TruckIcon />
                       <DeliveryBadge status={ret.deliveryStatus} />
                     </span>
-                    {ret.tracking && <span style={{ fontSize: 12, color: "#6B7280" }}>Tracking: {ret.tracking}</span>}
+                    {ret.shipmentAwb ? (
+                      <span style={{ fontSize: 12, background: "#EEF2FF", color: "#4338CA", padding: "2px 8px", borderRadius: 6, fontWeight: 600, fontFamily: "monospace" }}>
+                        SkyNet AWB: {ret.shipmentAwb} ({ret.shipmentStatus || "Booked"})
+                      </span>
+                    ) : ret.shipmentStatus ? (
+                      <span style={{ fontSize: 12, background: "#FFF7ED", color: "#C2410C", padding: "2px 8px", borderRadius: 6, fontWeight: 600 }}>
+                        SkyNet: {ret.shipmentStatus}
+                      </span>
+                    ) : ret.tracking ? (
+                      <span style={{ fontSize: 12, color: "#6B7280" }}>Tracking: {ret.tracking}</span>
+                    ) : null}
                   </div>
                 </div>
                 <div style={styles.actions}>
                   <button style={styles.btn("view")} onClick={() => openModal("view", ret)}><Icons.Eye /> View</button>
                   {ret.status === "Pending" && (
                     <>
-                      <button style={styles.btn("approve")} onClick={() => openModal("approve", ret)}><Icons.Check /> Approve</button>
+                      <button style={styles.btn("approve")} onClick={() => openModal("approve", ret)}><Icons.Check /> Verify &amp; Approve</button>
                       <button style={styles.btn("reject")} onClick={() => openModal("reject", ret)}><Icons.X /> Reject</button>
                     </>
                   )}
                   {ret.status === "Approved" && (
                     <>
+                      {!ret.shipmentAwb && (
+                        <button
+                          style={styles.btn("skynet")}
+                          disabled={bookingPickupId === ret._id}
+                          onClick={() => handleBookSkyNetPickup(ret)}
+                        >
+                          <Icons.Truck /> {bookingPickupId === ret._id ? "Booking..." : "Book Pickup"}
+                        </button>
+                      )}
                       <button style={styles.btn("refund")} onClick={() => openModal("refund", ret)}><Icons.DollarCircle /> Refund</button>
                       <button style={styles.btn("delivery")} onClick={() => openModal("delivery", ret)}><Icons.Truck /> Delivery</button>
                     </>

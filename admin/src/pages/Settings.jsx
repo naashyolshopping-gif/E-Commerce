@@ -228,8 +228,7 @@ export default function SettingsPage() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState("10");
   const [freeShippingThreshold, setFreeShippingThreshold] = useState("100");
-  const [deliveryLocations, setDeliveryLocations] = useState([]);
-  const [newLocationInput, setNewLocationInput] = useState("");
+  const [customerShippingPercentage, setCustomerShippingPercentage] = useState("100");
 
   // Security & GDPR
   const [gdpr, setGdpr] = useState(true);
@@ -268,8 +267,8 @@ export default function SettingsPage() {
         if (res.shippingOn !== undefined) setShippingOn(res.shippingOn !== false);
         if (res.shippingCharge !== undefined) setShippingCharge(String(res.shippingCharge));
         if (res.freeShippingThreshold !== undefined) setFreeShippingThreshold(String(res.freeShippingThreshold));
-        if (Array.isArray(res.deliveryLocations)) {
-          setDeliveryLocations(res.deliveryLocations);
+        if (res.customerShippingPercentage !== undefined) {
+          setCustomerShippingPercentage(String(res.customerShippingPercentage));
         }
         if (res.gdpr !== undefined) setGdpr(res.gdpr !== false);
       })
@@ -288,6 +287,12 @@ export default function SettingsPage() {
       return;
     }
     const safePointRate = !isNaN(parsedPointRate) && parsedPointRate > 0 ? parsedPointRate : 1;
+    const parsedShipPct = Number(customerShippingPercentage);
+    if (isNaN(parsedShipPct) || parsedShipPct < 0 || parsedShipPct > 100) {
+      toast.error("Customer shipping charge percentage must be between 0% and 100%");
+      return;
+    }
+    const safeShipPct = Math.round(parsedShipPct * 100) / 100;
     setSaving(true);
     try {
       await settingsAPI.update({
@@ -306,7 +311,7 @@ export default function SettingsPage() {
         shippingOn,
         shippingCharge: Number(shippingCharge) || 0,
         freeShippingThreshold: Number(freeShippingThreshold) || 0,
-        deliveryLocations,
+        customerShippingPercentage: safeShipPct,
         gdpr,
       });
       toast.success("Settings saved successfully!");
@@ -601,7 +606,7 @@ export default function SettingsPage() {
               </div>
               <Toggle checked={shippingOn} onChange={setShippingOn} />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 500, color: "#4b5563", marginBottom: 4 }}>
                   Fallback Flat Shipping Charge (AED)
@@ -612,12 +617,12 @@ export default function SettingsPage() {
                   step="0.5"
                   value={shippingCharge}
                   onChange={(e) => setShippingCharge(e.target.value)}
-                  style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 14 }}
+                  style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 14, boxSizing: "border-box" }}
                 />
               </div>
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 500, color: "#4b5563", marginBottom: 4 }}>
-                  Free Shipping Threshold — FREE Delivery At & Above (AED)
+                  Free Shipping Threshold — FREE Delivery At &amp; Above (AED)
                 </label>
                 <input
                   type="number"
@@ -625,111 +630,63 @@ export default function SettingsPage() {
                   step="1"
                   value={freeShippingThreshold}
                   onChange={(e) => setFreeShippingThreshold(e.target.value)}
-                  style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 14 }}
+                  style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 12px", fontSize: 14, boxSizing: "border-box" }}
                 />
               </div>
-            </div>
-
-            {/* Delivery Locations Manager */}
-            <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid #f1f5f9" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14, color: "#0f172a" }}>Store Delivery Locations / Cities</div>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>
-                    Only these locations will be shown in the storefront header delivery dropdown
-                  </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 500, color: "#4b5563", marginBottom: 4 }}>
+                  Customer Shipping Charge Share (%)
+                </label>
+                <div style={{ position: "relative" }}>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={customerShippingPercentage}
+                    onChange={(e) => setCustomerShippingPercentage(e.target.value)}
+                    placeholder="100"
+                    style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "8px 34px 8px 12px", fontSize: 14, boxSizing: "border-box" }}
+                  />
+                  <span style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", color: "#6b7280", fontWeight: 700, fontSize: 13 }}>
+                    %
+                  </span>
                 </div>
               </div>
+            </div>
 
-              {/* Tags */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
-                {deliveryLocations.map((loc, idx) => (
-                  <span
-                    key={idx}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      background: "#fff7ed",
-                      color: "#c2410c",
-                      border: "1px solid #ffedd5",
-                      padding: "4px 10px",
-                      borderRadius: 20,
-                      fontSize: 12,
-                      fontWeight: 600,
-                    }}
-                  >
-                    📍 {loc}
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryLocations(deliveryLocations.filter((_, i) => i !== idx))}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "#ea580c",
-                        cursor: "pointer",
-                        fontWeight: 700,
-                        fontSize: 14,
-                        lineHeight: 1,
-                        padding: 0,
-                      }}
-                      title={`Remove ${loc}`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-
-              {/* Add Location Input */}
-              <div style={{ display: "flex", gap: 8, maxWidth: 400 }}>
-                <input
-                  type="text"
-                  placeholder="Enter city / location name (e.g. Dubai, Abu Dhabi)"
-                  value={newLocationInput}
-                  onChange={(e) => setNewLocationInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      const val = newLocationInput.trim();
-                      if (val && !deliveryLocations.includes(val)) {
-                        setDeliveryLocations([...deliveryLocations, val]);
-                        setNewLocationInput("");
-                      }
-                    }
-                  }}
+            {(() => {
+              const pctNum = Math.max(0, Math.min(100, Number(customerShippingPercentage) || 0));
+              const sampleActual = 50;
+              const sampleCustomer = Math.round(((sampleActual * pctNum) / 100) * 100) / 100;
+              const sampleStore = Math.round((sampleActual - sampleCustomer) * 100) / 100;
+              return (
+                <div
                   style={{
-                    flex: 1,
-                    borderRadius: 8,
-                    border: "1px solid #d1d5db",
-                    padding: "8px 12px",
-                    fontSize: 13,
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const val = newLocationInput.trim();
-                    if (val && !deliveryLocations.includes(val)) {
-                      setDeliveryLocations([...deliveryLocations, val]);
-                      setNewLocationInput("");
-                    }
-                  }}
-                  style={{
-                    background: "#f97316",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: 8,
-                    padding: "8px 14px",
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: "pointer",
+                    marginTop: 14,
+                    padding: "11px 14px",
+                    borderRadius: 10,
+                    background: pctNum < 100 ? "#fff7ed" : "#f8fafc",
+                    border: pctNum < 100 ? "1px solid #fed7aa" : "1px solid #e2e8f0",
+                    fontSize: 12.5,
+                    color: pctNum < 100 ? "#9a3412" : "#475569",
+                    lineHeight: 1.5,
                   }}
                 >
-                  + Add
-                </button>
-              </div>
-            </div>
+                  <strong>Customer Shipping Display Preview ({pctNum}%):</strong>{" "}
+                  If the actual shipping charge is <strong>AED {sampleActual.toFixed(2)}</strong>, the customer is shown &amp; billed{" "}
+                  <strong>AED {sampleCustomer.toFixed(2)}</strong>
+                  {pctNum < 100 ? (
+                    <>
+                      {" "}and the store absorbs <strong>AED {sampleStore.toFixed(2)}</strong> ({Math.round((100 - pctNum) * 100) / 100}%).
+                      Customers only see the final shipping charge — never this percentage split. Admin order details show both amounts with a calculation note.
+                    </>
+                  ) : (
+                    <> (100% — full carrier shipping charge shown to customers).</>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </Card>
 

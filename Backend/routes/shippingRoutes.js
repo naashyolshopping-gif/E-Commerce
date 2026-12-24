@@ -4,6 +4,7 @@ import { protect, authorize } from "../middlewares/authMiddleware.js";
 import {
   getAdminShipments,
   createOrEnqueueOrderShipment,
+  createOrEnqueueReturnShipment,
   getAdminShipmentById,
   updateShipmentCustomsAndPackages,
   getAdminShipmentTracking,
@@ -19,6 +20,7 @@ import {
   updateAdminSkyNetSettings,
   getAdminSkyNetHealth,
   getCustomerOrderShipmentTracking,
+  getCustomerReturnShipmentTracking,
 } from "../controllers/shippingController.js";
 
 const shippingRateLimiter = rateLimit({
@@ -34,6 +36,7 @@ adminShippingRouter.use(protect, authorize("admin", "superadmin"), shippingRateL
 
 adminShippingRouter.get("/shipments", getAdminShipments);
 adminShippingRouter.post("/shipments/from-order/:orderId", createOrEnqueueOrderShipment);
+adminShippingRouter.post("/shipments/from-return/:returnId", createOrEnqueueReturnShipment);
 adminShippingRouter.get("/shipments/:id", getAdminShipmentById);
 adminShippingRouter.put("/shipments/:id/customs", updateShipmentCustomsAndPackages);
 adminShippingRouter.get("/shipments/:id/tracking", getAdminShipmentTracking);
@@ -51,6 +54,7 @@ adminShippingRouter.get("/skynet/health", getAdminSkyNetHealth);
 export const customerShippingRouter = express.Router();
 customerShippingRouter.use(protect, shippingRateLimiter);
 customerShippingRouter.get("/orders/:orderId/tracking", getCustomerOrderShipmentTracking);
+customerShippingRouter.get("/returns/:returnId/tracking", getCustomerReturnShipmentTracking);
 customerShippingRouter.post("/rates", calculateInternationalRates);
 customerShippingRouter.post("/checkout-quote", getCheckoutShippingQuote);
 

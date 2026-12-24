@@ -1,5 +1,6 @@
 import Shipment, { TERMINAL_SHIPMENT_STATUSES } from "../../../../models/Shipment.js";
 import Order from "../../../../models/Order.js";
+import Return from "../../../../models/Return.js";
 import {
   VERIFIED_FFDX_OPERATIONS,
   getSkyNetRuntimeConfig,
@@ -17,10 +18,11 @@ import { EVENTS } from "../../../../utils/eventConstants.js";
 import {
   notifyAdminsShippingEvent,
   notifyOrderStatusChanged,
+  notifyRefundUpdated,
 } from "../../../../services/realtimeService.js";
 
 /**
- * Maps verified normalized SkyNet shipment statuses to NAASHYOL Order.orderStatus.
+ * Maps verified normalized SkyNet shipment statuses to NAASHYOL Order.orderStatus (outbound).
  * NEVER marks an order "delivered" unless a verified Delivered event came from SkyNet.
  */
 const SHIPMENT_TO_ORDER_STATUS = {
@@ -30,6 +32,21 @@ const SHIPMENT_TO_ORDER_STATUS = {
   "Out for Delivery": "out_for_delivery",
   Delivered: "delivered",
   Returned: "returned",
+};
+
+/**
+ * Maps verified normalized SkyNet return shipment statuses to NAASHYOL Return.deliveryStatus.
+ */
+const SHIPMENT_TO_RETURN_DELIVERY_STATUS = {
+  Pending: "Pickup Pending",
+  "Booking Processing": "Pickup Pending",
+  Booked: "Pickup Pending",
+  "Collection Scheduled": "Pickup Pending",
+  "Picked Up": "In Transit",
+  "In Transit": "In Transit",
+  "Out for Delivery": "In Transit",
+  Delivered: "Delivered to Warehouse",
+  Returned: "Delivered to Warehouse",
 };
 
 /**
@@ -100,64 +117,96 @@ export const applyTrackingEventsToShipment = async (shipment, parsedEvents = [],
 
   await shipment.save();
 
-  // Synchronize NAASHYOL Order delivery status when a verified provider status changes
-  const mappedOrderStatus = SHIPMENT_TO_ORDER_STATUS[shipment.shipmentStatus];
-  if (mappedOrderStatus && shipment.order) {
-    const order = await Order.findById(shipment.order);
-    if (order && !["cancelled", "refunded"].includes(order.orderStatus)) {
-      let orderChanged = false;
-      if (order.shipmentStatus !== shipment.shipmentStatus) {
-        order.shipmentStatus = shipment.shipmentStatus;
-        orderChanged = true;
+  // Synchronize NAASHYOL Return OR Order delivery status based on shipmentType
+  const isReturnShipment = shipment.shipmentType === "return" && Boolean(shipment.returnOrder);
+
+  if (isReturnShipment) {
+    const mappedReturnDelivery = SHIPMENT_TO_RETURN_DELIVERY_STATUS[shipment.shipmentStatus];
+    const retDoc = await Return.findById(shipment.returnOrder);
+    if (retDoc) {
+      let retChanged = false;
+      if (retDoc.shipmentStatus !== shipment.shipmentStatus) {
+        retDoc.shipmentStatus = shipment.shipmentStatus;
+        retChanged = true;
       }
-      if (order.orderStatus !== mappedOrderStatus) {
-        order.orderStatus = mappedOrderStatus;
-        orderChanged = true;
+      if (mappedReturnDelivery && retDoc.deliveryStatus !== mappedReturnDelivery) {
+        retDoc.deliveryStatus = mappedReturnDelivery;
+        retChanged = true;
       }
-      if (shipment.estimatedDeliveryAt) {
-        order.estimatedDelivery = shipment.estimatedDeliveryAt;
-        orderChanged = true;
+      if (shipment.awbNumber && retDoc.tracking !== shipment.awbNumber) {
+        retDoc.tracking = shipment.awbNumber;
+        retDoc.carrier = "SkyNet Worldwide Express";
+        retChanged = true;
       }
-      if (shipment.awbNumber && order.trackingNumber !== shipment.awbNumber) {
-        order.trackingNumber = shipment.awbNumber;
-        order.carrier = "SkyNet Worldwide Express";
-        orderChanged = true;
+      if (retChanged) {
+        await retDoc.save();
+        notifyRefundUpdated(retDoc);
       }
-      if (orderChanged) {
-        await order.save();
-        notifyOrderStatusChanged(order);
+    }
+  } else {
+    const mappedOrderStatus = SHIPMENT_TO_ORDER_STATUS[shipment.shipmentStatus];
+    if (mappedOrderStatus && shipment.order) {
+      const order = await Order.findById(shipment.order);
+      if (order && !["cancelled", "refunded"].includes(order.orderStatus)) {
+        let orderChanged = false;
+        if (order.shipmentStatus !== shipment.shipmentStatus) {
+          order.shipmentStatus = shipment.shipmentStatus;
+          orderChanged = true;
+        }
+        if (order.orderStatus !== mappedOrderStatus) {
+          order.orderStatus = mappedOrderStatus;
+          orderChanged = true;
+        }
+        if (shipment.estimatedDeliveryAt) {
+          order.estimatedDelivery = shipment.estimatedDeliveryAt;
+          orderChanged = true;
+        }
+        if (shipment.awbNumber && order.trackingNumber !== shipment.awbNumber) {
+          order.trackingNumber = shipment.awbNumber;
+          order.carrier = "SkyNet Worldwide Express";
+          orderChanged = true;
+        }
+        if (orderChanged) {
+          await order.save();
+          notifyOrderStatusChanged(order);
+        }
       }
     }
   }
 
   // Trigger admin & customer notifications on key transitions
   if (shipment.shipmentStatus !== previousStatus) {
+    const subjectLabel = isReturnShipment ? `return for order #${shipment.orderNumber}` : `order #${shipment.orderNumber}`;
     if (shipment.shipmentStatus === "Delivery Exception") {
       await notifyAdminsShippingEvent({
         eventName: EVENTS.SHIPMENT_EXCEPTION,
         shipment,
-        title: "SkyNet Delivery Exception",
-        message: `Delivery exception on order #${shipment.orderNumber} (AWB: ${shipment.awbNumber}): ${latestEvent?.providerDescription || "Action required"}.`,
+        title: isReturnShipment ? "SkyNet Return Pickup Exception" : "SkyNet Delivery Exception",
+        message: `Exception on ${subjectLabel} (AWB: ${shipment.awbNumber}): ${latestEvent?.providerDescription || "Action required"}.`,
         notifyCustomer: true,
-        customerTitle: "Delivery Update",
-        customerMessage: `There is a delivery exception for your order #${shipment.orderNumber}. Check tracking details for the latest update.`,
+        customerTitle: isReturnShipment ? "Return Pickup Update" : "Delivery Update",
+        customerMessage: `There is a courier exception for your ${subjectLabel}. Check tracking details for the latest update.`,
       });
     } else if (shipment.shipmentStatus === "Delivered") {
       await notifyAdminsShippingEvent({
         eventName: EVENTS.SHIPMENT_DELIVERED,
         shipment,
-        title: "SkyNet Shipment Delivered",
-        message: `Order #${shipment.orderNumber} (AWB: ${shipment.awbNumber}) was delivered via SkyNet.`,
+        title: isReturnShipment ? "SkyNet Return Delivered to Warehouse" : "SkyNet Shipment Delivered",
+        message: isReturnShipment
+          ? `Return for order #${shipment.orderNumber} (AWB: ${shipment.awbNumber}) was delivered to the NAASHYOL UAE warehouse.`
+          : `Order #${shipment.orderNumber} (AWB: ${shipment.awbNumber}) was delivered via SkyNet.`,
         notifyCustomer: true,
-        customerTitle: "Order Delivered",
-        customerMessage: `Your order #${shipment.orderNumber} has been delivered via SkyNet Worldwide Express.`,
+        customerTitle: isReturnShipment ? "Return Received at Warehouse" : "Order Delivered",
+        customerMessage: isReturnShipment
+          ? `Your returned item(s) for order #${shipment.orderNumber} have been received at our Sharjah warehouse.`
+          : `Your order #${shipment.orderNumber} has been delivered via SkyNet Worldwide Express.`,
       });
     } else if (addedCount > 0) {
       await notifyAdminsShippingEvent({
         eventName: EVENTS.SHIPMENT_UPDATED,
         shipment,
-        title: `Shipment ${shipment.shipmentStatus}`,
-        message: `Order #${shipment.orderNumber} (AWB: ${shipment.awbNumber}) updated to ${shipment.shipmentStatus}.`,
+        title: `${isReturnShipment ? "Return " : ""}Shipment ${shipment.shipmentStatus}`,
+        message: `${isReturnShipment ? "Return for " : ""}Order #${shipment.orderNumber} (AWB: ${shipment.awbNumber}) updated to ${shipment.shipmentStatus}.`,
         notifyCustomer: true,
       });
     }

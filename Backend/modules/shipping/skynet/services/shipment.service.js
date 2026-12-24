@@ -1,7 +1,12 @@
 import crypto from "crypto";
 import mongoose from "mongoose";
+import axios from "axios";
+import nodemailer from "nodemailer";
 import Shipment from "../../../../models/Shipment.js";
+import ShipmentJob from "../../../../models/ShipmentJob.js";
 import Order from "../../../../models/Order.js";
+import Return from "../../../../models/Return.js";
+import Setting from "../../../../models/Setting.js";
 import User from "../../../../models/User.js";
 import {
   VERIFIED_CUSTOMER_OPERATIONS,
@@ -9,7 +14,10 @@ import {
   getServiceTypeName,
 } from "../client/endpoint.config.js";
 import { invokeFfdxSoapOperation, generateCorrelationId } from "../client/soap.client.js";
-import { buildShipmentDraftFromOrder } from "../builders/customs.builder.js";
+import {
+  buildShipmentDraftFromOrder,
+  buildReturnShipmentDraft,
+} from "../builders/customs.builder.js";
 import {
   buildUploadCMawbWithLabelXmlStream,
   buildFinaliseShipmentXmlStream,
@@ -20,7 +28,7 @@ import {
   fetchAndStoreOfficialSkyNetLabel,
   storeOfficialSkyNetLabel,
 } from "./label.service.js";
-import { validateInternationalShipmentData } from "../utils/validation.js";
+import { validateDomesticUaeShipmentData } from "../utils/validation.js";
 import {
   SkyNetError,
   SkyNetValidationError,
@@ -32,10 +40,10 @@ import { EVENTS } from "../../../../utils/eventConstants.js";
 import { notifyAdminsShippingEvent } from "../../../../services/realtimeService.js";
 
 /**
- * Checks whether an order is eligible for automatic SkyNet international booking:
- *  - Not cancelled/refunded/returned
- *  - Payment captured (paymentStatus === "paid") OR COD explicitly accepted/confirmed
- *    (paymentMethod === "cod" && orderStatus in ["confirmed", "processing"])
+ * Checks whether an order is eligible for automatic SkyNet UAE domestic booking on placement:
+ *  - Not cancelled/refunded/returned/delivered
+ *  - Payment captured (paymentStatus === "paid") OR Cash on Delivery order placed by customer
+ *    (paymentMethod === "cod" and paymentStatus !== "failed")
  */
 export const isOrderEligibleForBooking = (order) => {
   if (!order) return { eligible: false, reason: "Order not found" };
@@ -46,27 +54,44 @@ export const isOrderEligibleForBooking = (order) => {
   if (["cancelled", "refunded", "returned", "delivered"].includes(status)) {
     return { eligible: false, reason: `Order is in ${status} status` };
   }
-  const paidConfirmed = payStatus === "paid";
-  const codAccepted = payMethod === "cod" && ["confirmed", "processing"].includes(status);
+  if (payStatus === "failed") {
+    return { eligible: false, reason: "Order payment failed" };
+  }
 
-  if (!paidConfirmed && !codAccepted) {
+  const paidConfirmed = payStatus === "paid";
+  const codPlaced = payMethod === "cod";
+
+  if (!paidConfirmed && !codPlaced) {
     return {
       eligible: false,
-      reason:
-        payMethod === "cod"
-          ? "COD order must be explicitly confirmed/accepted before shipping"
-          : "Payment has not been confirmed yet",
+      reason: "Online payment has not been confirmed yet",
     };
   }
-  return { eligible: true, reason: paidConfirmed ? "payment_confirmed" : "cod_accepted" };
+  return { eligible: true, reason: paidConfirmed ? "payment_confirmed" : "cod_order_placed" };
 };
 
-export const buildInternalShipmentReference = (order) => {
+export const buildInternalShipmentReference = (order, prefix = "NSH") => {
   const ordTag = String(order.orderNumber || String(order._id).slice(-6))
     .toUpperCase()
     .replace(/[^A-Z0-9-]/g, "");
   const suffix = crypto.randomBytes(2).toString("hex").toUpperCase();
-  return `NSH-${ordTag}-${suffix}`;
+  return `${prefix}-${ordTag}-${suffix}`;
+};
+
+export const findReturnByIdOrCode = async (returnIdentifier) => {
+  const clean = String(returnIdentifier || "").trim().replace(/^#+/, "");
+  if (!clean) return null;
+  if (mongoose.Types.ObjectId.isValid(clean)) {
+    const byId = await Return.findById(clean);
+    if (byId) return byId;
+  }
+  const suffix = clean.replace(/^RET-/i, "").toLowerCase();
+  if (/^[0-9a-f]{4,8}$/i.test(suffix)) {
+    const recent = await Return.find().sort({ createdAt: -1 }).limit(300);
+    const match = recent.find((r) => String(r._id).toLowerCase().endsWith(suffix));
+    if (match) return match;
+  }
+  return null;
 };
 
 export const findOrderByIdOrNumber = async (orderIdentifier) => {
@@ -97,6 +122,7 @@ export const ensureShipmentForOrder = async (orderId, { actor = null } = {}) => 
   const existing = await Shipment.findOne({
     order: order._id,
     provider: "skynet",
+    shipmentType: "outbound",
     isActive: true,
   });
   if (existing) {
@@ -109,15 +135,14 @@ export const ensureShipmentForOrder = async (orderId, { actor = null } = {}) => 
   ]);
 
   const draft = await buildShipmentDraftFromOrder({ order, customerUser, config: cfg });
-  const internalReference = buildInternalShipmentReference(order);
-  const resolvedServiceCode =
-    draft.validation?.isInternational === false
-      ? "EDO"
-      : String(cfg.defaultServiceCode || "EN").trim().toUpperCase();
+  const internalReference = buildInternalShipmentReference(order, "NSH");
+  const resolvedServiceCode = String(cfg.defaultServiceCode || "EDO").trim().toUpperCase();
 
   try {
     const shipment = await Shipment.create({
       order: order._id,
+      shipmentType: "outbound",
+      returnOrder: null,
       orderNumber: order.orderNumber || `ORD-${String(order._id).slice(-6).toUpperCase()}`,
       customer: order.user || null,
       provider: "skynet",
@@ -143,8 +168,8 @@ export const ensureShipmentForOrder = async (orderId, { actor = null } = {}) => 
           actorName: actor?.name || "System",
           actorRole: actor?.role || "system",
           reason: draft.validation.valid
-            ? "Initialized for SkyNet international booking"
-            : `Flagged missing mandatory international/customs fields (${draft.validation.missingFields.length})`,
+            ? "Initialized for SkyNet UAE domestic delivery"
+            : `Flagged missing/invalid UAE domestic delivery fields (${draft.validation.missingFields.length})`,
           metadata: { missingFields: draft.validation.missingFields },
         },
       ],
@@ -161,8 +186,128 @@ export const ensureShipmentForOrder = async (orderId, { actor = null } = {}) => 
   } catch (err) {
     // Handle concurrent unique index race gracefully
     if (err?.code === 11000) {
-      const raced = await Shipment.findOne({ order: order._id, provider: "skynet", isActive: true });
+      const raced = await Shipment.findOne({
+        order: order._id,
+        provider: "skynet",
+        shipmentType: "outbound",
+        isActive: true,
+      });
       if (raced) return { shipment: raced, created: false, order };
+    }
+    throw err;
+  }
+};
+
+/**
+ * Idempotently creates or returns the active SkyNet UAE RETURN pickup Shipment for a Return order.
+ * Swaps sender (customer UAE pickup address) & receiver (NAASHYOL Sharjah warehouse).
+ */
+export const ensureShipmentForReturn = async (returnId, { actor = null } = {}) => {
+  const returnDoc = await findReturnByIdOrCode(returnId);
+  if (!returnDoc) {
+    throw new SkyNetError(`Return "${String(returnId || "").trim()}" not found`, {
+      code: "RETURN_NOT_FOUND",
+      statusCode: 404,
+    });
+  }
+
+  // Strictly enforce admin verification & approval before any return shipment is created or sent to SkyNet
+  const normalizedReturnStatus = String(returnDoc.status || "").toLowerCase();
+  if (normalizedReturnStatus !== "approved" && !returnDoc.isForce) {
+    throw new SkyNetValidationError(
+      `Return request is currently "${returnDoc.status || "pending"}". An admin must verify and approve the return request before processing it with SkyNet.`
+    );
+  }
+
+  const order = await Order.findById(returnDoc.orderId);
+  if (!order) {
+    throw new SkyNetError("Associated order for this return was not found", {
+      code: "ORDER_NOT_FOUND",
+      statusCode: 404,
+    });
+  }
+
+  const existing = await Shipment.findOne({
+    returnOrder: returnDoc._id,
+    provider: "skynet",
+    shipmentType: "return",
+    isActive: true,
+  });
+  if (existing) {
+    return { shipment: existing, created: false, returnDoc, order };
+  }
+
+  const [cfg, customerUser] = await Promise.all([
+    getSkyNetRuntimeConfig(),
+    (returnDoc.userId || order.user)
+      ? User.findById(returnDoc.userId || order.user).select("name email phone").lean()
+      : Promise.resolve(null),
+  ]);
+
+  const draft = await buildReturnShipmentDraft({
+    returnDoc,
+    order,
+    customerUser,
+    config: cfg,
+  });
+  const internalReference = buildInternalShipmentReference(order, "NSH-RET");
+  const resolvedServiceCode = String(cfg.defaultReturnServiceCode || "EDOR").trim().toUpperCase();
+
+  try {
+    const shipment = await Shipment.create({
+      order: order._id,
+      shipmentType: "return",
+      returnOrder: returnDoc._id,
+      orderNumber: order.orderNumber || `ORD-${String(order._id).slice(-6).toUpperCase()}`,
+      customer: returnDoc.userId || order.user || null,
+      provider: "skynet",
+      environment: cfg.environment,
+      internalReference,
+      serviceCode: resolvedServiceCode,
+      serviceName: getServiceTypeName(resolvedServiceCode) || resolvedServiceCode,
+      bookingStatus: "pending",
+      shipmentStatus: "Pending",
+      isActive: true,
+      isCod: false,
+      codAmount: 0,
+      sender: draft.sender,
+      receiver: draft.receiver,
+      packages: draft.packages,
+      packageCount: draft.packageCount,
+      totalWeightKg: draft.totalWeightKg,
+      customs: draft.customs,
+      auditLog: [
+        {
+          action: "return_shipment_created",
+          actorId: actor?._id || null,
+          actorName: actor?.name || "System",
+          actorRole: actor?.role || "system",
+          reason: draft.validation.valid
+            ? `Initialized UAE domestic return pickup for Return #${String(returnDoc._id).slice(-6).toUpperCase()}`
+            : `Flagged missing/invalid UAE return pickup fields (${draft.validation.missingFields.length})`,
+          metadata: {
+            returnId: String(returnDoc._id),
+            missingFields: draft.validation.missingFields,
+          },
+        },
+      ],
+    });
+
+    returnDoc.shipment = shipment._id;
+    returnDoc.carrier = "SkyNet Worldwide Express";
+    returnDoc.shipmentStatus = shipment.shipmentStatus;
+    await returnDoc.save();
+
+    return { shipment, created: true, returnDoc, order };
+  } catch (err) {
+    if (err?.code === 11000) {
+      const raced = await Shipment.findOne({
+        returnOrder: returnDoc._id,
+        provider: "skynet",
+        shipmentType: "return",
+        isActive: true,
+      });
+      if (raced) return { shipment: raced, created: false, returnDoc, order };
     }
     throw err;
   }
@@ -217,24 +362,49 @@ export const executeSkyNetShipmentBooking = async (shipmentId, { actor = null } 
   const correlationId = generateCorrelationId("BOOK");
   const attemptNumber = (shipment.bookingAttempts?.length || 0) + 1;
 
-  // Step 1: Validate international address, packages, weight, dimensions & customs strictly
-  const validation = validateInternationalShipmentData({
+  // Race-condition guard: if the customer/admin cancelled the order while this job was queued,
+  // abort immediately BEFORE transmitting to SkyNet so no AWB is created for a cancelled order.
+  if (shipment.shipmentType !== "return" && shipment.order) {
+    const liveOrder = await Order.findById(shipment.order).select("orderStatus cancellationReason").lean();
+    if (liveOrder && ["cancelled", "refunded"].includes(String(liveOrder.orderStatus || "").toLowerCase())) {
+      shipment.bookingStatus = "cancelled";
+      shipment.shipmentStatus = "Cancelled";
+      shipment.isActive = false;
+      shipment.nextTrackPollAt = null;
+      shipment.cancellation = {
+        cancelledAt: new Date(),
+        cancelledBy: "system",
+        reason: liveOrder.cancellationReason || "Order cancelled before SkyNet transmission",
+        carrierCancellationStatus: "cancelled_before_booking",
+        carrierCancellationResponse: "Aborted prior to SkyNet SOAP call — no AWB generated.",
+      };
+      shipment.auditLog.push({
+        action: "booking_aborted_order_cancelled",
+        actorName: "System",
+        actorRole: "system",
+        reason: "Order was already cancelled before transmitting to SkyNet.",
+      });
+      await shipment.save();
+      return { shipment, abortedOrderCancelled: true };
+    }
+  }
+
+  // Step 1: Validate UAE domestic address & parcel data (strictly UAE-only, no international deliveries)
+  const validation = validateDomesticUaeShipmentData({
     sender: shipment.sender,
     receiver: shipment.receiver,
     packages: shipment.packages,
-    customs: shipment.customs,
-    supportedCountries: cfg.supportedDestinationCountries,
   });
 
   shipment.customs.isValid = validation.valid;
   shipment.customs.missingFields = validation.missingFields;
 
   if (!validation.valid) {
-    const msg = `Missing mandatory international shipping/customs fields: ${validation.missingFields.join(", ")}`;
+    const msg = `Missing/invalid UAE domestic shipping fields: ${validation.missingFields.join(", ")}`;
     shipment.bookingStatus = "failed";
     shipment.shipmentStatus = "Booking Failed";
     shipment.lastError = {
-      code: "SKYNET_CUSTOMS_VALIDATION_FAILED",
+      code: "SKYNET_UAE_VALIDATION_FAILED",
       message: msg,
       correlationId,
       soapFault: false,
@@ -247,16 +417,25 @@ export const executeSkyNetShipmentBooking = async (shipmentId, { actor = null } 
       startedAt: new Date(),
       completedAt: new Date(),
       outcome: "blocked_validation",
-      errorCode: "SKYNET_CUSTOMS_VALIDATION_FAILED",
+      errorCode: "SKYNET_UAE_VALIDATION_FAILED",
       errorMessage: msg,
     });
     await shipment.save();
 
+    if (shipment.shipmentType === "return" && shipment.returnOrder) {
+      await Return.findByIdAndUpdate(shipment.returnOrder, {
+        $set: { shipment: shipment._id, shipmentStatus: "Booking Failed" },
+      }).catch(() => {});
+    }
+
     await notifyAdminsShippingEvent({
       eventName: EVENTS.SHIPMENT_BOOKING_FAILED,
       shipment,
-      title: "Shipment Flagged: Missing Customs/Package Data",
-      message: `Order #${shipment.orderNumber} requires customs/package correction before SkyNet booking: ${validation.missingFields.slice(0, 3).join(", ")}.`,
+      title:
+        shipment.shipmentType === "return"
+          ? "Return Pickup Flagged: Invalid UAE Address/Parcel Data"
+          : "Shipment Flagged: Invalid UAE Address/Parcel Data",
+      message: `Order #${shipment.orderNumber} requires address/parcel correction before SkyNet booking: ${validation.missingFields.slice(0, 3).join(", ")}.`,
     });
 
     throw new SkyNetValidationError(msg, validation.missingFields);
@@ -347,25 +526,49 @@ export const executeSkyNetShipmentBooking = async (shipmentId, { actor = null } 
     });
     await shipment.save();
 
-    // Update corresponding Order
-    await Order.findByIdAndUpdate(shipment.order, {
-      $set: {
-        carrier: "SkyNet Worldwide Express",
-        trackingNumber: shipment.awbNumber,
-        shipment: shipment._id,
-        shipmentStatus: "Booked",
-      },
-    });
+    const isReturnShipment = shipment.shipmentType === "return" && Boolean(shipment.returnOrder);
 
-    await notifyAdminsShippingEvent({
-      eventName: EVENTS.SHIPMENT_BOOKED,
-      shipment,
-      title: "SkyNet Shipment Booked",
-      message: `Order #${shipment.orderNumber} booked with SkyNet. AWB: ${shipment.awbNumber}.`,
-      notifyCustomer: true,
-      customerTitle: "Shipment Booked",
-      customerMessage: `Your order #${shipment.orderNumber} has been booked with SkyNet Worldwide Express (AWB: ${shipment.awbNumber}).`,
-    });
+    if (isReturnShipment) {
+      await Return.findByIdAndUpdate(shipment.returnOrder, {
+        $set: {
+          carrier: "SkyNet Worldwide Express",
+          tracking: shipment.awbNumber,
+          shipment: shipment._id,
+          shipmentStatus: "Booked",
+          deliveryStatus: "Pickup Pending",
+        },
+      });
+
+      await notifyAdminsShippingEvent({
+        eventName: EVENTS.SHIPMENT_BOOKED,
+        shipment,
+        title: "SkyNet Return Pickup Booked",
+        message: `Return pickup for order #${shipment.orderNumber} booked with SkyNet. AWB: ${shipment.awbNumber}.`,
+        notifyCustomer: true,
+        customerTitle: "Return Pickup Scheduled",
+        customerMessage: `Your UAE return pickup for order #${shipment.orderNumber} has been booked with SkyNet Worldwide Express (AWB: ${shipment.awbNumber}).`,
+      });
+    } else {
+      // Update corresponding outbound Order
+      await Order.findByIdAndUpdate(shipment.order, {
+        $set: {
+          carrier: "SkyNet Worldwide Express",
+          trackingNumber: shipment.awbNumber,
+          shipment: shipment._id,
+          shipmentStatus: "Booked",
+        },
+      });
+
+      await notifyAdminsShippingEvent({
+        eventName: EVENTS.SHIPMENT_BOOKED,
+        shipment,
+        title: "SkyNet Shipment Booked",
+        message: `Order #${shipment.orderNumber} booked with SkyNet. AWB: ${shipment.awbNumber}.`,
+        notifyCustomer: true,
+        customerTitle: "Shipment Booked",
+        customerMessage: `Your order #${shipment.orderNumber} has been booked with SkyNet Worldwide Express (AWB: ${shipment.awbNumber}).`,
+      });
+    }
 
     if (labelStored) {
       await notifyAdminsShippingEvent({
@@ -398,9 +601,15 @@ export const executeSkyNetShipmentBooking = async (shipmentId, { actor = null } 
     attemptEntry.errorMessage = safeMsg;
     await shipment.save();
 
-    await Order.findByIdAndUpdate(shipment.order, {
-      $set: { shipment: shipment._id, shipmentStatus: shipment.shipmentStatus },
-    }).catch(() => {});
+    if (shipment.shipmentType === "return" && shipment.returnOrder) {
+      await Return.findByIdAndUpdate(shipment.returnOrder, {
+        $set: { shipment: shipment._id, shipmentStatus: shipment.shipmentStatus },
+      }).catch(() => {});
+    } else {
+      await Order.findByIdAndUpdate(shipment.order, {
+        $set: { shipment: shipment._id, shipmentStatus: shipment.shipmentStatus },
+      }).catch(() => {});
+    }
 
     await notifyAdminsShippingEvent({
       eventName: isUncertain ? EVENTS.SHIPMENT_BOOKING_UNKNOWN : EVENTS.SHIPMENT_BOOKING_FAILED,
@@ -476,14 +685,26 @@ export const reconcileShipmentWithSkyNet = async (shipmentId, { actor = null } =
     });
     await shipment.save();
 
-    await Order.findByIdAndUpdate(shipment.order, {
-      $set: {
-        carrier: "SkyNet Worldwide Express",
-        trackingNumber: shipment.awbNumber,
-        shipment: shipment._id,
-        shipmentStatus: "Booked",
-      },
-    });
+    if (shipment.shipmentType === "return" && shipment.returnOrder) {
+      await Return.findByIdAndUpdate(shipment.returnOrder, {
+        $set: {
+          carrier: "SkyNet Worldwide Express",
+          tracking: shipment.awbNumber,
+          shipment: shipment._id,
+          shipmentStatus: "Booked",
+          deliveryStatus: "Pickup Pending",
+        },
+      });
+    } else {
+      await Order.findByIdAndUpdate(shipment.order, {
+        $set: {
+          carrier: "SkyNet Worldwide Express",
+          trackingNumber: shipment.awbNumber,
+          shipment: shipment._id,
+          shipmentStatus: "Booked",
+        },
+      });
+    }
 
     await notifyAdminsShippingEvent({
       eventName: EVENTS.SHIPMENT_BOOKED,
@@ -518,5 +739,262 @@ export const reconcileShipmentWithSkyNet = async (shipmentId, { actor = null } =
   await shipment.save();
 
   return { reconciled: true, foundAtProvider: false, shipment };
+};
+
+/**
+ * Helper: sends an optional carrier-side void/cancel notification email to SkyNet UAE operations
+ * when SKYNET_CANCEL_NOTIFY_EMAIL is configured in .env (since FFDX v12 SOAP has no VoidAWB endpoint).
+ */
+const tryNotifySkyNetCancelByEmail = async ({ shipment, reason, cfg }) => {
+  const notifyTo = String(process.env.SKYNET_CANCEL_NOTIFY_EMAIL || "").trim();
+  if (!notifyTo) return { sent: false, detail: "" };
+
+  try {
+    const smtpSettings = await Setting.find({
+      key: { $in: ["smtpHost", "smtpPort", "smtpUser", "smtpPass"] },
+    }).lean();
+    const sMap = Object.fromEntries(smtpSettings.map((d) => [d.key, d.value]));
+    const host = String(process.env.SMTP_HOST || sMap.smtpHost || "").trim();
+    const port = Number(process.env.SMTP_PORT || sMap.smtpPort || 587);
+    const user = String(process.env.SMTP_USER || sMap.smtpUser || "").trim();
+    const pass = String(process.env.SMTP_PASS || sMap.smtpPass || "").trim();
+    if (!host || !user || !pass) {
+      return { sent: false, detail: "SMTP credentials not configured for SkyNet email notification" };
+    }
+
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+    });
+
+    await transporter.sendMail({
+      from: cfg?.sender?.email || user,
+      to: notifyTo,
+      subject: `[NAASHYOL] Urgent AWB Cancellation Request — AWB ${shipment.awbNumber} (${shipment.orderNumber})`,
+      text: [
+        `Dear SkyNet UAE Operations Team,`,
+        ``,
+        `Please VOID / CANCEL the following shipment as the customer has cancelled their order:`,
+        ``,
+        `AWB / Connote Number : ${shipment.awbNumber}`,
+        `Account Number       : ${cfg?.accountNumber || "N/A"}`,
+        `Order Number         : ${shipment.orderNumber || "N/A"}`,
+        `Customer Reference   : ${shipment.internalReference || "N/A"}`,
+        `Service Code         : ${shipment.serviceCode || "EDO"}`,
+        `Cancellation Reason  : ${reason || "Customer cancelled order"}`,
+        `Cancelled At (UTC)   : ${new Date().toISOString()}`,
+        ``,
+        `Please confirm voiding so courier pickup is not dispatched.`,
+        `— NAASHYOL Fulfillment System`,
+      ].join("\n"),
+    });
+
+    return { sent: true, detail: `Cancellation request emailed to ${notifyTo}` };
+  } catch (err) {
+    return { sent: false, detail: redactSensitiveData(err?.message || "Email notification failed") };
+  }
+};
+
+/**
+ * Cancels a SkyNet Shipment cleanly:
+ *  1. Immediately cancels any queued ShipmentJob so the worker will never book it.
+ *  2. If no AWB was generated yet -> cleanly cancelled before carrier transmission.
+ *  3. If an AWB was already booked:
+ *     - Calls SKYNET_CANCEL_API_URL if a carrier REST/cancel webhook endpoint is configured.
+ *     - Else emails SKYNET_CANCEL_NOTIFY_EMAIL if configured.
+ *     - Otherwise marks `manual_void_required` (SkyNet FFDX v12 SOAP exposes no VoidAWB/CancelShipment op)
+ *       and sends an urgent Admin real-time alert with the exact AWB to void in GETOnline.
+ */
+export const cancelSkyNetShipment = async (
+  shipmentId,
+  { reason = "Cancelled", actor = null, triggeredBy = "admin" } = {}
+) => {
+  const shipment = await Shipment.findById(shipmentId);
+  if (!shipment) {
+    throw new SkyNetError("Shipment not found", { code: "SHIPMENT_NOT_FOUND", statusCode: 404 });
+  }
+  if (shipment.shipmentStatus === "Delivered") {
+    throw new SkyNetValidationError("Delivered shipments cannot be cancelled.");
+  }
+  if (shipment.shipmentStatus === "Cancelled" && !shipment.isActive) {
+    return { shipment, alreadyCancelled: true };
+  }
+
+  // 1. Cancel any pending queue jobs for this shipment immediately
+  await ShipmentJob.updateMany(
+    { shipment: shipment._id, status: "pending" },
+    {
+      $set: {
+        status: "cancelled",
+        lastError: {
+          code: "ORDER_CANCELLED",
+          message: `Job cancelled: ${reason}`,
+          timestamp: new Date(),
+        },
+      },
+    }
+  ).catch(() => {});
+
+  const cfg = await getSkyNetRuntimeConfig();
+  const hadAwb = Boolean(shipment.awbNumber);
+  let carrierCancellationStatus = "cancelled_before_booking";
+  let carrierCancellationResponse = "Cancelled prior to SkyNet AWB generation — no courier booking created.";
+
+  if (hadAwb) {
+    const cancelApiUrl = String(process.env.SKYNET_CANCEL_API_URL || "").trim();
+    if (cancelApiUrl) {
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (cfg.apiKey) headers["Authorization"] = `Bearer ${cfg.apiKey}`;
+        const resp = await axios.post(
+          cancelApiUrl,
+          {
+            awbNumber: shipment.awbNumber,
+            connoteNo: shipment.awbNumber,
+            internalReference: shipment.internalReference,
+            orderNumber: shipment.orderNumber,
+            accountNumber: cfg.accountNumber,
+            reason,
+          },
+          { headers, timeout: 15000 }
+        );
+        carrierCancellationStatus = "cancelled_at_carrier";
+        carrierCancellationResponse = `Carrier cancel API succeeded (HTTP ${resp.status})`;
+      } catch (apiErr) {
+        carrierCancellationStatus = "manual_void_required";
+        carrierCancellationResponse = `Carrier cancel API failed (${redactSensitiveData(apiErr?.message || "error")}) — void AWB ${shipment.awbNumber} in GETOnline.`;
+      }
+    } else {
+      const emailRes = await tryNotifySkyNetCancelByEmail({ shipment, reason, cfg });
+      if (emailRes.sent) {
+        carrierCancellationStatus = "carrier_notified_email";
+        carrierCancellationResponse = emailRes.detail;
+      } else {
+        carrierCancellationStatus = "manual_void_required";
+        carrierCancellationResponse =
+          "SkyNet FFDX v12 SOAP does not expose a remote Cancel/Void AWB operation once finalized. Void AWB in SkyNet GETOnline portal or set SKYNET_CANCEL_NOTIFY_EMAIL / SKYNET_CANCEL_API_URL.";
+      }
+    }
+  }
+
+  shipment.bookingStatus = "cancelled";
+  shipment.shipmentStatus = "Cancelled";
+  shipment.isActive = false;
+  shipment.nextTrackPollAt = null;
+  if (shipment.collection && ["requested", "confirmed"].includes(shipment.collection.status)) {
+    shipment.collection.status = "cancelled";
+  }
+  shipment.cancellation = {
+    cancelledAt: new Date(),
+    cancelledBy: actor?.name || triggeredBy || "user",
+    reason,
+    carrierCancellationStatus,
+    carrierCancellationResponse,
+  };
+  shipment.auditLog.push({
+    action: "shipment_cancelled",
+    actorId: actor?._id || null,
+    actorName: actor?.name || (triggeredBy === "user" ? "Customer" : "Admin"),
+    actorRole: actor?.role || triggeredBy || "system",
+    reason,
+    metadata: {
+      hadAwb,
+      awbNumber: shipment.awbNumber || "",
+      carrierCancellationStatus,
+    },
+  });
+  await shipment.save();
+
+  if (shipment.shipmentType === "return" && shipment.returnOrder) {
+    await Return.findByIdAndUpdate(shipment.returnOrder, {
+      $set: { shipmentStatus: "Cancelled" },
+    }).catch(() => {});
+  } else if (shipment.order) {
+    await Order.findByIdAndUpdate(shipment.order, {
+      $set: { shipmentStatus: "Cancelled" },
+    }).catch(() => {});
+  }
+
+  // Real-time alert to Admin Shipping & Notifications
+  const alertTitle =
+    carrierCancellationStatus === "manual_void_required"
+      ? `Void SkyNet AWB ${shipment.awbNumber} (Order Cancelled)`
+      : "SkyNet Shipment Cancelled";
+  const alertMessage =
+    carrierCancellationStatus === "manual_void_required"
+      ? `Order #${shipment.orderNumber} was cancelled (${reason}). AWB ${shipment.awbNumber} was already finalized — please void it in SkyNet GETOnline.`
+      : carrierCancellationStatus === "cancelled_at_carrier"
+        ? `Order #${shipment.orderNumber} and SkyNet AWB ${shipment.awbNumber} were cancelled automatically.`
+        : carrierCancellationStatus === "carrier_notified_email"
+          ? `Order #${shipment.orderNumber} cancelled. SkyNet operations was automatically emailed to void AWB ${shipment.awbNumber}.`
+          : `Order #${shipment.orderNumber} cancelled before SkyNet AWB booking was transmitted.`;
+
+  await notifyAdminsShippingEvent({
+    eventName: EVENTS.SHIPMENT_UPDATED,
+    shipment,
+    title: alertTitle,
+    message: alertMessage,
+  }).catch(() => {});
+
+  return { shipment, alreadyCancelled: false, carrierCancellationStatus, carrierCancellationResponse };
+};
+
+/**
+ * Automatically cancels all active outbound SkyNet shipments & queued booking jobs for a cancelled Order.
+ * Safe and non-throwing so customer order cancellation always succeeds cleanly.
+ */
+export const cancelShipmentsForOrder = async (
+  orderId,
+  { reason = "Customer cancelled order", actor = null, triggeredBy = "user" } = {}
+) => {
+  try {
+    // Also cancel any pending jobs linked directly to this orderId
+    await ShipmentJob.updateMany(
+      { order: orderId, status: "pending" },
+      {
+        $set: {
+          status: "cancelled",
+          lastError: {
+            code: "ORDER_CANCELLED",
+            message: `Order cancelled: ${reason}`,
+            timestamp: new Date(),
+          },
+        },
+      }
+    ).catch(() => {});
+
+    const activeShipments = await Shipment.find({
+      order: orderId,
+      isActive: true,
+      $or: [{ shipmentType: "outbound" }, { shipmentType: { $exists: false } }],
+      shipmentStatus: { $nin: ["Delivered", "Cancelled"] },
+    });
+
+    if (!activeShipments.length) {
+      return { cancelledCount: 0, results: [] };
+    }
+
+    const results = [];
+    for (const s of activeShipments) {
+      try {
+        const res = await cancelSkyNetShipment(s._id, { reason, actor, triggeredBy });
+        results.push({
+          shipmentId: s._id,
+          awbNumber: s.awbNumber || "",
+          carrierCancellationStatus: res.carrierCancellationStatus || s.cancellation?.carrierCancellationStatus,
+          carrierCancellationResponse: res.carrierCancellationResponse || s.cancellation?.carrierCancellationResponse,
+        });
+      } catch (err) {
+        console.error("Non-fatal cancelSkyNetShipment error:", redactSensitiveData(err?.message || err));
+      }
+    }
+
+    return { cancelledCount: results.length, results };
+  } catch (err) {
+    console.error("Non-fatal cancelShipmentsForOrder error:", redactSensitiveData(err?.message || err));
+    return { cancelledCount: 0, results: [], error: redactSensitiveData(err?.message || "Cancel error") };
+  }
 };
 

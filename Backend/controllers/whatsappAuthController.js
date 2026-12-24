@@ -6,7 +6,11 @@ import { logTransaction } from "./transactionController.js";
 import { getStoredReferralSettings } from "./referralController.js";
 import { sendNotification } from "./notificationController.js";
 import generateToken from "../utils/generateToken.js";
-import { formatPhoneNumber, buildPhoneLookupQuery } from "../utils/formatPhoneNumber.js";
+import {
+  formatPhoneNumber,
+  buildPhoneLookupQuery,
+  validateUaePhoneNumber,
+} from "../utils/formatPhoneNumber.js";
 import { sendWhatsappOTP } from "../utils/whatsappService.js";
 import { notifyCustomerRegistered, sendRealtimeNotification } from "../services/realtimeService.js";
 
@@ -130,6 +134,16 @@ export const sendRegistrationOTP = async (req, res) => {
       });
     }
 
+    // New accounts must use a valid UAE (+971) phone number only
+    const uaeCheck = validateUaePhoneNumber(phone);
+    if (!uaeCheck.valid) {
+      return res.status(400).json({
+        message: uaeCheck.message,
+        uaeOnly: true,
+      });
+    }
+    const uaeFormattedPhone = uaeCheck.formattedPhone || formattedPhone;
+
     let user = existingMatches[0] || null;
 
     // Cooldown check (prevent spamming resend within cooldown, reduced to 10s for testing)
@@ -148,25 +162,26 @@ export const sendRegistrationOTP = async (req, res) => {
     if (!user) {
       // Create pending unverified user record
       user = await User.create({
-        phone: formattedPhone,
+        phone: uaeFormattedPhone,
         otp: hashedOTP,
         otpExpiry: expiry,
         otpResendAfter: resendAfter,
         isPhoneVerified: false,
       });
     } else {
+      user.phone = uaeFormattedPhone;
       user.otp = hashedOTP;
       user.otpExpiry = expiry;
       user.otpResendAfter = resendAfter;
       await user.save();
     }
 
-    console.log(`\n🔑 [WHATSAPP OTP] Registration OTP for ${formattedPhone}: ${rawOtp}\n`);
+    console.log(`\n🔑 [WHATSAPP OTP] Registration OTP for ${uaeFormattedPhone}: ${rawOtp}\n`);
 
     // Send via Chatico WhatsApp API
     try {
       await sendWhatsappOTP({
-        phone: formattedPhone,
+        phone: uaeFormattedPhone,
         otp: rawOtp,
       });
     } catch (e) {
@@ -178,7 +193,7 @@ export const sendRegistrationOTP = async (req, res) => {
 
     return res.status(200).json({
       message: "Registration OTP sent to your WhatsApp! Please enter the 6-digit code.",
-      phone: formattedPhone,
+      phone: uaeFormattedPhone,
     });
   } catch (error) {
     console.error("sendRegistrationOTP error:", error);
@@ -213,7 +228,16 @@ export const verifyRegistrationOTP = async (req, res) => {
       return res.status(400).json({ message: "Password must be at least 6 characters" });
     }
 
-    const { formattedPhone, query } = buildPhoneLookupQuery(phone);
+    // Defense-in-depth: block non-UAE phone numbers from completing account creation
+    const uaeCheck = validateUaePhoneNumber(phone);
+    if (!uaeCheck.valid) {
+      return res.status(400).json({
+        message: uaeCheck.message,
+        uaeOnly: true,
+      });
+    }
+
+    const { formattedPhone, query } = buildPhoneLookupQuery(uaeCheck.formattedPhone || phone);
     const matches = await User.find(query).select("+otp +password");
 
     // Double-check that no already-registered account owns this phone number

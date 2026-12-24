@@ -124,6 +124,18 @@ const shipmentSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    shipmentType: {
+      type: String,
+      enum: ["outbound", "return"],
+      default: "outbound",
+      index: true,
+    },
+    returnOrder: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Return",
+      default: null,
+      index: true,
+    },
     orderNumber: {
       type: String,
       trim: true,
@@ -306,20 +318,47 @@ const shipmentSchema = new mongoose.Schema(
       soapFault: { type: Boolean, default: false },
       timestamp: { type: Date, default: null },
     },
+    cancellation: {
+      cancelledAt: { type: Date, default: null },
+      cancelledBy: { type: String, trim: true, default: "" },
+      reason: { type: String, trim: true, default: "" },
+      carrierCancellationStatus: {
+        type: String,
+        enum: [
+          "not_applicable",
+          "cancelled_before_booking",
+          "cancelled_at_carrier",
+          "carrier_notified_email",
+          "manual_void_required",
+        ],
+        default: "not_applicable",
+      },
+      carrierCancellationResponse: { type: String, trim: true, default: "" },
+    },
   },
   { timestamps: true, suppressReservedKeysWarning: true }
 );
 
-// Prevent duplicate active shipments for the same order + provider at database level
+// Prevent duplicate active outbound shipments for the same order + provider
 shipmentSchema.index(
-  { order: 1, provider: 1 },
+  { order: 1, provider: 1, shipmentType: 1 },
   {
     unique: true,
-    partialFilterExpression: { isActive: true },
-    name: "unique_active_shipment_per_order_provider",
+    partialFilterExpression: { isActive: true, shipmentType: "outbound" },
+    name: "unique_active_outbound_shipment_per_order_provider",
+  }
+);
+// Prevent duplicate active return shipments for the same returnOrder + provider
+shipmentSchema.index(
+  { returnOrder: 1, provider: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isActive: true, shipmentType: "return" },
+    name: "unique_active_return_shipment_per_return_provider",
   }
 );
 shipmentSchema.index({ shipmentStatus: 1, createdAt: -1 });
+shipmentSchema.index({ shipmentType: 1, createdAt: -1 });
 shipmentSchema.index({ "receiver.countryCode": 1, createdAt: -1 });
 shipmentSchema.index({ awbNumber: 1 }, { sparse: true });
 shipmentSchema.index({ createdAt: -1 });

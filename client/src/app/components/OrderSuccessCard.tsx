@@ -150,7 +150,7 @@ export function OrderSuccessCard({
           </div>
 
           {/* Order Info Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+          <div className={`grid grid-cols-1 ${orderData.estimatedDelivery ? "md:grid-cols-2" : ""} gap-6 mb-8`}>
             {/* Order Number */}
             <motion.div
               initial={{ opacity: 0, x: -20 }}
@@ -171,25 +171,27 @@ export function OrderSuccessCard({
               </p>
             </motion.div>
 
-            {/* Estimated Delivery */}
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.4 }}
-              className="p-6 bg-muted/50 rounded-[20px] backdrop-blur-sm"
-            >
-              <div className="flex items-center gap-3 mb-3">
-                <div className="size-10 rounded-full bg-[var(--primary-color)]/10 flex items-center justify-center">
-                  <Calendar className="size-5 text-[var(--primary-color)]" />
+            {/* Estimated Delivery (shown only when ETA is set) */}
+            {orderData.estimatedDelivery && (
+              <motion.div
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.4 }}
+                className="p-6 bg-muted/50 rounded-[20px] backdrop-blur-sm"
+              >
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="size-10 rounded-full bg-[var(--primary-color)]/10 flex items-center justify-center">
+                    <Calendar className="size-5 text-[var(--primary-color)]" />
+                  </div>
+                  <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                    Estimated Delivery
+                  </span>
                 </div>
-                <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                  Estimated Delivery
-                </span>
-              </div>
-              <p className="text-2xl font-bold text-foreground">
-                {orderData.estimatedDelivery}
-              </p>
-            </motion.div>
+                <p className="text-2xl font-bold text-foreground">
+                  {orderData.estimatedDelivery}
+                </p>
+              </motion.div>
+            )}
           </div>
 
           {/* Payment & Bill Summary */}

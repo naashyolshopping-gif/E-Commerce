@@ -80,4 +80,92 @@ export const buildPhoneLookupQuery = (phone, defaultCountryCode = "91") => {
   };
 };
 
+export const UAE_ONLY_ACCOUNT_PHONE_ERROR =
+  "Only UAE (+971) phone numbers are accepted to create a new account.";
+
+/**
+ * Validates that a phone number is a real UAE (+971 / AE) phone number.
+ * Rejects any phone number outside the United Arab Emirates.
+ */
+export const validateUaePhoneNumber = (phone) => {
+  const raw = String(phone || "").trim();
+  if (!raw) {
+    return {
+      valid: false,
+      isForeign: false,
+      message: "UAE (+971) phone number is required.",
+    };
+  }
+
+  const compact = raw.replace(/[\s\-().]/g, "");
+  let normalizedInput = compact;
+
+  if (normalizedInput.startsWith("00")) {
+    normalizedInput = `+${normalizedInput.slice(2)}`;
+  }
+
+  // Explicitly detect foreign calling codes immediately
+  if (normalizedInput.startsWith("+") && !normalizedInput.startsWith("+971")) {
+    return {
+      valid: false,
+      isForeign: true,
+      message: UAE_ONLY_ACCOUNT_PHONE_ERROR,
+    };
+  }
+
+  // Handle UAE local numbers typed without +971 (e.g. 0501234567 or 501234567 or 971501234567)
+  if (!normalizedInput.startsWith("+")) {
+    const digitsOnly = normalizedInput.replace(/\D/g, "");
+    if (digitsOnly.startsWith("971")) {
+      normalizedInput = `+${digitsOnly}`;
+    } else if (digitsOnly.length === 10 && digitsOnly.startsWith("0")) {
+      normalizedInput = `+971${digitsOnly.slice(1)}`;
+    } else if (digitsOnly.length === 9 && /^[2-9]/.test(digitsOnly)) {
+      normalizedInput = `+971${digitsOnly}`;
+    } else {
+      normalizedInput = `+${digitsOnly}`;
+    }
+  }
+
+  if (!normalizedInput.startsWith("+971")) {
+    return {
+      valid: false,
+      isForeign: true,
+      message: UAE_ONLY_ACCOUNT_PHONE_ERROR,
+    };
+  }
+
+  try {
+    const parsed = parsePhoneNumber(normalizedInput);
+    if (
+      parsed &&
+      parsed.country === "AE" &&
+      String(parsed.countryCallingCode) === "971" &&
+      parsed.isValid()
+    ) {
+      return {
+        valid: true,
+        isForeign: false,
+        formattedPhone: parsed.number,
+        country: "AE",
+      };
+    }
+    if (parsed && parsed.country && parsed.country !== "AE") {
+      return {
+        valid: false,
+        isForeign: true,
+        message: UAE_ONLY_ACCOUNT_PHONE_ERROR,
+      };
+    }
+  } catch {
+    // fall through to invalid UAE number message
+  }
+
+  return {
+    valid: false,
+    isForeign: false,
+    message: "Please enter a valid UAE (+971) phone number (e.g. +971 50 123 4567).",
+  };
+};
+
 export default formatPhoneNumber;

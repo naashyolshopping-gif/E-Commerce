@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -44,6 +44,7 @@ import { useRealtimeCustomerOrders } from "../contexts/SocketContext";
 import {
   COMPANY_INFO,
   formatMoney,
+  getClientInvoiceCompactLayout,
   normalizeClientOrderForInvoice,
   buildClientTaxInvoiceHtml,
   downloadTaxInvoicePdf,
@@ -74,6 +75,28 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
   // Thermal & Tax Invoice Modal state per Issue 8
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [orderForInvoice, setOrderForInvoice] = useState<any>(null);
+  const invoicePreviewSheetRef = useRef<HTMLDivElement | null>(null);
+  const [invoicePreviewScale, setInvoicePreviewScale] = useState(1);
+
+  useLayoutEffect(() => {
+    if (!invoiceModalOpen || !orderForInvoice) {
+      setInvoicePreviewScale(1);
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      const el = invoicePreviewSheetRef.current;
+      if (!el) return;
+      el.style.transform = "none";
+      const maxH = 543; // 567px (15cm) minus 24px vertical padding
+      const naturalH = el.scrollHeight;
+      if (naturalH > maxH) {
+        setInvoicePreviewScale(Math.max(0.35, maxH / naturalH));
+      } else {
+        setInvoicePreviewScale(1);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [invoiceModalOpen, orderForInvoice]);
 
   const handleOpenInvoiceModal = (order: any) => {
     setOrderForInvoice(order);
@@ -96,16 +119,16 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
       iframe.id = "nashyol-invoice-print-frame";
       iframe.setAttribute("aria-hidden", "true");
       iframe.style.position = "fixed";
-      iframe.style.right = "0";
-      iframe.style.bottom = "0";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
+      iframe.style.left = "-9999px";
+      iframe.style.top = "0";
+      iframe.style.width = "100mm";
+      iframe.style.height = "150mm";
       iframe.style.border = "0";
       iframe.style.opacity = "0";
       iframe.style.pointerEvents = "none";
       document.body.appendChild(iframe);
 
-      const frameWin = iframe.contentWindow;
+      const frameWin = iframe.contentWindow as (Window & { __fitInvoiceToSinglePage?: () => void }) | null;
       const frameDoc = frameWin?.document;
       if (!frameWin || !frameDoc) {
         iframe.remove();
@@ -130,6 +153,9 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
         if (printed) return;
         printed = true;
         try {
+          if (typeof frameWin.__fitInvoiceToSinglePage === "function") {
+            frameWin.__fitInvoiceToSinglePage();
+          }
           frameWin.onafterprint = cleanup;
           frameWin.focus();
           frameWin.print();
@@ -239,6 +265,14 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
           taxRate: Number(order.taxRate) || 0,
           taxAmount: Number(order.taxAmount) || 0,
           deliveryDate: order.deliveredAt ? new Date(order.deliveredAt).toLocaleDateString() : "Pending",
+          estimatedDelivery: (() => {
+            const rawEta = order.estimatedDelivery || order.shipment?.estimatedDeliveryAt || null;
+            if (!rawEta) return null;
+            const d = new Date(rawEta);
+            return Number.isNaN(d.getTime())
+              ? null
+              : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+          })(),
           total: order.totalAmount || 0,
           productAmount: (order.items || []).reduce((sum: number, item: any) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0),
           codCharge: order.codFee !== undefined ? Number(order.codFee) || 0 : (order.paymentMethod === "cod" ? Number(order.deliveryCharge) || 0 : 0),
@@ -712,13 +746,24 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                       💳 {getPaymentStatusBadge(order.paymentStatus, order.paymentMethod).label}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-3 text-xs sm:text-sm text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <Calendar className="size-3.5 sm:size-4" />
                       {order.date}
                     </span>
                     <span>•</span>
                     <span>{order.items.length} {order.items.length === 1 ? "item" : "items"}</span>
+                    {order.estimatedDelivery &&
+                      (order.orderStatus || "").toLowerCase() !== "delivered" &&
+                      (order.orderStatus || "").toLowerCase() !== "cancelled" && (
+                        <>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                            <Truck className="size-3.5" />
+                            ETA: {order.estimatedDelivery}
+                          </span>
+                        </>
+                      )}
                   </div>
                 </div>
                 <div className="flex items-center justify-between sm:flex-col sm:items-end pt-1 sm:pt-0">
@@ -971,10 +1016,14 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                 </div>
                 <div className="p-4 bg-muted rounded-xl">
                   <p className="text-sm text-muted-foreground mb-1">
-                    Delivery Date
+                    {selectedOrder.deliveryDate && selectedOrder.deliveryDate !== "Pending"
+                      ? "Delivered On"
+                      : "Estimated Delivery (ETA)"}
                   </p>
                   <p className="font-bold text-foreground">
-                    {selectedOrder.deliveryDate}
+                    {selectedOrder.deliveryDate && selectedOrder.deliveryDate !== "Pending"
+                      ? selectedOrder.deliveryDate
+                      : selectedOrder.estimatedDelivery || "Pending"}
                   </p>
                 </div>
               </div>
@@ -1401,18 +1450,15 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
         <DialogContent className="max-w-md w-full max-h-[92vh] overflow-y-auto p-4 sm:p-5 bg-card rounded-3xl border border-border shadow-2xl">
           {orderForInvoice && (() => {
             const inv = normalizeClientOrderForInvoice(orderForInvoice, user?.email || "");
-            const extraFooterMeta = [
-              inv.paymentStatus ? `Payment: ${inv.paymentStatus}` : "",
-              inv.orderStatus ? `Status: ${inv.orderStatus}` : "",
-              inv.paymentId ? `Ref: ${inv.paymentId}` : "",
-              inv.trackingNumber ? `Tracking: ${inv.trackingNumber}${inv.carrier ? ` (${inv.carrier})` : ""}` : "",
-            ].filter(Boolean);
+            const layout = getClientInvoiceCompactLayout(inv);
+            const isDense = layout.tier === "dense" || layout.tier === "ultra";
+            const isUltra = layout.tier === "ultra";
 
             return (
               <>
                 <DialogHeader>
                   <div>
-                    <DialogTitle className="text-lg font-bold text-foreground">Tax Invoice (10×15 cm)</DialogTitle>
+                    <DialogTitle className="text-lg font-bold text-foreground">Tax Invoice (10×15 cm · 1 Page)</DialogTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {inv.invoiceNumber} · Order {inv.orderNumber}
                     </p>
@@ -1436,111 +1482,122 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     className="flex-1 border-border font-bold text-xs h-10 rounded-xl hover:bg-muted"
                   >
                     <Printer className="size-3.5 mr-1.5 text-[var(--primary-color)]" />
-                    Print (10×15 cm)
+                    Print (1 Page)
                   </Button>
                 </div>
 
-                {/* Official NAASHYOL TAX INVOICE Preview (10 cm × 15 cm proportion = 378px × 567px) */}
+                {/* Official NAASHYOL TAX INVOICE Preview (Compact Single-Page 10 cm × 15 cm = 378px × 567px) */}
                 <div
                   id="thermal-receipt-printable"
-                  className="mx-auto w-full max-w-[378px] min-h-[567px] p-4 sm:p-[18px] bg-white text-[#111827] rounded-xl border border-gray-200 shadow-sm text-[11px] leading-snug font-sans flex flex-col"
+                  className={`mx-auto w-full max-w-[378px] h-[567px] overflow-hidden p-3 bg-white text-[#111827] rounded-xl border border-gray-200 shadow-sm font-sans ${
+                    isUltra ? "text-[8.5px] leading-tight" : isDense ? "text-[9px] leading-tight" : "text-[9.8px] leading-snug"
+                  }`}
                 >
-                  {/* Original NAASHYOL Logo */}
-                  <div className="mb-2">
-                    <img
-                      src={COMPANY_INFO.logoPath}
-                      alt={COMPANY_INFO.brand}
-                      className="h-8 w-auto max-w-[160px] object-contain block"
-                    />
-                  </div>
-                  <div className="text-[11.5px] font-bold tracking-wider uppercase text-gray-900 mb-1">
-                    {COMPANY_INFO.documentTitle}
-                  </div>
-                  <div className="text-[10.5px] text-gray-800 space-y-0.5">
-                    <div>{COMPANY_INFO.legalName}</div>
-                    <div>{COMPANY_INFO.location}</div>
-                    <div className="pt-0.5">TRN: {COMPANY_INFO.trn}</div>
+                  <div
+                    ref={invoicePreviewSheetRef}
+                    style={{
+                      width: "100%",
+                      minHeight: invoicePreviewScale < 1 ? "auto" : "543px",
+                      display: "flex",
+                      flexDirection: "column",
+                      transform: invoicePreviewScale < 1 ? `scale(${invoicePreviewScale})` : "none",
+                      transformOrigin: "top center",
+                    }}
+                  >
+                  {/* Compact Side-by-Side Header */}
+                  <div className="flex justify-between items-start gap-2.5">
+                    <div>
+                      <img
+                        src={COMPANY_INFO.logoPath}
+                        alt={COMPANY_INFO.brand}
+                        className={`${isUltra ? "h-[18px]" : isDense ? "h-5" : "h-6"} w-auto max-w-[128px] object-contain block`}
+                      />
+                      <div className={`${isUltra ? "text-[9px]" : "text-[10px]"} font-extrabold tracking-wider uppercase text-gray-900 mt-1`}>
+                        {COMPANY_INFO.documentTitle}
+                      </div>
+                    </div>
+                    <div className={`text-right ${isUltra ? "text-[8px]" : "text-[8.8px]"} text-gray-700 leading-tight space-y-0.5`}>
+                      <div className="font-bold text-gray-900">{COMPANY_INFO.legalName}</div>
+                      <div>{COMPANY_INFO.location}</div>
+                      <div>TRN: {COMPANY_INFO.trn}</div>
+                    </div>
                   </div>
 
-                  <hr className="border-gray-200 my-2.5" />
+                  <hr className={`border-gray-200 ${isUltra ? "my-1.5" : "my-2"}`} />
 
-                  {/* 2-Column Metadata Grid */}
-                  <div className="grid grid-cols-2 gap-x-3.5 gap-y-2">
-                    <div>
-                      <div className="text-[8.5px] font-semibold tracking-wider uppercase text-gray-500">
-                        INVOICE NUMBER
+                  {/* Compact 2-Column Metadata Grid */}
+                  <div className="grid grid-cols-[0.92fr_1.08fr] gap-x-2.5 gap-y-1">
+                    <div className="space-y-1">
+                      <div>
+                        <div className="text-[7.5px] font-bold tracking-wider uppercase text-gray-500">
+                          INVOICE NUMBER
+                        </div>
+                        <div className={`${isUltra ? "text-[9px]" : "text-[9.8px]"} font-semibold text-gray-900 break-words`}>
+                          {inv.invoiceNumber}
+                        </div>
                       </div>
-                      <div className="text-[11px] font-medium text-gray-900 break-words mt-0.5">
-                        {inv.invoiceNumber}
+                      <div>
+                        <div className="text-[7.5px] font-bold tracking-wider uppercase text-gray-500">
+                          ORDER NUMBER
+                        </div>
+                        <div className={`${isUltra ? "text-[9px]" : "text-[9.8px]"} font-semibold text-gray-900`}>
+                          {inv.orderNumber}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[7.5px] font-bold tracking-wider uppercase text-gray-500">
+                          INVOICE DATE
+                        </div>
+                        <div className={`${isUltra ? "text-[9px]" : "text-[9.8px]"} font-semibold text-gray-900`}>
+                          {inv.invoiceDate}
+                        </div>
                       </div>
                     </div>
                     <div>
-                      <div className="text-[8.5px] font-semibold tracking-wider uppercase text-gray-500">
-                        INVOICE DATE
-                      </div>
-                      <div className="text-[11px] font-medium text-gray-900 mt-0.5">
-                        {inv.invoiceDate}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[8.5px] font-semibold tracking-wider uppercase text-gray-500">
-                        ORDER NUMBER
-                      </div>
-                      <div className="text-[11px] font-medium text-gray-900 mt-0.5">
-                        {inv.orderNumber}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[8.5px] font-semibold tracking-wider uppercase text-gray-500">
+                      <div className="text-[7.5px] font-bold tracking-wider uppercase text-gray-500">
                         BILL TO
                       </div>
-                      <div className="text-[11px] font-medium text-gray-900 mt-0.5">
-                        {inv.billToName}
+                      <div className={`${isUltra ? "text-[9px]" : "text-[9.8px]"} font-semibold text-gray-900`}>
+                        {layout.billToName}
                       </div>
-                      {inv.billToAddress && (
-                        <div className="text-[9.5px] text-gray-600 mt-0.5 leading-tight">
-                          {inv.billToAddress}
+                      {layout.billToAddress && (
+                        <div className="text-[8.3px] text-gray-600 mt-0.5 leading-tight">
+                          {layout.billToAddress}
                         </div>
                       )}
-                      {inv.billToPhone && (
-                        <div className="text-[9.5px] text-gray-600">{inv.billToPhone}</div>
+                      {layout.billToPhone && (
+                        <div className="text-[8.3px] text-gray-600">{layout.billToPhone}</div>
                       )}
-                      {inv.billToEmail && (
-                        <div className="text-[9.5px] text-gray-600 break-all">{inv.billToEmail}</div>
+                      {layout.billToEmail && (
+                        <div className="text-[8.3px] text-gray-600 break-all">{layout.billToEmail}</div>
                       )}
                     </div>
                   </div>
 
-                  <hr className="border-gray-200 my-2.5" />
+                  <hr className={`border-gray-200 ${isUltra ? "my-1.5" : "my-2"}`} />
 
-                  {/* Items Table */}
+                  {/* Items Table (Product Name Always Kept) */}
                   <table className="w-full border-collapse">
                     <thead>
                       <tr className="border-b border-gray-200">
-                        <th className="text-left text-[10.5px] font-bold text-gray-900 pb-1.5">Description</th>
-                        <th className="text-center text-[10.5px] font-bold text-gray-900 pb-1.5 w-10">Qty</th>
-                        <th className="text-right text-[10.5px] font-bold text-gray-900 pb-1.5 w-24 whitespace-nowrap">Amount (AED)</th>
+                        <th className={`text-left ${isUltra ? "text-[8.5px]" : "text-[9.3px]"} font-bold text-gray-900 pb-1`}>Description</th>
+                        <th className={`text-center ${isUltra ? "text-[8.5px]" : "text-[9.3px]"} font-bold text-gray-900 pb-1 w-8`}>Qty</th>
+                        <th className={`text-right ${isUltra ? "text-[8.5px]" : "text-[9.3px]"} font-bold text-gray-900 pb-1 w-20 whitespace-nowrap`}>Amount (AED)</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {inv.items.map((it, idx) => (
-                        <tr key={idx} className={idx < inv.items.length - 1 ? "border-b border-gray-100" : ""}>
-                          <td className="py-2 pr-2 align-top">
-                            <div className="font-medium text-gray-900">{it.description}</div>
-                            {it.sku && (
-                              <div className="text-[9.5px] text-gray-500 mt-0.5">SKU: {it.sku}</div>
-                            )}
-                            {it.attributesText && (
-                              <div className="text-[9.5px] text-gray-500 mt-0.5">{it.attributesText}</div>
-                            )}
-                            {it.qty > 1 && (
-                              <div className="text-[9.5px] text-gray-500 mt-0.5">
-                                Unit: AED {formatMoney(it.unitPrice)}
-                              </div>
+                      {layout.items.map((it, idx) => (
+                        <tr key={idx} className={idx < layout.items.length - 1 ? "border-b border-gray-100" : ""}>
+                          <td className={`${isUltra ? "py-0.5" : isDense ? "py-1" : "py-1.5"} pr-1.5 align-top`}>
+                            <div className={`font-semibold text-gray-900 ${isDense ? "truncate max-w-[215px]" : ""}`}>
+                              {it.displayName}
+                            </div>
+                            {it.displayMeta && (
+                              <div className="text-[8px] text-gray-500 mt-0.5">{it.displayMeta}</div>
                             )}
                           </td>
-                          <td className="py-2 text-center align-top text-gray-900">{it.qty}</td>
-                          <td className="py-2 text-right align-top text-gray-900 whitespace-nowrap">
+                          <td className={`${isUltra ? "py-0.5" : isDense ? "py-1" : "py-1.5"} text-center align-top text-gray-900`}>{it.qty}</td>
+                          <td className={`${isUltra ? "py-0.5" : isDense ? "py-1" : "py-1.5"} text-right align-top text-gray-900 whitespace-nowrap`}>
                             {formatMoney(it.amount)}
                           </td>
                         </tr>
@@ -1548,31 +1605,35 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     </tbody>
                   </table>
 
-                  <hr className="border-gray-200 my-2.5" />
+                  <hr className={`border-gray-200 ${isUltra ? "my-1.5" : "my-2"}`} />
 
-                  {/* Financial Summary */}
-                  <div className="space-y-1 text-[11px] text-gray-900">
+                  {/* Compact Financial Summary */}
+                  <div className={`${isUltra ? "space-y-0.5" : "space-y-1"} text-gray-900`}>
                     <div className="flex justify-between">
                       <span>Subtotal</span>
                       <span>{formatMoney(inv.subtotal)}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>Discount</span>
-                      <span>{inv.discount > 0 ? `-${formatMoney(inv.discount)}` : "0.00"}</span>
-                    </div>
-                    {inv.discountDetails.length > 0 && (
-                      <div className="text-[9px] text-gray-500 -mt-0.5">
-                        {inv.discountDetails.join(" · ")}
+                    {layout.showDiscountRow && (
+                      <div className="flex justify-between">
+                        <span>Discount</span>
+                        <span>{inv.discount > 0 ? `-${formatMoney(inv.discount)}` : "0.00"}</span>
+                      </div>
+                    )}
+                    {layout.discountDetailsText && (
+                      <div className="text-[8px] text-gray-500 -mt-0.5">
+                        {layout.discountDetailsText}
                       </div>
                     )}
                     <div className="flex justify-between">
                       <span>Shipping fee</span>
                       <span>{formatMoney(inv.shippingFee)}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>COD fee</span>
-                      <span>{formatMoney(inv.codFee)}</span>
-                    </div>
+                    {layout.showCodRow && (
+                      <div className="flex justify-between">
+                        <span>COD fee</span>
+                        <span>{formatMoney(inv.codFee)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span>Taxable amount</span>
                       <span>{formatMoney(inv.taxableAmount)}</span>
@@ -1583,35 +1644,32 @@ export function OrdersPage({ hideHero = false }: OrdersPageProps) {
                     </div>
                   </div>
 
-                  <hr className="border-t-[1.5px] border-gray-900 my-2.5" />
+                  <hr className={`border-t-[1.5px] border-gray-900 ${isUltra ? "my-1.5" : "my-2"}`} />
 
-                  {/* Grand Total, Paid & Due */}
-                  <div className="flex justify-between items-baseline mb-1.5">
-                    <span className="text-[11.5px] font-bold tracking-wide text-gray-900">GRAND TOTAL</span>
-                    <span className="text-[15.5px] font-extrabold text-black">
+                  {/* Grand Total + Inline Paid & Due */}
+                  <div className="flex justify-between items-baseline mb-1">
+                    <span className={`${isUltra ? "text-[9.5px]" : "text-[10.8px]"} font-extrabold tracking-wide text-gray-900`}>GRAND TOTAL</span>
+                    <span className={`${isUltra ? "text-[12.5px]" : "text-[14.5px]"} font-extrabold text-black`}>
                       AED {formatMoney(inv.grandTotal)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-[11px] text-gray-900 mb-0.5">
-                    <span>Amount paid</span>
-                    <span>AED {formatMoney(inv.amountPaid)}</span>
-                  </div>
-                  <div className="flex justify-between text-[11px] text-gray-900">
-                    <span>Amount due</span>
-                    <span className="font-bold">AED {formatMoney(inv.amountDue)}</span>
+                  <div className={`flex justify-between ${isUltra ? "text-[8.3px]" : "text-[9.3px]"} text-gray-700`}>
+                    <span>Paid: <strong className="text-gray-900">AED {formatMoney(inv.amountPaid)}</strong></span>
+                    <span>Due: <strong className="text-gray-900">AED {formatMoney(inv.amountDue)}</strong></span>
                   </div>
 
-                  <hr className="border-gray-200 my-2.5" />
+                  <hr className={`border-gray-200 ${isUltra ? "my-1.5" : "my-2"}`} />
 
-                  {/* Footer */}
-                  <div className="text-center text-[10px] text-gray-600 space-y-0.5 mt-auto">
-                    <div>Payment method: {inv.paymentMethodLabel}</div>
-                    {extraFooterMeta.length > 0 && (
-                      <div className="text-[9px] text-gray-500">
-                        {extraFooterMeta.join(" · ")}
+                  {/* Compact Footer */}
+                  <div className={`text-center ${isUltra ? "text-[8px]" : "text-[8.8px]"} text-gray-600 space-y-0.5 mt-auto`}>
+                    <div>Payment: {inv.paymentMethodLabel}</div>
+                    {layout.footerMetaText && (
+                      <div className="text-[7.8px] text-gray-500">
+                        {layout.footerMetaText}
                       </div>
                     )}
                     <div>{COMPANY_INFO.footerNotice}</div>
+                  </div>
                   </div>
                 </div>
               </>

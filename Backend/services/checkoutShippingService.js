@@ -1,10 +1,15 @@
 import Setting from "../models/Setting.js";
-import { getSkyNetRuntimeConfig } from "../modules/shipping/skynet/client/endpoint.config.js";
-import { fetchInternationalRates } from "../modules/shipping/skynet/services/rate.service.js";
+import {
+  getSkyNetRuntimeConfig,
+  UAE_COUNTRY_CODE,
+  UAE_COUNTRY_NAME,
+} from "../modules/shipping/skynet/client/endpoint.config.js";
+import { fetchDomesticUaeRates } from "../modules/shipping/skynet/services/rate.service.js";
 import {
   convertWeightToKg,
   resolveIsoCountryCode,
-  resolveCountryNameFromIso,
+  normalizeUaeEmirate,
+  UAE_ONLY_ERROR_MESSAGE,
 } from "../modules/shipping/skynet/utils/validation.js";
 
 const DEFAULT_FALLBACK_WEIGHT_KG = 0.5;
@@ -83,15 +88,22 @@ export const resolveCheckoutShipping = async ({
   destinationCountryCode = "",
   destinationCountry = "",
   destinationCity = "",
+  destinationState = "",
   destinationPostalCode = "",
 }) => {
-  const [shippingOnSetting, shippingChargeSetting, freeShippingThresholdSetting, skynetCfg] =
-    await Promise.all([
-      Setting.findOne({ key: "shippingOn" }).lean(),
-      Setting.findOne({ key: "shippingCharge" }).lean(),
-      Setting.findOne({ key: "freeShippingThreshold" }).lean(),
-      getSkyNetRuntimeConfig(),
-    ]);
+  const [
+    shippingOnSetting,
+    shippingChargeSetting,
+    freeShippingThresholdSetting,
+    customerShippingPctSetting,
+    skynetCfg,
+  ] = await Promise.all([
+    Setting.findOne({ key: "shippingOn" }).lean(),
+    Setting.findOne({ key: "shippingCharge" }).lean(),
+    Setting.findOne({ key: "freeShippingThreshold" }).lean(),
+    Setting.findOne({ key: "customerShippingPercentage" }).lean(),
+    getSkyNetRuntimeConfig(),
+  ]);
 
   const shippingEnabled = shippingOnSetting?.value !== false;
   const fallbackShippingCharge = shippingChargeSetting
@@ -100,15 +112,28 @@ export const resolveCheckoutShipping = async ({
   const freeShippingThreshold = freeShippingThresholdSetting
     ? Math.max(0, Number(freeShippingThresholdSetting.value) || 0)
     : 100;
+  const rawPct = customerShippingPctSetting?.value;
+  const customerShippingPercentage =
+    rawPct !== undefined && rawPct !== null && Number.isFinite(Number(rawPct))
+      ? Math.max(0, Math.min(100, Number(rawPct)))
+      : 100;
+
+  const applyCustomerShippingSplit = (actualAmount) => {
+    const actual = roundMoney(Math.max(0, Number(actualAmount) || 0));
+    const customerFee = roundMoney((actual * customerShippingPercentage) / 100);
+    const subsidy = roundMoney(Math.max(0, actual - customerFee));
+    return {
+      actualShippingFee: actual,
+      customerShippingFee: customerFee,
+      shippingSubsidyAmount: subsidy,
+      customerShippingPercentage,
+    };
+  };
 
   const subtotalNum = Math.max(0, Number(itemsSubtotal) || 0);
 
-  const originCode = resolveIsoCountryCode(
-    skynetCfg?.sender?.countryCode || "AE",
-    skynetCfg?.sender?.country || "United Arab Emirates"
-  ) || "AE";
-  const originCountry =
-    String(skynetCfg?.sender?.country || resolveCountryNameFromIso(originCode) || "United Arab Emirates").trim();
+  const originCode = UAE_COUNTRY_CODE;
+  const originCountry = UAE_COUNTRY_NAME;
   const originCity = String(skynetCfg?.sender?.city || "Sharjah").trim();
 
   const origin = {
@@ -117,12 +142,20 @@ export const resolveCheckoutShipping = async ({
     countryCode: originCode,
   };
 
-  const destCode = resolveIsoCountryCode(destinationCountryCode, destinationCountry);
-  const destCountry = String(
-    destinationCountry || resolveCountryNameFromIso(destCode) || ""
-  ).trim();
+  const rawDestProvided = Boolean(
+    String(destinationCountryCode || "").trim() || String(destinationCountry || "").trim()
+  );
+  const resolvedDestCode = rawDestProvided
+    ? resolveIsoCountryCode(destinationCountryCode, destinationCountry)
+    : UAE_COUNTRY_CODE;
+  const isUnsupportedCountry = rawDestProvided && resolvedDestCode !== UAE_COUNTRY_CODE;
+
+  const destCode = isUnsupportedCountry ? resolvedDestCode : UAE_COUNTRY_CODE;
+  const destCountry = isUnsupportedCountry
+    ? String(destinationCountry || destinationCountryCode || "").trim()
+    : UAE_COUNTRY_NAME;
   const destCity = String(destinationCity || "").trim();
-  const destPostal = String(destinationPostalCode || "").trim();
+  const destPostal = String(destinationPostalCode || "00000").trim();
 
   const destination = {
     city: destCity,
@@ -133,10 +166,41 @@ export const resolveCheckoutShipping = async ({
 
   const { weightKg, usedDefaultWeight } = calculateCartWeightKg(cartItems);
 
+  // 0. Reject any international / non-UAE destination immediately
+  if (isUnsupportedCountry) {
+    return {
+      shippingEnabled,
+      domesticOnly: true,
+      unsupportedCountry: true,
+      error: UAE_ONLY_ERROR_MESSAGE,
+      isActivated: true,
+      needsCountry: false,
+      isFreeShipping: false,
+      shippingFee: 0,
+      currency: skynetCfg?.defaultCurrency || "AED",
+      baseAmount: 0,
+      surcharges: [],
+      serviceCode: "",
+      serviceName: "",
+      provider: "SkyNet Worldwide Express",
+      source: "unsupported_country",
+      reason: "uae_only_delivery",
+      freeShippingThreshold,
+      amountForFreeShipping: 0,
+      fallbackShippingCharge,
+      weightKg,
+      usedDefaultWeight,
+      origin,
+      destination,
+    };
+  }
+
   // 1. Shipping disabled globally
   if (!shippingEnabled) {
     return {
       shippingEnabled: false,
+      domesticOnly: true,
+      unsupportedCountry: false,
       isActivated: false,
       needsCountry: false,
       isFreeShipping: true,
@@ -171,6 +235,8 @@ export const resolveCheckoutShipping = async ({
   if (!shouldActivate) {
     return {
       shippingEnabled: true,
+      domesticOnly: true,
+      unsupportedCountry: false,
       isActivated: false,
       needsCountry: false,
       isFreeShipping: true,
@@ -193,69 +259,57 @@ export const resolveCheckoutShipping = async ({
     };
   }
 
-  // 3. Calculator is activated — require destination country
-  if (!destCode && !destCountry) {
-    return {
-      shippingEnabled: true,
-      isActivated: true,
-      needsCountry: true,
-      isFreeShipping: false,
-      shippingFee: 0,
-      currency: skynetCfg?.defaultCurrency || "AED",
-      baseAmount: 0,
-      surcharges: [],
-      serviceCode: "",
-      serviceName: "",
-      provider: "SkyNet Worldwide Express",
-      source: "needs_country",
-      reason: "country_required",
-      freeShippingThreshold,
-      amountForFreeShipping,
-      fallbackShippingCharge,
-      weightKg,
-      usedDefaultWeight,
-      origin,
-      destination,
-    };
-  }
-
-  // 4. Query SkyNet live rates (with 5-min in-memory cache), fallback to Admin flat shippingCharge
+  // 3. Query SkyNet live UAE domestic rates (with 5-min in-memory cache), fallback to Admin flat shippingCharge
+  const resolvedEmirate = normalizeUaeEmirate(destinationState) || normalizeUaeEmirate(destCity);
+  const resolvedDestCity = resolvedEmirate || destCity || "Dubai";
   const cacheKey = [
     originCode,
     originCity.toLowerCase(),
-    destCode || destCountry.toLowerCase(),
-    destCity.toLowerCase(),
+    UAE_COUNTRY_CODE,
+    resolvedDestCity.toLowerCase(),
     weightKg.toFixed(3),
   ].join("|");
 
   if (skynetCfg?.enabled !== false) {
     const cached = getCachedRate(cacheKey);
     if (cached) {
+      const split = applyCustomerShippingSplit(cached.actualShippingFee ?? cached.shippingFee);
       return {
         ...cached,
+        domesticOnly: true,
+        unsupportedCountry: false,
+        isFreeShipping: split.customerShippingFee <= 0,
+        shippingFee: split.customerShippingFee,
+        actualShippingFee: split.actualShippingFee,
+        customerShippingPercentage: split.customerShippingPercentage,
+        shippingSubsidyAmount: split.shippingSubsidyAmount,
+        baseAmount: split.customerShippingPercentage < 100 ? split.customerShippingFee : cached.baseAmount,
+        surcharges: split.customerShippingPercentage < 100 ? [] : cached.surcharges,
         freeShippingThreshold,
         amountForFreeShipping,
         fallbackShippingCharge,
         origin,
         destination: {
           ...destination,
-          resolvedName: cached.destination?.resolvedName || destCity || destCountry,
+          resolvedName: cached.destination?.resolvedName || resolvedDestCity,
         },
         cached: true,
       };
     }
 
     try {
-      const rateRes = await fetchInternationalRates({
+      const rateRes = await fetchDomesticUaeRates({
         originCountryCode: originCode,
         originCountry,
         originCity,
-        destinationCountryCode: destCode,
-        destinationCountry: destCountry,
-        destinationCity: destCity,
+        destinationCountryCode: UAE_COUNTRY_CODE,
+        destinationCountry: UAE_COUNTRY_NAME,
+        destinationCity: resolvedDestCity,
+        destinationState: resolvedEmirate || destinationState,
         destinationPostalCode: destPostal,
         weightKg,
         packageCount: 1,
+        serviceCode: skynetCfg?.defaultServiceCode || "EDO",
         currency: skynetCfg?.defaultCurrency || "AED",
         customsValue: subtotalNum,
       });
@@ -267,19 +321,33 @@ export const resolveCheckoutShipping = async ({
       if (validRates.length > 0) {
         validRates.sort((a, b) => Number(a.totalAmount) - Number(b.totalAmount));
         const primary = validRates[0];
-        const fee = roundMoney(primary.totalAmount);
+        const actualFee = roundMoney(primary.totalAmount);
+        const split = applyCustomerShippingSplit(actualFee);
 
-        const quoteResult = {
+        const rawCarrierQuote = {
           shippingEnabled: true,
+          domesticOnly: true,
+          unsupportedCountry: false,
           isActivated: true,
           needsCountry: false,
-          isFreeShipping: false,
-          shippingFee: fee,
+          isFreeShipping: split.customerShippingFee <= 0,
+          shippingFee: split.customerShippingFee,
+          actualShippingFee: split.actualShippingFee,
+          customerShippingPercentage: split.customerShippingPercentage,
+          shippingSubsidyAmount: split.shippingSubsidyAmount,
           currency: primary.currency || skynetCfg?.defaultCurrency || "AED",
-          baseAmount: roundMoney(primary.baseAmount),
-          surcharges: Array.isArray(primary.surcharges) ? primary.surcharges : [],
-          serviceCode: primary.serviceCode || skynetCfg?.defaultServiceCode || "EN",
-          serviceName: primary.serviceName || "SkyNet Express",
+          baseAmount:
+            split.customerShippingPercentage < 100
+              ? split.customerShippingFee
+              : roundMoney(primary.baseAmount),
+          surcharges:
+            split.customerShippingPercentage < 100
+              ? []
+              : Array.isArray(primary.surcharges)
+                ? primary.surcharges
+                : [],
+          serviceCode: primary.serviceCode || skynetCfg?.defaultServiceCode || "EDO",
+          serviceName: primary.serviceName || "UAE Domestic Express",
           provider: "SkyNet Worldwide Express",
           source: "skynet",
           reason: "calculated_skynet_rate",
@@ -291,40 +359,51 @@ export const resolveCheckoutShipping = async ({
           origin,
           destination: {
             ...destination,
-            resolvedName: rateRes.destinationName || destCity || destCountry,
+            resolvedName: rateRes.destinationName || resolvedDestCity,
           },
           cached: false,
         };
 
-        setCachedRate(cacheKey, quoteResult);
-        return quoteResult;
+        // Cache the underlying carrier price so live changes to customerShippingPercentage take effect immediately
+        setCachedRate(cacheKey, {
+          ...rawCarrierQuote,
+          baseAmount: roundMoney(primary.baseAmount),
+          surcharges: Array.isArray(primary.surcharges) ? primary.surcharges : [],
+        });
+        return rawCarrierQuote;
       }
     } catch (err) {
       console.warn(
-        `[CheckoutShipping] SkyNet rate lookup failed for ${originCity} (${originCode}) -> ${destCity || destCountry} (${destCode}), using fallback AED ${fallbackShippingCharge}:`,
+        `[CheckoutShipping] SkyNet UAE domestic rate lookup failed for ${originCity} (AE) -> ${resolvedDestCity} (AE), using fallback AED ${fallbackShippingCharge}:`,
         err?.message || err
       );
     }
   }
 
-  // Fallback to Admin configured flat shippingCharge
+  // Fallback to Admin configured flat shippingCharge (with customer shipping percentage applied)
+  const fallbackSplit = applyCustomerShippingSplit(fallbackShippingCharge);
   return {
     shippingEnabled: true,
+    domesticOnly: true,
+    unsupportedCountry: false,
     isActivated: true,
     needsCountry: false,
-    isFreeShipping: fallbackShippingCharge <= 0,
-    shippingFee: roundMoney(fallbackShippingCharge),
+    isFreeShipping: fallbackSplit.customerShippingFee <= 0,
+    shippingFee: fallbackSplit.customerShippingFee,
+    actualShippingFee: fallbackSplit.actualShippingFee,
+    customerShippingPercentage: fallbackSplit.customerShippingPercentage,
+    shippingSubsidyAmount: fallbackSplit.shippingSubsidyAmount,
     currency: skynetCfg?.defaultCurrency || "AED",
-    baseAmount: roundMoney(fallbackShippingCharge),
+    baseAmount: fallbackSplit.customerShippingFee,
     surcharges: [],
     serviceCode: "STANDARD",
-    serviceName: "Standard Shipping",
-    provider: "NAASHYOL Standard Delivery",
+    serviceName: "UAE Standard Shipping",
+    provider: "NAASHYOL UAE Delivery",
     source: "fallback",
     reason: "skynet_fallback_rate",
     freeShippingThreshold,
     amountForFreeShipping,
-    fallbackShippingCharge,
+    fallbackShippingCharge: fallbackSplit.customerShippingFee,
     weightKg,
     usedDefaultWeight,
     origin,

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, Search, ShoppingCart, User, Heart, Package, LogOut, ChevronDown, Sun, Moon, X, Gift, LayoutGrid, MapPin } from "lucide-react";
+import { Menu, Search, ShoppingCart, User, Heart, Package, LogOut, ChevronDown, Sun, Moon, X, Gift, LayoutGrid } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
@@ -27,7 +27,7 @@ import { useWishlist } from "../contexts/WishlistContext";
 import { useAuth } from "../contexts/AuthContext";
 import { CartDrawer } from "./CartDrawer";
 import { useTheme } from "../contexts/ThemeContext";
-import { categoriesApi, homePageApi, settingsApi } from "@/services/api";
+import { categoriesApi, homePageApi } from "@/services/api";
 
 const logoImage = "/logo.png";
 
@@ -120,91 +120,6 @@ export function Header() {
   const { wishlistCount } = useWishlist();
   const { items, updateQuantity, removeItem, openDrawer, isDrawerOpen } = useCart();
 
-  const [selectedLocation, setSelectedLocation] = useState<string>("");
-  const [deliveryLocations, setDeliveryLocations] = useState<string[]>([]);
-  const [showLocationModal, setShowLocationModal] = useState(false);
-  const locationContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!showLocationModal) return;
-
-    const handleOutsideClick = (event: MouseEvent | TouchEvent) => {
-      if (
-        locationContainerRef.current &&
-        !locationContainerRef.current.contains(event.target as Node)
-      ) {
-        setShowLocationModal(false);
-      }
-    };
-
-    const handleWindowScroll = () => {
-      setShowLocationModal(false);
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setShowLocationModal(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("touchstart", handleOutsideClick);
-    window.addEventListener("scroll", handleWindowScroll, { passive: true });
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("touchstart", handleOutsideClick);
-      window.removeEventListener("scroll", handleWindowScroll);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [showLocationModal]);
-
-  useEffect(() => {
-    // Fetch admin-configured delivery locations from Settings
-    settingsApi
-      .get()
-      .then((data: any) => {
-        if (Array.isArray(data?.deliveryLocations) && data.deliveryLocations.length > 0) {
-          setDeliveryLocations(data.deliveryLocations);
-          if (typeof window !== "undefined") {
-            const saved = localStorage.getItem("delivery_location");
-            if (!saved || !data.deliveryLocations.includes(saved)) {
-              setSelectedLocation(data.deliveryLocations[0]);
-              localStorage.setItem("delivery_location", data.deliveryLocations[0]);
-            } else {
-              setSelectedLocation(saved);
-            }
-          }
-        }
-      })
-      .catch(() => {});
-
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("delivery_location");
-      if (saved) setSelectedLocation(saved);
-      const handleLoc = () => {
-        const val = localStorage.getItem("delivery_location");
-        if (val) setSelectedLocation(val);
-      };
-      window.addEventListener("storage", handleLoc);
-      window.addEventListener("location_changed", handleLoc);
-      return () => {
-        window.removeEventListener("storage", handleLoc);
-        window.removeEventListener("location_changed", handleLoc);
-      };
-    }
-  }, []);
-
-  const handleSelectLocation = (loc: string) => {
-    setSelectedLocation(loc);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("delivery_location", loc);
-      window.dispatchEvent(new Event("location_changed"));
-    }
-    setShowLocationModal(false);
-  };
-
   // Dynamic promotional messages from CMS
   const [currentPromoIndex, setCurrentPromoIndex] = useState(0);
   const [topBarOffers, setTopBarOffers] = useState<string[]>([]);
@@ -279,82 +194,6 @@ export function Header() {
               className="h-7 xs:h-8 sm:h-10 md:h-12 w-auto object-contain dark:brightness-0 dark:invert"
             />
           </Link>
-
-          {/* Deliver To Location Selector - Desktop & Mobile */}
-          <div className="relative flex-shrink-0" ref={locationContainerRef}>
-            <button
-              type="button"
-              onClick={() => setShowLocationModal(!showLocationModal)}
-              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl hover:bg-muted/70 text-left transition-colors border border-border/40 hover:border-border cursor-pointer group"
-              title="Choose delivery location"
-            >
-              <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg bg-[var(--primary-color)]/10 text-[var(--primary-color)] flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform">
-                <MapPin className="size-3.5 sm:size-4" />
-              </div>
-              <div className="flex flex-col leading-tight">
-                <span className="text-[9px] sm:text-[10px] text-muted-foreground font-medium uppercase tracking-wider hidden xs:inline">Deliver to</span>
-                <span className="text-[11px] sm:text-xs font-bold text-foreground truncate max-w-[80px] xs:max-w-[100px] sm:max-w-[120px] flex items-center gap-0.5">
-                  {selectedLocation || "Select Location"}
-                  <ChevronDown className={`size-3 text-muted-foreground transition-transform duration-200 ${showLocationModal ? "rotate-180 text-[var(--primary-color)]" : ""}`} />
-                </span>
-              </div>
-            </button>
-
-            {/* Dropdown Menu directly under Deliver To button */}
-            {showLocationModal && (
-              <div className="absolute top-full left-0 mt-2 w-72 sm:w-88 max-w-[calc(100vw-2rem)] bg-card border border-border rounded-2xl shadow-2xl z-[150] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between p-3 sm:p-3.5 border-b border-border bg-muted/40">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-md bg-[var(--primary-color)]/15 text-[var(--primary-color)]">
-                      <MapPin className="size-3.5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-foreground">Select Delivery Location</h4>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowLocationModal(false)}
-                    className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                    aria-label="Close location dropdown"
-                  >
-                    <X className="size-4" />
-                  </button>
-                </div>
-                <div className="p-2 max-h-60 overflow-y-auto space-y-1 custom-scrollbar">
-                  {deliveryLocations.length === 0 ? (
-                    <div className="p-4 text-center text-xs text-muted-foreground">
-                      No delivery locations configured in settings
-                    </div>
-                  ) : (
-                    deliveryLocations.map((loc) => {
-                      const isSelected = selectedLocation === loc;
-                      return (
-                        <button
-                          key={loc}
-                          type="button"
-                          onClick={() => handleSelectLocation(loc)}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                            isSelected
-                              ? "bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-white shadow-sm font-bold"
-                              : "bg-muted/40 hover:bg-muted text-foreground"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <MapPin className={`size-3.5 shrink-0 ${isSelected ? "text-white" : "text-[var(--primary-color)]"}`} />
-                            <span className="truncate">{loc}</span>
-                          </div>
-                          {isSelected && (
-                            <span className="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full shrink-0">Active</span>
-                          )}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
 
           {/* Search Bar - Desktop */}
           <div className="flex-1 max-w-2xl hidden md:block">
@@ -571,7 +410,7 @@ export function Header() {
                           touchAction: 'manipulation',
                         }}
                       >
-                        All Products
+                        All Categories
                       </Link>
                       <div className="px-4 py-2 flex items-center justify-between">
                         <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -602,7 +441,15 @@ export function Header() {
                                   onClick={() => setMobileMenuOpen(false)}
                                   className="flex items-center gap-2 flex-1 font-medium text-sm text-foreground"
                                 >
-                                  <span>{cat.icon || "📦"}</span>
+                                  {cat.image ? (
+                                    <img
+                                      src={cat.image}
+                                      alt={cat.name}
+                                      className="size-6 rounded-md object-cover shrink-0 border border-border"
+                                    />
+                                  ) : (
+                                    <span>{cat.icon || "📦"}</span>
+                                  )}
                                   <span>{cat.name}</span>
                                 </Link>
                                 {hasSubs && (
@@ -631,7 +478,15 @@ export function Header() {
                                         className="flex items-center justify-between py-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-colors"
                                       >
                                         <div className="flex items-center gap-2 truncate">
-                                          <span className="text-sm shrink-0">{subIcon}</span>
+                                          {sub.image ? (
+                                            <img
+                                              src={sub.image}
+                                              alt={subName}
+                                              className="size-5 rounded object-cover shrink-0 border border-border"
+                                            />
+                                          ) : (
+                                            <span className="text-sm shrink-0">{subIcon}</span>
+                                          )}
                                           <span className="truncate">{subName}</span>
                                         </div>
                                         {subCount > 0 && (
@@ -758,7 +613,7 @@ export function Header() {
               href="/products"
               className="text-sm font-semibold text-foreground hover:text-[var(--primary-color)] transition-colors py-3 whitespace-nowrap shrink-0"
             >
-              All Products
+              All Categories
             </Link>
 
             {visibleCategories.map((cat, index) => {
@@ -785,7 +640,15 @@ export function Header() {
                     href={catTarget}
                     className="flex items-center gap-1.5 text-sm font-medium text-foreground/85 hover:text-[var(--primary-color)] transition-colors whitespace-nowrap"
                   >
-                    <span className="text-base">{cat.icon || "📦"}</span>
+                    {cat.image ? (
+                      <img
+                        src={cat.image}
+                        alt={cat.name}
+                        className="size-5 rounded-md object-cover shrink-0 border border-border/60"
+                      />
+                    ) : (
+                      <span className="text-base">{cat.icon || "📦"}</span>
+                    )}
                     <span>{cat.name}</span>
                     {hasSubs && (
                       <ChevronDown className="size-3.5 text-muted-foreground group-hover:text-[var(--primary-color)] transition-transform duration-200 group-hover:rotate-180" />
@@ -802,7 +665,15 @@ export function Header() {
                       <div className="bg-background/95 dark:bg-card/95 backdrop-blur-xl border border-border rounded-2xl shadow-2xl p-5 overflow-hidden">
                         <div className="flex items-center justify-between pb-3 mb-3 border-b border-border/60">
                           <div className="flex items-center gap-2.5">
-                            <span className="text-2xl">{cat.icon || "📦"}</span>
+                            {cat.image ? (
+                              <img
+                                src={cat.image}
+                                alt={cat.name}
+                                className="size-10 rounded-xl object-cover shrink-0 border border-border"
+                              />
+                            ) : (
+                              <span className="text-2xl">{cat.icon || "📦"}</span>
+                            )}
                             <div>
                               <h4 className="font-bold text-sm text-foreground">{cat.name}</h4>
                               <p className="text-xs text-muted-foreground line-clamp-1">
@@ -956,7 +827,15 @@ export function Header() {
                                       onClick={() => setExploreOpen(false)}
                                       className="flex items-center gap-2 font-semibold text-xs text-foreground hover:text-[var(--primary-color)] transition-colors"
                                     >
-                                      <span className="text-base">{cat.icon || "📦"}</span>
+                                      {cat.image ? (
+                                        <img
+                                          src={cat.image}
+                                          alt={cat.name}
+                                          className="size-6 rounded-md object-cover shrink-0 border border-border"
+                                        />
+                                      ) : (
+                                        <span className="text-base">{cat.icon || "📦"}</span>
+                                      )}
                                       <span className="truncate">{cat.name}</span>
                                     </Link>
                                     <Link
@@ -1024,7 +903,15 @@ export function Header() {
                               onClick={() => setExploreOpen(false)}
                               className="flex items-center gap-2 p-2 rounded-xl bg-muted/50 hover:bg-muted hover:border-[var(--primary-color)]/30 border border-transparent transition-all group/item"
                             >
-                              <span className="text-base shrink-0">{cat.icon || "📦"}</span>
+                              {cat.image ? (
+                                <img
+                                  src={cat.image}
+                                  alt={cat.name}
+                                  className="size-7 rounded-lg object-cover shrink-0 border border-border"
+                                />
+                              ) : (
+                                <span className="text-base shrink-0">{cat.icon || "📦"}</span>
+                              )}
                               <div className="min-w-0 flex-1">
                                 <p className="text-xs font-medium text-foreground group-hover/item:text-[var(--primary-color)] truncate transition-colors">
                                   {cat.name}

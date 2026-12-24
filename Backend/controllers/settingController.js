@@ -1,16 +1,50 @@
 import asyncHandler from "express-async-handler";
+import jwt from "jsonwebtoken";
 import Setting from "../models/Setting.js";
+import User from "../models/User.js";
 import cacheService from "../services/cacheService.js";
+
+const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
+const clampPercentage = (raw, fallback = 100) => {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(100, n));
+};
+
+const isAdminRequest = async (req) => {
+  try {
+    const authHeader = req.headers?.authorization || "";
+    if (!authHeader.startsWith("Bearer ")) return false;
+    const token = authHeader.split(" ")[1];
+    if (!token) return false;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!decoded?.id) return false;
+    const user = await User.findById(decoded.id).select("role").lean();
+    const role = String(user?.role || "").toLowerCase();
+    return ["admin", "superadmin", "ghost_admin"].includes(role);
+  } catch {
+    return false;
+  }
+};
 
 // @desc    Get all settings
 // @route   GET /api/settings
-// @access  Public
+// @access  Public (Admin gets full internal shipping percentage; Public gets silently discounted shippingCharge only)
 export const getSettings = asyncHandler(async (req, res) => {
-  const cached = cacheService.get("settings", "all");
+  const adminView = await isAdminRequest(req);
+  const cacheKey = adminView ? "all_admin" : "all_public";
+  const cached = cacheService.get("settings", cacheKey);
   if (cached) {
-    res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+    if (!adminView) {
+      res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+    } else {
+      res.setHeader("Cache-Control", "no-store");
+    }
     return res.json(cached);
   }
+
   const settingsList = await Setting.find().lean();
   const settingsMap = {};
   settingsList.forEach((s) => {
@@ -34,8 +68,23 @@ export const getSettings = asyncHandler(async (req, res) => {
   // Default rewardPointsEnabled to true unless explicitly turned off by admin
   settingsMap.rewardPointsEnabled = settingsMap.rewardPointsEnabled !== false;
 
-  cacheService.set("settings", "all", settingsMap, 30000);
-  res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+  const customerShippingPct = clampPercentage(settingsMap.customerShippingPercentage, 100);
+  const rawShippingCharge =
+    settingsMap.shippingCharge !== undefined ? Math.max(0, Number(settingsMap.shippingCharge) || 0) : 10;
+
+  if (adminView) {
+    settingsMap.customerShippingPercentage = customerShippingPct;
+    settingsMap.shippingCharge = rawShippingCharge;
+    res.setHeader("Cache-Control", "no-store");
+  } else {
+    // Public/Customer view: silently apply percentage to fallback shippingCharge and NEVER expose the percentage setting
+    delete settingsMap.customerShippingPercentage;
+    delete settingsMap.deliveryLocations;
+    settingsMap.shippingCharge = roundMoney((rawShippingCharge * customerShippingPct) / 100);
+    res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+  }
+
+  cacheService.set("settings", cacheKey, settingsMap, 30000);
   res.json(settingsMap);
 });
 
@@ -69,6 +118,15 @@ export const updateSettings = asyncHandler(async (req, res) => {
 
   if (settings.rewardPointsEnabled !== undefined) {
     settings.rewardPointsEnabled = Boolean(settings.rewardPointsEnabled);
+  }
+
+  if (settings.customerShippingPercentage !== undefined) {
+    const parsedPct = Number(settings.customerShippingPercentage);
+    if (isNaN(parsedPct) || parsedPct < 0 || parsedPct > 100) {
+      res.status(400);
+      throw new Error("Customer shipping percentage must be between 0 and 100");
+    }
+    settings.customerShippingPercentage = Math.round(parsedPct * 100) / 100;
   }
 
   const updated = {};

@@ -1,6 +1,11 @@
 import asyncHandler from "express-async-handler";
 import Address from "../models/Address.js";
-import { resolveIsoCountryCode } from "../modules/shipping/skynet/utils/validation.js";
+import {
+  resolveIsoCountryCode,
+  UAE_COUNTRY_CODE,
+  UAE_COUNTRY_NAME,
+  UAE_ONLY_ERROR_MESSAGE,
+} from "../modules/shipping/skynet/utils/validation.js";
 
 export const getAddresses = asyncHandler(async (req, res) => {
   const addresses = await Address.find({ user: req.user._id }).sort({ isDefault: -1, createdAt: -1 });
@@ -29,12 +34,18 @@ const resolveNames = ({ firstName, lastName, fullName }) => {
 export const addAddress = asyncHandler(async (req, res) => {
   const { firstName, lastName, fullName, phone, street, city, state, pincode, country, countryCode, isDefault, type } = req.body;
   const names = resolveNames({ firstName, lastName, fullName });
-  if (!names.fullName || !phone || !street || !city || !state || !pincode) {
+  if (!names.fullName || !phone || !street || !city || !state) {
     res.status(400);
-    throw new Error("All address fields are required");
+    throw new Error("All required address fields (name, phone, street, city, emirate) must be provided");
   }
-  const resolvedCode = resolveIsoCountryCode(countryCode, country);
-  const resolvedCountry = String(country || "").trim();
+  const hasExplicitCountry = Boolean(String(countryCode || "").trim() || String(country || "").trim());
+  const resolvedCode = hasExplicitCountry
+    ? resolveIsoCountryCode(countryCode, country)
+    : UAE_COUNTRY_CODE;
+  if (resolvedCode !== UAE_COUNTRY_CODE) {
+    res.status(400);
+    throw new Error(UAE_ONLY_ERROR_MESSAGE);
+  }
   if (isDefault) {
     await Address.updateMany({ user: req.user._id }, { isDefault: false });
   }
@@ -47,9 +58,9 @@ export const addAddress = asyncHandler(async (req, res) => {
     street,
     city,
     state,
-    pincode,
-    country: resolvedCountry,
-    countryCode: resolvedCode,
+    pincode: String(pincode || "00000").trim() || "00000",
+    country: UAE_COUNTRY_NAME,
+    countryCode: UAE_COUNTRY_CODE,
     isDefault: !!isDefault,
     type: type || "Home",
   });
@@ -77,13 +88,21 @@ export const updateAddress = asyncHandler(async (req, res) => {
   if (street != null) address.street = street;
   if (city != null) address.city = city;
   if (state != null) address.state = state;
-  if (pincode != null) address.pincode = pincode;
-  if (country != null) address.country = String(country).trim();
-  if (countryCode != null || country != null) {
-    address.countryCode = resolveIsoCountryCode(
-      countryCode != null ? countryCode : address.countryCode,
-      country != null ? country : address.country
-    );
+  if (pincode != null) address.pincode = String(pincode || "00000").trim() || "00000";
+  if (country != null || countryCode != null) {
+    const hasExplicitCountry = Boolean(String(countryCode || "").trim() || String(country || "").trim());
+    const resolvedCode = hasExplicitCountry
+      ? resolveIsoCountryCode(
+          countryCode != null ? countryCode : address.countryCode,
+          country != null ? country : address.country
+        )
+      : UAE_COUNTRY_CODE;
+    if (resolvedCode !== UAE_COUNTRY_CODE) {
+      res.status(400);
+      throw new Error(UAE_ONLY_ERROR_MESSAGE);
+    }
+    address.country = UAE_COUNTRY_NAME;
+    address.countryCode = UAE_COUNTRY_CODE;
   }
   if (type != null) address.type = type;
   if (isDefault === true) {

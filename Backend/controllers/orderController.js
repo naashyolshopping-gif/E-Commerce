@@ -8,6 +8,7 @@ import Coupon from "../models/Coupon.js";
 import User from "../models/User.js";
 import Inventory from "../models/Inventory.js";
 import Return from "../models/Return.js";
+import Shipment from "../models/Shipment.js";
 import Warehouse from "../models/Warehouse.js";
 import { calculateStatus } from "./inventoryController.js";
 import {
@@ -29,7 +30,14 @@ import {
   notifyInventoryUpdated,
 } from "../services/realtimeService.js";
 import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
-import { resolveIsoCountryCode } from "../modules/shipping/skynet/utils/validation.js";
+import { cancelShipmentsForOrder } from "../modules/shipping/skynet/services/shipment.service.js";
+import {
+  resolveIsoCountryCode,
+  normalizeUaeEmirate,
+  UAE_COUNTRY_CODE,
+  UAE_COUNTRY_NAME,
+  UAE_ONLY_ERROR_MESSAGE,
+} from "../modules/shipping/skynet/utils/validation.js";
 import { resolveCheckoutShipping } from "../services/checkoutShippingService.js";
 import Address from "../models/Address.js";
 
@@ -191,14 +199,33 @@ export const createOrder = asyncHandler(async (req, res) => {
       countryCode: saved.countryCode || "",
     };
   }
-  if (!shippingAddress?.fullName || !shippingAddress?.phone || !shippingAddress?.street || !shippingAddress?.city || !shippingAddress?.state || !shippingAddress?.pincode) {
+  if (!shippingAddress?.fullName || !shippingAddress?.phone || !shippingAddress?.street || !shippingAddress?.city || !shippingAddress?.state) {
     res.status(400);
-    throw new Error("Valid shipping address is required");
+    throw new Error("Valid UAE shipping address is required");
+  }
+  const hasExplicitOrderCountry = Boolean(
+    String(shippingAddress.countryCode || "").trim() || String(shippingAddress.country || "").trim()
+  );
+  const resolvedOrderCountryCode = hasExplicitOrderCountry
+    ? resolveIsoCountryCode(shippingAddress.countryCode, shippingAddress.country)
+    : UAE_COUNTRY_CODE;
+  if (resolvedOrderCountryCode !== UAE_COUNTRY_CODE) {
+    res.status(400);
+    throw new Error(UAE_ONLY_ERROR_MESSAGE);
+  }
+  const normalizedEmirate = normalizeUaeEmirate(shippingAddress.state) || normalizeUaeEmirate(shippingAddress.city);
+  if (!normalizedEmirate) {
+    res.status(400);
+    throw new Error(
+      "Please select a valid UAE Emirate (Dubai, Abu Dhabi, Sharjah, Ajman, Ras Al Khaimah, Fujairah, Umm Al Quwain, or Al Ain). Delivery is available within the UAE only."
+    );
   }
   shippingAddress = {
     ...shippingAddress,
-    country: String(shippingAddress.country || "").trim(),
-    countryCode: resolveIsoCountryCode(shippingAddress.countryCode, shippingAddress.country),
+    state: normalizedEmirate,
+    pincode: String(shippingAddress.pincode || "00000").trim() || "00000",
+    country: UAE_COUNTRY_NAME,
+    countryCode: UAE_COUNTRY_CODE,
   };
 
   const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
@@ -301,8 +328,14 @@ export const createOrder = asyncHandler(async (req, res) => {
     destinationCountryCode: shippingAddress.countryCode,
     destinationCountry: shippingAddress.country,
     destinationCity: shippingAddress.city,
+    destinationState: shippingAddress.state,
     destinationPostalCode: shippingAddress.pincode,
   });
+
+  if (shippingQuote.unsupportedCountry) {
+    res.status(400);
+    throw new Error(shippingQuote.error || UAE_ONLY_ERROR_MESSAGE);
+  }
 
   if (shippingQuote.isActivated && shippingQuote.needsCountry) {
     res.status(400);
@@ -310,6 +343,16 @@ export const createOrder = asyncHandler(async (req, res) => {
   }
 
   const baseShippingFee = Math.max(0, Number(shippingQuote.shippingFee) || 0);
+  const actualShippingFee = Math.max(
+    baseShippingFee,
+    Number(shippingQuote.actualShippingFee ?? shippingQuote.shippingFee) || 0
+  );
+  const shippingCustomerPercentage =
+    shippingQuote.customerShippingPercentage !== undefined && shippingQuote.customerShippingPercentage !== null
+      ? Math.max(0, Math.min(100, Number(shippingQuote.customerShippingPercentage)))
+      : 100;
+  const shippingSubsidyAmount =
+    Math.round(Math.max(0, actualShippingFee - baseShippingFee) * 100) / 100;
 
   const codDeliveryCharge = paymentMethod === "cod"
     ? (hasGlobalCodCharge ? configuredCodCharge : itemCodChargeSum)
@@ -515,6 +558,9 @@ export const createOrder = asyncHandler(async (req, res) => {
     taxAmount,
     deliveryCharge,
     shippingCharge: baseShippingFee,
+    actualShippingCharge: actualShippingFee,
+    shippingCustomerPercentage,
+    shippingSubsidyAmount,
     codFee: codDeliveryCharge,
     paymentMethod,
     address: shippingAddress,
@@ -632,12 +678,22 @@ export const createOrder = asyncHandler(async (req, res) => {
   // Trigger WhatsApp order confirmation notification in background
   handleOrderPlaced(order._id);
 
-  // Non-blocking SkyNet international shipping enqueue if payment already confirmed
-  if (initialPaymentStatus === "paid") {
-    enqueueShipmentBookingForOrder(order._id, { trigger: "order_paid" }).catch(() => {});
+  // Automatically enqueue SkyNet UAE domestic booking on order placement for paid online orders AND COD orders
+  const normalizedMethod = String(paymentMethod || "").toLowerCase();
+  if (initialPaymentStatus === "paid" || normalizedMethod === "cod") {
+    enqueueShipmentBookingForOrder(order._id, {
+      trigger: initialPaymentStatus === "paid" ? "order_paid" : "order_placed_cod",
+      actor: req.user || null,
+    }).catch(() => {});
   }
 
-  res.status(201).json(order);
+  // Return customer-safe order payload without internal shipping subsidy/percentage details
+  const customerOrderObj = order.toObject ? order.toObject() : { ...order };
+  delete customerOrderObj.actualShippingCharge;
+  delete customerOrderObj.shippingCustomerPercentage;
+  delete customerOrderObj.shippingSubsidyAmount;
+
+  res.status(201).json(customerOrderObj);
 });
 
 export const handleOrderPlaced = async (orderId) => {
@@ -689,10 +745,30 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   if (req.body.trackingNo !== undefined || req.body.trackingNumber !== undefined) {
     order.trackingNumber = req.body.trackingNo || req.body.trackingNumber;
   }
-  if (req.body.estimatedDelivery) {
-    order.estimatedDelivery = new Date(req.body.estimatedDelivery);
+  if (req.body.estimatedDelivery !== undefined) {
+    const rawEta = String(req.body.estimatedDelivery || "").trim();
+    if (!rawEta) {
+      order.estimatedDelivery = null;
+    } else {
+      const parsedEta = new Date(rawEta);
+      if (!Number.isNaN(parsedEta.getTime())) {
+        order.estimatedDelivery = parsedEta;
+      }
+    }
   }
   await order.save();
+
+  // Keep linked outbound Shipment ETA in sync when admin sets/clears estimatedDelivery
+  if (req.body.estimatedDelivery !== undefined) {
+    await Shipment.updateMany(
+      {
+        order: order._id,
+        $or: [{ shipmentType: "outbound" }, { shipmentType: { $exists: false } }],
+        isActive: true,
+      },
+      { $set: { estimatedDeliveryAt: order.estimatedDelivery || null } }
+    ).catch(() => {});
+  }
 
   try {
     notifyOrderStatusChanged(order);
@@ -742,7 +818,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     }
   }
 
-  // If order is cancelled, return any referral points the user spent on it and reverse product referral rewards
+  // If order is cancelled, return any referral points, reverse referral rewards, and cancel SkyNet shipment
   if (normalizedStatus === "cancelled") {
     try {
       await refundReferralPoints(order);
@@ -750,13 +826,21 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     } catch (cancelRefErr) {
       console.error("Non-fatal error reversing referral rewards on cancel:", cancelRefErr);
     }
+    await cancelShipmentsForOrder(order._id, {
+      reason: order.cancellationReason || "Cancelled by administrator",
+      actor: req.user || null,
+      triggeredBy: "admin",
+    }).catch(() => {});
   }
 
   res.json(order);
 });
 
 export const getMyOrders = asyncHandler(async (req, res) => {
-  const orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 }).lean();
+  const orders = await Order.find({ user: req.user._id })
+    .populate("shipment", "awbNumber shipmentStatus bookingStatus estimatedDeliveryAt serviceCode")
+    .sort({ createdAt: -1 })
+    .lean();
   const productIds = orders.flatMap((order) => order.items.map((item) => item.productId).filter(Boolean));
   const products = await Product.find({ _id: { $in: productIds } }).select("title images variants").lean();
   const productsById = new Map(products.map((product) => [product._id.toString(), product]));
@@ -791,10 +875,18 @@ export const getMyOrders = asyncHandler(async (req, res) => {
     const forceReturnDate = order.forceReturnDate || linkedReturn?.requestDate || linkedReturn?.createdAt || null;
     const forceReturnInitiatedBy = order.forceReturnInitiatedBy || "Administrator";
 
+    const {
+      actualShippingCharge: _omitActual,
+      shippingCustomerPercentage: _omitPct,
+      shippingSubsidyAmount: _omitSubsidy,
+      ...customerSafeOrder
+    } = order;
+
     return {
-      ...order,
+      ...customerSafeOrder,
       orderNumber,
       invoiceNumber,
+      estimatedDelivery: order.estimatedDelivery || order.shipment?.estimatedDeliveryAt || null,
       isForceReturn,
       forceReturnType,
       forceReturnReason,
@@ -831,6 +923,7 @@ export const getAllOrdersAdmin = asyncHandler(async (req, res) => {
   const orders = await Order.find()
     .populate("user", "name email")
     .populate("returnId")
+    .populate("shipment", "awbNumber shipmentStatus bookingStatus estimatedDeliveryAt serviceCode")
     .sort({ createdAt: -1 })
     .lean();
 
@@ -849,6 +942,7 @@ export const getAllOrdersAdmin = asyncHandler(async (req, res) => {
       ...o,
       orderNumber: o.orderNumber || `ORD-${shortCode}`,
       invoiceNumber: o.invoiceNumber || `INV-${shortCode}`,
+      estimatedDelivery: o.estimatedDelivery || o.shipment?.estimatedDeliveryAt || null,
       discountAmount,
       referralDiscount,
       totalAmount: o.totalAmount != null ? o.totalAmount : calculatedTotal,
@@ -876,7 +970,8 @@ export const getOrderById = asyncHandler(async (req, res) => {
   }
   const order = await Order.findOne({ $or: orConditions })
     .populate("user", "name email phone")
-    .populate("items.productId", "title images variants");
+    .populate("items.productId", "title images variants")
+    .populate("shipment", "awbNumber shipmentStatus bookingStatus estimatedDeliveryAt serviceCode");
 
   const userRole = String(req.user?.role || "").toLowerCase();
   const isPrivileged = ["admin", "superadmin", "ghost_admin"].includes(userRole);
@@ -889,6 +984,7 @@ export const getOrderById = asyncHandler(async (req, res) => {
   orderObj.orderNumber = orderObj.orderNumber || `ORD-${shortCode}`;
   orderObj.invoiceNumber = orderObj.invoiceNumber || `INV-${shortCode}`;
   orderObj.status = orderObj.orderStatus;
+  orderObj.estimatedDelivery = orderObj.estimatedDelivery || orderObj.shipment?.estimatedDeliveryAt || null;
 
   // Enrich item images and titles from populated productId
   orderObj.items = (orderObj.items || []).map((item) => {
@@ -942,6 +1038,13 @@ export const getOrderById = asyncHandler(async (req, res) => {
       orderObj.returnTracking = linkedReturn.tracking || orderObj.returnTracking;
     }
   } catch (_) {}
+
+  // Strip internal shipping subsidy/percentage metadata for non-admin customer requests
+  if (!isPrivileged) {
+    delete orderObj.actualShippingCharge;
+    delete orderObj.shippingCustomerPercentage;
+    delete orderObj.shippingSubsidyAmount;
+  }
 
   res.json(orderObj);
 });
@@ -1021,6 +1124,13 @@ export const cancelOrder = asyncHandler(async (req, res) => {
     console.error("Failed to notify admins of cancelled order:", adminNotifErr);
   }
 
+  // Automatically cancel linked SkyNet shipment & any pending SkyNet booking job
+  const shipmentCancellation = await cancelShipmentsForOrder(order._id, {
+    reason,
+    actor: req.user || null,
+    triggeredBy: (req.user?.role === "admin" || req.user?.role === "superadmin") ? "admin" : "user",
+  });
+
   // Real-time synchronization event for order cancellation
   notifyOrderCancelled(
     order,
@@ -1034,5 +1144,6 @@ export const cancelOrder = asyncHandler(async (req, res) => {
       : "Order cancelled successfully",
     order,
     refundedPoints,
+    shipmentCancellation,
   });
 });

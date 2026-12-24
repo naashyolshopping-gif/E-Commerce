@@ -305,7 +305,7 @@ export function ProductsPage() {
         <div className="glass-navbar border-b border-border/60">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-foreground tracking-tight mb-2">
-              All Products
+              All Categories
             </h1>
             <p className="text-sm sm:text-base text-muted-foreground">
               Explore all available categories, subcategories, and top-rated customer favorites
@@ -431,8 +431,16 @@ export function ProductsPage() {
                       {/* Category Header */}
                       <div className="flex items-center justify-between mb-4 sm:mb-5 pb-2.5 border-b border-border/70">
                         <div className="flex items-center gap-3">
-                          <div className="size-10 sm:size-12 rounded-2xl bg-gradient-to-br from-orange-500/20 to-amber-500/10 border border-orange-500/30 flex items-center justify-center text-xl sm:text-2xl shadow-sm shrink-0">
-                            {cat.icon || "📦"}
+                          <div className="size-10 sm:size-12 rounded-2xl bg-gradient-to-br from-orange-500/20 to-amber-500/10 border border-orange-500/30 flex items-center justify-center text-xl sm:text-2xl shadow-sm shrink-0 overflow-hidden">
+                            {cat.image ? (
+                              <ImageWithFallback
+                                src={cat.image}
+                                alt={cat.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              cat.icon || "📦"
+                            )}
                           </div>
                           <div>
                             <div className="flex items-center gap-2">

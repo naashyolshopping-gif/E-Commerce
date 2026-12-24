@@ -28,7 +28,7 @@ const shipmentJobSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "processing", "completed", "failed", "dead_letter", "halted_unknown"],
+      enum: ["pending", "processing", "completed", "failed", "dead_letter", "halted_unknown", "cancelled"],
       default: "pending",
       index: true,
     },

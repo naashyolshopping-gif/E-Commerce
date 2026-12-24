@@ -1324,7 +1324,7 @@ export function ProductDetailPage() {
               {[
                 { icon: BadgeCheck, label: "Trusted Shopping", sub: "Trust in Every Purchase" },
                 { icon: Shield, label: "Secure Payment", sub: "100% Secure" },
-                { icon: RotateCcw, label: "Easy Returns", sub: "30-day policy" },
+                { icon: Truck, label: "Fast Delivery", sub: "Delivery in 2-3 days" },
               ].map((item, idx) => (
                 <div
                   key={idx}

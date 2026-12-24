@@ -130,8 +130,12 @@ export function normalizeShipmentForLabel(shipment = {}) {
     ? `${currency} ${formatMoney(amountToCollect)}*`
     : `${currency} 0.00 (PREPAID)`;
 
+  const isReturnShipment = shipment.shipmentType === "return";
   const receiverName = String(receiver.contactName || receiver.companyName || "Customer").trim();
-  const receiverPhone = String(receiver.phone || "—").trim();
+  const rawReceiverPhone = String(receiver.phone || "").trim();
+  const isNaashyolPhone = (val) => String(val || "").replace(/[^\d]/g, "").endsWith("581199632");
+  const receiverPhone =
+    isReturnShipment || isNaashyolPhone(rawReceiverPhone) ? "" : rawReceiverPhone || "—";
   const receiverAddr1 = String(receiver.addressLine1 || "").trim();
   const receiverAddr2 = String(receiver.addressLine2 || "").trim();
   const receiverCityState = [receiver.city, receiver.state, receiver.postalCode]
@@ -161,7 +165,8 @@ export function normalizeShipmentForLabel(shipment = {}) {
     /(uae|united arab emirates)/i.test(rawAddr2);
   const senderAddress = [rawAddr1, addr2DuplicatesCity ? "" : rawAddr2].filter(Boolean).join(", ");
   const senderCityCountry = [senderCity, senderCountry].filter(Boolean).join(", ");
-  const senderContactLine = [sender.phone, "www.naashyol.com"].filter(Boolean).join(" • ");
+  // Do not print NAASHYOL's phone number on shipping bills/labels
+  const senderContactLine = "www.naashyol.com";
 
   return {
     orderNumber,
@@ -411,7 +416,7 @@ export function buildA5ShippingLabelHtml(shipment) {
         <div class="section">
           <div class="micro-label">SHIP TO / DELIVERY ADDRESS</div>
           <div class="addr-name">${escapeHtml(data.receiverName)}</div>
-          <div class="addr-line">Mobile: ${escapeHtml(data.receiverPhone)}</div>
+          ${data.receiverPhone ? `<div class="addr-line">Mobile: ${escapeHtml(data.receiverPhone)}</div>` : ""}
           ${data.receiverAddr2 ? `<div class="addr-line">Building / Unit: ${escapeHtml(data.receiverAddr2)}</div>` : ""}
           <div class="addr-line">Street / Area: ${escapeHtml(data.receiverAddr1 || "—")}</div>
           <div class="addr-line">City / State: ${escapeHtml(data.receiverCityState || "—")}</div>
@@ -753,7 +758,7 @@ export async function downloadShippingLabelPdf(shipment) {
   ctx.fillStyle = "#111827";
   ctx.font = `400 30px ${fontBase}`;
   const shipToLines = [
-    `Mobile: ${data.receiverPhone}`,
+    ...(data.receiverPhone ? [`Mobile: ${data.receiverPhone}`] : []),
     ...(data.receiverAddr2 ? [`Building / Unit: ${data.receiverAddr2}`] : []),
     `Street / Area: ${data.receiverAddr1 || "—"}`,
     `City / State: ${data.receiverCityState || "—"}`,

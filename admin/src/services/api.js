@@ -579,7 +579,7 @@ export const notificationsAPI = {
 };
 
 // ─────────────────────────────────────────────
-//  International Shipping (SkyNet FFDX)
+//  UAE Domestic & Return Shipping (SkyNet FFDX)
 // ─────────────────────────────────────────────
 export const shippingAPI = {
   getShipments: (params = {}) => {
@@ -592,6 +592,10 @@ export const shippingAPI = {
   createFromOrder: (orderId, data = {}) => {
     const clean = String(orderId || "").trim().replace(/^#+/, "");
     return request("POST", `/admin/shipping/shipments/from-order/${encodeURIComponent(clean)}`, data);
+  },
+  createFromReturn: (returnId, data = {}) => {
+    const clean = String(returnId || "").trim().replace(/^#+/, "");
+    return request("POST", `/admin/shipping/shipments/from-return/${encodeURIComponent(clean)}`, data);
   },
   updateCustoms: (id, data) => request("PUT", `/admin/shipping/shipments/${id}/customs`, data),
   getTracking: (id, refresh = false) =>

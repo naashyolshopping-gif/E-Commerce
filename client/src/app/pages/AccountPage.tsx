@@ -13,7 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import { addressesApi, ordersApi, returnsApi, reviewsApi, referralsApi, couponsApi, uploadApi, paymentsApi, authApi, settingsApi } from "../../services/api";
 import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
-import { COUNTRIES, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
+import { COUNTRIES, UAE_EMIRATES, UAE_COUNTRY_CODE, UAE_COUNTRY_NAME, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
 import { toast } from "sonner";
 import { OrdersPage } from "./OrdersPage";
 import { WishlistPage } from "./WishlistPage";
@@ -186,11 +186,11 @@ export function AccountPage() {
       fullName: defaultName,
       phone: phone || user?.phone || "",
       street: "",
-      city: "",
-      state: "",
-      pincode: "",
-      country: "",
-      countryCode: "",
+      city: "Dubai",
+      state: "Dubai",
+      pincode: "00000",
+      country: UAE_COUNTRY_NAME,
+      countryCode: UAE_COUNTRY_CODE,
       type: "Home",
       isDefault: addressesList.length === 0,
     });
@@ -203,8 +203,6 @@ export function AccountPage() {
     const parts = rawFull.split(/\s+/).filter(Boolean);
     const fName = addr.firstName || parts[0] || "";
     const lName = addr.lastName || parts.slice(1).join(" ") || "";
-    const resolvedCode = (addr.countryCode || getCountryCodeByName(addr.country) || "").toUpperCase();
-    const resolvedName = addr.country || getCountryNameByCode(resolvedCode) || "";
     setAddressForm({
       firstName: fName,
       lastName: lName,
@@ -213,9 +211,9 @@ export function AccountPage() {
       street: addr.street || "",
       city: addr.city || "",
       state: addr.state || "",
-      pincode: addr.pincode || "",
-      country: resolvedName,
-      countryCode: resolvedCode,
+      pincode: addr.pincode || "00000",
+      country: UAE_COUNTRY_NAME,
+      countryCode: UAE_COUNTRY_CODE,
       type: addr.type || "Home",
       isDefault: Boolean(addr.isDefault),
     });
@@ -229,11 +227,9 @@ export function AccountPage() {
       !addressForm.phone.trim() ||
       !addressForm.street.trim() ||
       !addressForm.city.trim() ||
-      !addressForm.state.trim() ||
-      !addressForm.pincode.trim() ||
-      !addressForm.countryCode.trim()
+      !addressForm.state.trim()
     ) {
-      toast.error("Please fill in all address fields including Country, First Name and Last Name");
+      toast.error("Please fill in all required UAE address fields");
       return;
     }
     const payload = {
@@ -241,8 +237,9 @@ export function AccountPage() {
       firstName: addressForm.firstName.trim(),
       lastName: addressForm.lastName.trim(),
       fullName: `${addressForm.firstName.trim()} ${addressForm.lastName.trim()}`.trim(),
-      countryCode: addressForm.countryCode.trim().toUpperCase(),
-      country: addressForm.country.trim() || getCountryNameByCode(addressForm.countryCode),
+      pincode: addressForm.pincode.trim() || "00000",
+      countryCode: UAE_COUNTRY_CODE,
+      country: UAE_COUNTRY_NAME,
     };
     setSavingAddrModal(true);
     try {
@@ -843,7 +840,7 @@ export function AccountPage() {
 
                   <div className="grid grid-cols-3 gap-2">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">City *</Label>
+                      <Label className="text-xs font-semibold">City / Area *</Label>
                       <Input
                         value={addressForm.city}
                         onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
@@ -852,16 +849,20 @@ export function AccountPage() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">State / Emirate *</Label>
-                      <Input
-                        value={addressForm.state}
+                      <Label className="text-xs font-semibold">Emirate *</Label>
+                      <select
+                        value={UAE_EMIRATES.includes(addressForm.state) ? addressForm.state : ""}
                         onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
-                        placeholder="Dubai"
-                        className="h-10 text-xs"
-                      />
+                        className="w-full h-10 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                      >
+                        <option value="">Select</option>
+                        {UAE_EMIRATES.map((em) => (
+                          <option key={em} value={em}>{em}</option>
+                        ))}
+                      </select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">ZIP / Pincode *</Label>
+                      <Label className="text-xs font-semibold">P.O. Box</Label>
                       <Input
                         value={addressForm.pincode}
                         onChange={(e) => setAddressForm({ ...addressForm, pincode: e.target.value })}
@@ -872,21 +873,13 @@ export function AccountPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="modal-country" className="text-xs font-semibold">Country *</Label>
+                    <Label htmlFor="modal-country" className="text-xs font-semibold">Country (UAE Domestic Only)</Label>
                     <select
                       id="modal-country"
-                      value={addressForm.countryCode}
-                      onChange={(e) => {
-                        const code = e.target.value;
-                        setAddressForm({
-                          ...addressForm,
-                          countryCode: code,
-                          country: getCountryNameByCode(code),
-                        });
-                      }}
-                      className="w-full h-10 rounded-md border border-input bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/30 focus:border-[var(--primary-color)] cursor-pointer"
+                      value={UAE_COUNTRY_CODE}
+                      disabled
+                      className="w-full h-10 rounded-md border border-input bg-muted/60 px-3 text-xs text-foreground cursor-not-allowed opacity-90"
                     >
-                      <option value="">Select Country</option>
                       {COUNTRIES.map((c) => (
                         <option key={c.code} value={c.code}>
                           {c.name} ({c.code})

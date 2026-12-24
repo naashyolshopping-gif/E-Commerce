@@ -52,39 +52,26 @@ const STATUS_BADGE_MAP = {
 
 const ALL_STATUSES = Object.keys(STATUS_BADGE_MAP);
 
-// Official SkyNet FFDX Appendix A7 Service Type Codes (hydrated from backend /skynet/settings)
+// UAE Domestic & Return SkyNet FFDX Service Type Codes (hydrated from backend /skynet/settings)
+const UAE_EMIRATES = [
+  "Dubai",
+  "Abu Dhabi",
+  "Sharjah",
+  "Ajman",
+  "Ras Al Khaimah",
+  "Fujairah",
+  "Umm Al Quwain",
+  "Al Ain",
+];
+
 const FALLBACK_SERVICE_TYPES = [
-  { code: "EN", name: "Export Express Non Doc", category: "Export" },
-  { code: "ED", name: "Export Express DOC", category: "Export" },
-  { code: "EC", name: "Export Economy", category: "Export" },
-  { code: "CATA", name: "Export Cargo Airport to Airport", category: "Export" },
-  { code: "ECDTA", name: "Export Courier Door to Airport", category: "Export" },
-  { code: "EPC", name: "Export Personal Cargo", category: "Export" },
-  { code: "ROAD", name: "Export Road Transport", category: "Export" },
-  { code: "ERTF", name: "Export Road Transport - FTL", category: "Export" },
-  { code: "ERTL", name: "Export Road Transport - LTL", category: "Export" },
-  { code: "SEA", name: "Export Sea", category: "Export" },
-  { code: "EDO", name: "Domestic Express", category: "Domestic" },
-  { code: "EDOB", name: "Domestic Express Bullet Service 4 to 6 Hrs.", category: "Domestic" },
-  { code: "EDOR", name: "Domestic Express Return Services", category: "Domestic" },
-  { code: "EDOSAME612", name: "Domestic Express Same Day Service 6 to 12 Hrs", category: "Domestic" },
-  { code: "EDOC", name: "Domestic Routed Collection", category: "Domestic" },
-  { code: "CD", name: "Clearance and delivery", category: "Import & Clearance" },
-  { code: "IC", name: "Import Cargo", category: "Import & Clearance" },
-  { code: "IED", name: "Import Express DOC", category: "Import & Clearance" },
-  { code: "IEND", name: "Import Express Non DOC", category: "Import & Clearance" },
-  { code: "IR", name: "Import Road Transport", category: "Import & Clearance" },
-  { code: "IRTF", name: "Import Road Transport - FTL", category: "Import & Clearance" },
-  { code: "IRTL", name: "Import Road Transport - LTL", category: "Import & Clearance" },
-  { code: "IS", name: "Import Sea", category: "Import & Clearance" },
-  { code: "RTO", name: "Return to Origin", category: "Returns" },
-  { code: "RTTS", name: "Return Transportation Services", category: "Returns" },
-  { code: "TC", name: "Transit And Cross Countries Cargo", category: "Transit & Special" },
-  { code: "TE", name: "Transit And Cross Countries Express", category: "Transit & Special" },
-  { code: "OBC", name: "On Board Courier", category: "Transit & Special" },
-  { code: "TEMP", name: "Temperature Controlled Shipment", category: "Transit & Special" },
-  { code: "TBLNEXT", name: "Thabit Logistics Next Day", category: "Partner" },
-  { code: "TBLRVS", name: "Thabit Logistics Reverse Shipment", category: "Partner" },
+  { code: "EDO", name: "Domestic Express", category: "UAE Domestic" },
+  { code: "EDOB", name: "Domestic Express Bullet Service 4 to 6 Hrs.", category: "UAE Domestic" },
+  { code: "EDOSAME612", name: "Domestic Express Same Day Service 6 to 12 Hrs", category: "UAE Domestic" },
+  { code: "EDOC", name: "Domestic Routed Collection", category: "UAE Domestic" },
+  { code: "EDOR", name: "Domestic Express Return Services", category: "UAE Returns" },
+  { code: "RTO", name: "Return to Origin", category: "UAE Returns" },
+  { code: "RTTS", name: "Return Transportation Services", category: "UAE Returns" },
 ];
 
 function ServiceTypeSelect({ value, onChange, serviceTypes, className = "w-full px-3 py-2 border border-gray-200 rounded-xl bg-white text-sm" }) {
@@ -158,14 +145,17 @@ export default function Shipping() {
   // Filters
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("all");
   const [destFilter, setDestFilter] = useState("All");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
 
-  // Create shipment from order input
+  // Create shipment from order / return inputs
   const [createOrderId, setCreateOrderId] = useState("");
   const [creatingFromOrder, setCreatingFromOrder] = useState(false);
+  const [createReturnId, setCreateReturnId] = useState("");
+  const [creatingFromReturn, setCreatingFromReturn] = useState(false);
 
   // Detail modal state
   const [selectedShipment, setSelectedShipment] = useState(null);
@@ -177,16 +167,16 @@ export default function Shipping() {
   const [editingCustoms, setEditingCustoms] = useState(false);
   const [customsDraft, setCustomsDraft] = useState(null);
 
-  // Rate calculator state
+  // UAE Domestic Rate calculator state
   const [rateForm, setRateForm] = useState({
-    originCity: "Dubai",
+    originCity: "Sharjah",
     originCountryCode: "AE",
-    destinationCity: "London",
-    destinationCountryCode: "GB",
-    destinationPostalCode: "SW1A 1AA",
+    destinationCity: "Dubai",
+    destinationCountryCode: "AE",
+    destinationPostalCode: "00000",
     weightKg: "1.0",
     packageCount: "1",
-    serviceCode: "EN",
+    serviceCode: "EDO",
     currency: "AED",
   });
   const [rateLoading, setRateLoading] = useState(false);
@@ -209,6 +199,7 @@ export default function Shipping() {
       const res = await shippingAPI.getShipments({
         search: search.trim(),
         status: statusFilter === "All" ? "" : statusFilter,
+        shipmentType: typeFilter === "all" ? "" : typeFilter,
         destination: destFilter === "All" ? "" : destFilter,
         dateFrom,
         dateTo,
@@ -224,7 +215,7 @@ export default function Shipping() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, destFilter, dateFrom, dateTo, page]);
+  }, [search, statusFilter, typeFilter, destFilter, dateFrom, dateTo, page]);
 
   const fetchQueue = useCallback(async () => {
     setQueueLoading(true);
@@ -335,6 +326,27 @@ export default function Shipping() {
       toast.error(err?.message || "Failed to create shipment from order");
     } finally {
       setCreatingFromOrder(false);
+    }
+  };
+
+  const handleCreateFromReturn = async () => {
+    const idClean = createReturnId.trim().replace(/^#+/, "");
+    if (!idClean) return toast.error("Enter a Return ID (e.g. RET-XXXXX or MongoDB ID)");
+    setCreatingFromReturn(true);
+    try {
+      const res = await shippingAPI.createFromReturn(idClean, { executeNow: false });
+      toast.success(
+        res?.created
+          ? `Return pickup ${res.shipment?.internalReference} created`
+          : `Return pickup ${res.shipment?.internalReference} already exists`
+      );
+      setCreateReturnId("");
+      fetchShipments();
+      if (res?.shipment?._id) openShipmentDetail(res.shipment._id);
+    } catch (err) {
+      toast.error(err?.message || "Failed to create return pickup shipment");
+    } finally {
+      setCreatingFromReturn(false);
     }
   };
 
@@ -468,15 +480,17 @@ export default function Shipping() {
 
   const startEditCustoms = (shipment) => {
     setCustomsDraft({
-      serviceCode: shipment.serviceCode || settings?.defaultServiceCode || "EN",
-      receiverCountryCode: shipment.receiver?.countryCode || "",
-      receiverCountry: shipment.receiver?.country || "",
+      serviceCode:
+        shipment.serviceCode ||
+        (shipment.shipmentType === "return"
+          ? settings?.defaultReturnServiceCode || "EDOR"
+          : settings?.defaultServiceCode || "EDO"),
+      receiverCity: shipment.receiver?.city || "",
       receiverPhone: shipment.receiver?.phone || "",
-      receiverPostalCode: shipment.receiver?.postalCode || "",
-      incoterms: shipment.customs?.incoterms || "DAP",
-      currency: shipment.customs?.currency || "AED",
+      receiverPostalCode: shipment.receiver?.postalCode || "00000",
+      senderCity: shipment.sender?.city || "",
+      senderPhone: shipment.sender?.phone || "",
       packages: (shipment.packages || []).map((p) => ({ ...p })),
-      items: (shipment.customs?.items || []).map((it) => ({ ...it })),
     });
     setEditingCustoms(true);
   };
@@ -487,29 +501,31 @@ export default function Shipping() {
     try {
       const res = await shippingAPI.updateCustoms(selectedShipment._id, {
         serviceCode: customsDraft.serviceCode,
+        sender: {
+          city: customsDraft.senderCity,
+          phone: customsDraft.senderPhone,
+          country: "United Arab Emirates",
+          countryCode: "AE",
+        },
         receiver: {
-          countryCode: customsDraft.receiverCountryCode,
-          country: customsDraft.receiverCountry,
+          city: customsDraft.receiverCity,
           phone: customsDraft.receiverPhone,
-          postalCode: customsDraft.receiverPostalCode,
+          postalCode: customsDraft.receiverPostalCode || "00000",
+          country: "United Arab Emirates",
+          countryCode: "AE",
         },
         packages: customsDraft.packages,
-        customs: {
-          incoterms: customsDraft.incoterms,
-          currency: customsDraft.currency,
-          items: customsDraft.items,
-        },
       });
       setSelectedShipment(res?.shipment || selectedShipment);
       setEditingCustoms(false);
       toast.success(
         res?.validation?.valid
-          ? "Customs & package details saved — validation passed!"
+          ? "UAE domestic delivery & parcel details saved — validation passed!"
           : `Saved, but ${res?.validation?.missingFields?.length || 0} required field(s) still missing.`
       );
       fetchShipments();
     } catch (err) {
-      toast.error(err?.message || "Failed to update customs details");
+      toast.error(err?.message || "Failed to update shipment details");
     } finally {
       setActionBusy("");
     }
@@ -523,6 +539,8 @@ export default function Shipping() {
     try {
       const res = await shippingAPI.calculateRates({
         ...rateForm,
+        originCountryCode: "AE",
+        destinationCountryCode: "AE",
         weightKg: Number(rateForm.weightKg),
         lengthCm: rateForm.lengthCm ? Number(rateForm.lengthCm) : null,
         widthCm: rateForm.widthCm ? Number(rateForm.widthCm) : null,
@@ -531,7 +549,7 @@ export default function Shipping() {
       });
       setRateResult(res);
     } catch (err) {
-      setRateError(err?.message || "Failed to retrieve SkyNet international rates");
+      setRateError(err?.message || "Failed to retrieve SkyNet UAE domestic rates");
     } finally {
       setRateLoading(false);
     }
@@ -542,11 +560,6 @@ export default function Shipping() {
     if (!settings) return;
     setSettingsSaving(true);
     try {
-      const supportedDestinationCountries = String(settings.supportedDestinationsText || "")
-        .split(",")
-        .map((c) => c.trim().toUpperCase())
-        .filter((c) => /^[A-Z]{2}$/.test(c));
-
       const res = await shippingAPI.updateSettings({
         enabled: settings.enabled,
         autoBookingEnabled: settings.autoBookingEnabled,
@@ -554,22 +567,26 @@ export default function Shipping() {
         apiVersion: settings.apiVersion,
         customerServiceUrl: settings.customerServiceUrl,
         ffdxServiceUrl: settings.ffdxServiceUrl,
-        defaultServiceCode: settings.defaultServiceCode,
-        defaultIncoterms: settings.defaultIncoterms,
-        defaultCurrency: settings.defaultCurrency,
+        defaultServiceCode: settings.defaultServiceCode || "EDO",
+        defaultReturnServiceCode: settings.defaultReturnServiceCode || "EDOR",
+        defaultCurrency: settings.defaultCurrency || "AED",
         levelConfirm: settings.levelConfirm,
         xmlSchemaVerified: settings.xmlSchemaVerified,
         trackingPollIntervalMinutes: Number(settings.trackingPollIntervalMinutes || 30),
-        supportedDestinationCountries,
-        sender: settings.sender,
+        supportedDestinationCountries: ["AE"],
+        sender: {
+          ...(settings.sender || {}),
+          country: "United Arab Emirates",
+          countryCode: "AE",
+        },
       });
       if (res?.settings) {
         setSettings({
           ...res.settings,
-          supportedDestinationsText: (res.settings.supportedDestinationCountries || []).join(", "),
+          supportedDestinationsText: "AE",
         });
       }
-      toast.success("SkyNet shipping settings saved");
+      toast.success("SkyNet UAE domestic shipping settings saved");
       runHealthCheck();
     } catch (err) {
       toast.error(err?.message || "Failed to save SkyNet settings");
@@ -595,11 +612,14 @@ export default function Shipping() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2.5">
-            <Globe className="text-[#f97316]" size={26} />
-            SkyNet International Shipping
+            <Truck className="text-[#f97316]" size={26} />
+            SkyNet UAE Domestic Shipping
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+              UAE Only · Domestic &amp; Returns
+            </span>
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            FFDX SOAP international shipment booking, customs validation, AWB labels, collections &amp; live tracking
+            UAE domestic courier booking (EDO), reverse return pickups (EDOR), AWB labels, collections &amp; live tracking
           </p>
         </div>
 
@@ -670,6 +690,16 @@ export default function Shipping() {
               </div>
 
               <select
+                value={typeFilter}
+                onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+                className="px-3 py-2 text-sm border border-gray-200 rounded-xl bg-white font-semibold"
+              >
+                <option value="all">All Types ({summary.totalShipments || 0})</option>
+                <option value="outbound">Outbound Orders ({summary.outboundShipments || 0})</option>
+                <option value="return">Return Pickups ({summary.returnShipments || 0})</option>
+              </select>
+
+              <select
                 value={statusFilter}
                 onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
                 className="px-3 py-2 text-sm border border-gray-200 rounded-xl bg-white"
@@ -685,7 +715,7 @@ export default function Shipping() {
                 onChange={(e) => { setDestFilter(e.target.value); setPage(1); }}
                 className="px-3 py-2 text-sm border border-gray-200 rounded-xl bg-white"
               >
-                <option value="All">All Destinations</option>
+                <option value="All">All UAE Cities</option>
                 {destinations.map((d) => (
                   <option key={d} value={d}>{d}</option>
                 ))}
@@ -715,22 +745,41 @@ export default function Shipping() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
-              <span className="text-xs font-semibold text-gray-500">Initialize Shipment for Order:</span>
-              <input
-                value={createOrderId}
-                onChange={(e) => setCreateOrderId(e.target.value)}
-                placeholder="Order # (e.g. ORD-44D183) or Order ID..."
-                className="px-3 py-1.5 text-xs border border-gray-200 rounded-lg w-72"
-              />
-              <button
-                type="button"
-                disabled={creatingFromOrder}
-                onClick={handleCreateFromOrder}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#f97316] text-white text-xs font-semibold border-0 cursor-pointer disabled:opacity-50"
-              >
-                <Plus size={13} /> {creatingFromOrder ? "Creating..." : "Create Shipment"}
-              </button>
+            <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-gray-100">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-gray-500">Order Shipment:</span>
+                <input
+                  value={createOrderId}
+                  onChange={(e) => setCreateOrderId(e.target.value)}
+                  placeholder="Order # (e.g. ORD-44D183)"
+                  className="px-3 py-1.5 text-xs border border-gray-200 rounded-lg w-56"
+                />
+                <button
+                  type="button"
+                  disabled={creatingFromOrder}
+                  onClick={handleCreateFromOrder}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#f97316] text-white text-xs font-semibold border-0 cursor-pointer disabled:opacity-50"
+                >
+                  <Plus size={13} /> {creatingFromOrder ? "Creating..." : "Create Outbound"}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-gray-500">Return Pickup:</span>
+                <input
+                  value={createReturnId}
+                  onChange={(e) => setCreateReturnId(e.target.value)}
+                  placeholder="Return ID (e.g. RET-XXXXX)"
+                  className="px-3 py-1.5 text-xs border border-gray-200 rounded-lg w-56"
+                />
+                <button
+                  type="button"
+                  disabled={creatingFromReturn}
+                  onClick={handleCreateFromReturn}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold border-0 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw size={13} /> {creatingFromReturn ? "Creating..." : "Create Return Pickup"}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -740,10 +789,10 @@ export default function Shipping() {
               <table className="w-full text-left border-collapse min-w-[920px]">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    <th className="py-3 px-4">Order &amp; Ref</th>
-                    <th className="py-3 px-4">Customer &amp; Destination</th>
+                    <th className="py-3 px-4">Type &amp; Reference</th>
+                    <th className="py-3 px-4">Route (UAE Domestic)</th>
                     <th className="py-3 px-4">AWB / SkyNet Ref</th>
-                    <th className="py-3 px-4">Weight / Customs</th>
+                    <th className="py-3 px-4">Parcel / Readiness</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4">Created</th>
                     <th className="py-3 px-4 text-right">Actions</th>
@@ -757,20 +806,39 @@ export default function Shipping() {
                   ) : shipments.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-gray-400">
-                        No SkyNet shipments found. Eligible paid/confirmed COD orders will appear here automatically when SkyNet auto-booking is enabled.
+                        No UAE domestic shipments found. Eligible paid/confirmed COD orders and approved returns will appear here.
                       </td>
                     </tr>
                   ) : (
-                    shipments.map((s) => (
+                    shipments.map((s) => {
+                      const isReturn = s.shipmentType === "return";
+                      return (
                       <tr key={s._id} className="hover:bg-gray-50/70">
                         <td className="py-3 px-4">
-                          <div className="font-bold text-gray-900">{s.orderNumber || "—"}</div>
-                          <div className="text-[11px] font-mono text-gray-500">{s.internalReference}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                isReturn
+                                  ? "bg-purple-100 text-purple-800 border border-purple-200"
+                                  : "bg-sky-100 text-sky-800 border border-sky-200"
+                              }`}
+                            >
+                              {isReturn ? "Return Pickup" : "Outbound"}
+                            </span>
+                            <span className="font-bold text-gray-900">{s.orderNumber || "—"}</span>
+                          </div>
+                          <div className="text-[11px] font-mono text-gray-500 mt-0.5">
+                            {s.internalReference} {s.serviceCode ? `• ${s.serviceCode}` : ""}
+                          </div>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-gray-900">{s.receiver?.contactName || s.customer?.name || "Customer"}</div>
+                          <div className="font-semibold text-gray-900">
+                            {isReturn
+                              ? `Pickup: ${s.sender?.contactName || s.customer?.name || "Customer"}`
+                              : s.receiver?.contactName || s.customer?.name || "Customer"}
+                          </div>
                           <div className="text-xs text-gray-500">
-                            {[s.receiver?.city, s.receiver?.countryCode || s.receiver?.country].filter(Boolean).join(", ") || "Destination missing"}
+                            {s.sender?.city || "Sharjah"} → {s.receiver?.city || "UAE"} (AE)
                           </div>
                         </td>
                         <td className="py-3 px-4 font-mono text-xs">
@@ -784,7 +852,7 @@ export default function Shipping() {
                             {Number(s.totalWeightKg || 0).toFixed(2)} kg • {s.packageCount || 1} pkg
                           </div>
                           {s.customs?.isValid ? (
-                            <span className="text-[11px] text-emerald-700 font-semibold">Customs Valid</span>
+                            <span className="text-[11px] text-emerald-700 font-semibold">UAE Domestic Ready</span>
                           ) : (
                             <span className="text-[11px] text-amber-700 font-semibold">
                               Missing {s.customs?.missingFields?.length || 1} field(s)
@@ -793,6 +861,21 @@ export default function Shipping() {
                         </td>
                         <td className="py-3 px-4">
                           <StatusBadge status={s.shipmentStatus} />
+                          {s.shipmentStatus === "Cancelled" && s.cancellation?.carrierCancellationStatus === "manual_void_required" && (
+                            <div className="text-[10px] font-bold text-amber-700 mt-1">
+                              Void AWB in GETOnline
+                            </div>
+                          )}
+                          {s.shipmentStatus === "Cancelled" && s.cancellation?.carrierCancellationStatus === "carrier_notified_email" && (
+                            <div className="text-[10px] font-semibold text-blue-700 mt-1">
+                              SkyNet Emailed
+                            </div>
+                          )}
+                          {s.shipmentStatus === "Cancelled" && s.cancellation?.carrierCancellationStatus === "cancelled_at_carrier" && (
+                            <div className="text-[10px] font-semibold text-emerald-700 mt-1">
+                              Voided at SkyNet
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-xs text-gray-500 whitespace-nowrap">
                           {s.createdAt ? new Date(s.createdAt).toLocaleDateString() : "—"}
@@ -807,7 +890,7 @@ export default function Shipping() {
                           </button>
                         </td>
                       </tr>
-                    ))
+                    );})
                   )}
                 </tbody>
               </table>
@@ -842,38 +925,60 @@ export default function Shipping() {
         </div>
       )}
 
-      {/* ═══════════════ TAB 2: INTERNATIONAL RATE CALCULATOR ═══════════════ */}
+      {/* ═══════════════ TAB 2: UAE DOMESTIC RATE CALCULATOR ═══════════════ */}
       {activeTab === "rates" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={handleCalculateRates} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 shadow-xs">
             <div>
-              <h2 className="text-base font-bold text-gray-900">SkyNet International Rate Inquiry (Download Price)</h2>
+              <h2 className="text-base font-bold text-gray-900">SkyNet UAE Domestic Rate Inquiry (Download Price)</h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Queries actual rates from SkyNet FFDX. No hardcoded rates or fallback carriers are ever used.
+                Queries live UAE domestic courier rates from SkyNet FFDX (AE only). International routes are disabled.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 text-sm">
-              {[
-                { key: "originCity", label: "Origin City / Location *" },
-                { key: "originCountryCode", label: "Origin ISO Country *" },
-                { key: "destinationCity", label: "Destination City / Location *" },
-                { key: "destinationCountryCode", label: "Destination ISO Country *" },
-                { key: "destinationPostalCode", label: "Destination Postal Code" },
-                { key: "weightKg", label: "Weight (kg) *" },
-                { key: "currency", label: "Currency (ISO-3) *" },
-              ].map((f) => (
-                <div key={f.key}>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">{f.label}</label>
-                  <input
-                    value={rateForm[f.key]}
-                    onChange={(e) => setRateForm((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
-                  />
-                </div>
-              ))}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Origin UAE Emirate / City *</label>
+                <select
+                  value={rateForm.originCity}
+                  onChange={(e) => setRateForm((prev) => ({ ...prev, originCity: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white text-sm"
+                >
+                  {UAE_EMIRATES.map((em) => (
+                    <option key={em} value={em}>{em}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Destination UAE Emirate / City *</label>
+                <select
+                  value={rateForm.destinationCity}
+                  onChange={(e) => setRateForm((prev) => ({ ...prev, destinationCity: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white text-sm"
+                >
+                  {UAE_EMIRATES.map((em) => (
+                    <option key={em} value={em}>{em}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Country (Locked)</label>
+                <input
+                  value="United Arab Emirates (AE)"
+                  disabled
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm bg-gray-100 text-gray-600 cursor-not-allowed"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Weight (kg) *</label>
+                <input
+                  value={rateForm.weightKg}
+                  onChange={(e) => setRateForm((prev) => ({ ...prev, weightKg: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                />
+              </div>
               <div className="col-span-2">
                 <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Service Type (Appendix A7) *
+                  UAE Domestic / Return Service Type *
                 </label>
                 <ServiceTypeSelect
                   value={rateForm.serviceCode}
@@ -887,19 +992,19 @@ export default function Shipping() {
               disabled={rateLoading}
               className="w-full py-2.5 rounded-xl bg-[#f97316] text-white font-semibold text-sm border-0 cursor-pointer disabled:opacity-50"
             >
-              {rateLoading ? "Querying SkyNet..." : "Fetch Live SkyNet Rates"}
+              {rateLoading ? "Querying SkyNet..." : "Fetch Live UAE Domestic Rates"}
             </button>
           </form>
 
           <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3 shadow-xs">
-            <h2 className="text-base font-bold text-gray-900">Returned SkyNet Rates</h2>
+            <h2 className="text-base font-bold text-gray-900">Returned SkyNet UAE Rates</h2>
             {rateError && (
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed">
                 <strong>Rate Retrieval Unavailable:</strong> {rateError}
               </div>
             )}
             {!rateError && !rateResult && (
-              <p className="text-xs text-gray-400">Submit a route and parcel weight to fetch live international pricing from SkyNet.</p>
+              <p className="text-xs text-gray-400">Select UAE origin/destination emirates and parcel weight to fetch live SkyNet domestic pricing.</p>
             )}
             {rateResult?.rates?.map((r, i) => (
               <div key={i} className="p-4 rounded-xl border border-gray-200 bg-gray-50/50 space-y-1.5">
@@ -1070,38 +1175,47 @@ export default function Shipping() {
 
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Default Service Type (Appendix A7)
+                  Default Outbound Service (UAE Domestic)
                 </label>
                 <ServiceTypeSelect
-                  value={settings.defaultServiceCode || "EN"}
+                  value={settings.defaultServiceCode || "EDO"}
                   onChange={(val) => setSettings((s) => ({ ...s, defaultServiceCode: val }))}
                   serviceTypes={settings.serviceTypes}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">Supported Destination ISO Codes (comma-separated, blank = all)</label>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                  Default Return Pickup Service (UAE)
+                </label>
+                <ServiceTypeSelect
+                  value={settings.defaultReturnServiceCode || "EDOR"}
+                  onChange={(val) => setSettings((s) => ({ ...s, defaultReturnServiceCode: val }))}
+                  serviceTypes={settings.serviceTypes}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Supported Delivery Scope</label>
                 <input
-                  value={settings.supportedDestinationsText || ""}
-                  onChange={(e) => setSettings((s) => ({ ...s, supportedDestinationsText: e.target.value }))}
-                  placeholder="GB, US, SA, KW, QA, IN"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+                  value="AE — United Arab Emirates (Domestic Only · International Deliveries Disabled)"
+                  disabled
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-emerald-50 text-emerald-900 font-semibold text-xs cursor-not-allowed"
                 />
               </div>
             </div>
 
             <div className="border-t border-gray-100 pt-4">
-              <h3 className="text-xs font-bold text-gray-700 uppercase mb-2.5">Sender / Shipper Default Details</h3>
+              <h3 className="text-xs font-bold text-gray-700 uppercase mb-2.5">NAASHYOL UAE Warehouse Address (Outbound Sender / Return Receiver)</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                 {[
                   ["companyName", "Company Name"],
                   ["contactName", "Contact Name"],
-                  ["phone", "International Phone (+971...)"],
-                  ["email", "Sender Email"],
+                  ["phone", "UAE Phone (+971...)"],
+                  ["email", "Warehouse Email"],
                   ["addressLine1", "Street Address"],
-                  ["city", "City"],
-                  ["postalCode", "Postal Code"],
-                  ["countryCode", "ISO Country Code (e.g. AE)"],
+                  ["city", "UAE City / Emirate"],
+                  ["postalCode", "Postal / P.O. Box"],
                 ].map(([k, lbl]) => (
                   <div key={k}>
                     <label className="block text-xs font-semibold text-gray-600 mb-1">{lbl}</label>
@@ -1114,6 +1228,14 @@ export default function Shipping() {
                     />
                   </div>
                 ))}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Country (Locked)</label>
+                  <input
+                    value="United Arab Emirates (AE)"
+                    disabled
+                    className="w-full px-3 py-1.5 border border-gray-200 rounded-xl text-xs bg-gray-100 text-gray-600 cursor-not-allowed"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1223,8 +1345,17 @@ export default function Shipping() {
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="text-lg font-extrabold text-gray-900">
-                    Shipment {selectedShipment.internalReference}
+                    {selectedShipment.shipmentType === "return" ? "Return Pickup" : "Shipment"} {selectedShipment.internalReference}
                   </h2>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      selectedShipment.shipmentType === "return"
+                        ? "bg-purple-100 text-purple-800 border border-purple-200"
+                        : "bg-sky-100 text-sky-800 border border-sky-200"
+                    }`}
+                  >
+                    {selectedShipment.shipmentType === "return" ? "UAE Return Pickup" : "UAE Domestic Outbound"}
+                  </span>
                   <StatusBadge status={selectedShipment.shipmentStatus} />
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -1254,6 +1385,36 @@ export default function Shipping() {
               <div className="py-10 text-center text-gray-400">Refreshing details...</div>
             ) : (
               <>
+                {/* Cancellation Banner if Cancelled */}
+                {selectedShipment.shipmentStatus === "Cancelled" && selectedShipment.cancellation && (
+                  <div
+                    className={`p-3.5 rounded-xl border text-xs ${
+                      selectedShipment.cancellation.carrierCancellationStatus === "manual_void_required"
+                        ? "bg-amber-50 border-amber-200 text-amber-900"
+                        : "bg-gray-50 border-gray-200 text-gray-800"
+                    }`}
+                  >
+                    <div className="font-bold">
+                      Cancellation Status:{" "}
+                      {selectedShipment.cancellation.carrierCancellationStatus === "cancelled_at_carrier"
+                        ? "Cancelled at SkyNet"
+                        : selectedShipment.cancellation.carrierCancellationStatus === "carrier_notified_email"
+                          ? "SkyNet Operations Notified via Email"
+                          : selectedShipment.cancellation.carrierCancellationStatus === "manual_void_required"
+                            ? "Action Required — Void AWB in SkyNet GETOnline Portal"
+                            : "Cancelled Before SkyNet AWB Booking"}
+                    </div>
+                    {selectedShipment.cancellation.reason && (
+                      <div className="mt-1">Reason: {selectedShipment.cancellation.reason}</div>
+                    )}
+                    {selectedShipment.cancellation.carrierCancellationResponse && (
+                      <div className="mt-1 text-[11px] opacity-90">
+                        {selectedShipment.cancellation.carrierCancellationResponse}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Error Alert if present */}
                 {selectedShipment.lastError?.message && (
                   <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
@@ -1344,7 +1505,7 @@ export default function Shipping() {
                       onClick={() => startEditCustoms(selectedShipment)}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-orange-200 bg-orange-50 text-orange-700 text-xs font-semibold cursor-pointer"
                     >
-                      Edit Customs / Packages
+                      Edit UAE Address / Parcels
                     </button>
                   )}
 
@@ -1391,57 +1552,47 @@ export default function Shipping() {
                   </div>
                 )}
 
-                {/* Inline Customs / Package Editor for Flagged Orders */}
+                {/* Inline UAE Domestic Address & Parcel Editor */}
                 {editingCustoms && customsDraft && (
                   <div className="p-4 rounded-xl bg-orange-50/60 border border-orange-200 space-y-3 text-xs">
-                    <div className="font-bold text-orange-900">Fix Mandatory International Customs &amp; Package Details</div>
+                    <div className="font-bold text-orange-900">Update UAE Domestic Delivery &amp; Parcel Details</div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div>
-                        <label className="block font-semibold mb-1">Dest ISO Country</label>
+                        <label className="block font-semibold mb-1">Sender City (UAE)</label>
                         <input
-                          value={customsDraft.receiverCountryCode}
-                          onChange={(e) => setCustomsDraft((d) => ({ ...d, receiverCountryCode: e.target.value.toUpperCase() }))}
-                          placeholder="IN, GB, AE..."
+                          value={customsDraft.senderCity}
+                          onChange={(e) => setCustomsDraft((d) => ({ ...d, senderCity: e.target.value }))}
+                          placeholder="Sharjah / Dubai"
                           className="w-full px-2.5 py-1.5 border border-orange-200 rounded-lg bg-white"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">Postal Code</label>
+                        <label className="block font-semibold mb-1">Sender UAE Phone</label>
                         <input
-                          value={customsDraft.receiverPostalCode}
-                          onChange={(e) => setCustomsDraft((d) => ({ ...d, receiverPostalCode: e.target.value }))}
-                          placeholder="e.g. 695564"
+                          value={customsDraft.senderPhone}
+                          onChange={(e) => setCustomsDraft((d) => ({ ...d, senderPhone: e.target.value }))}
                           className="w-full px-2.5 py-1.5 border border-orange-200 rounded-lg bg-white"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">Receiver Phone</label>
+                        <label className="block font-semibold mb-1">Receiver City (UAE)</label>
+                        <input
+                          value={customsDraft.receiverCity}
+                          onChange={(e) => setCustomsDraft((d) => ({ ...d, receiverCity: e.target.value }))}
+                          placeholder="Dubai / Abu Dhabi"
+                          className="w-full px-2.5 py-1.5 border border-orange-200 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Receiver UAE Phone</label>
                         <input
                           value={customsDraft.receiverPhone}
                           onChange={(e) => setCustomsDraft((d) => ({ ...d, receiverPhone: e.target.value }))}
                           className="w-full px-2.5 py-1.5 border border-orange-200 rounded-lg bg-white"
                         />
                       </div>
-                      <div>
-                        <label className="block font-semibold mb-1">Incoterms</label>
-                        <select
-                          value={customsDraft.incoterms}
-                          onChange={(e) => setCustomsDraft((d) => ({ ...d, incoterms: e.target.value }))}
-                          className="w-full px-2.5 py-1.5 border border-orange-200 rounded-lg bg-white"
-                        >
-                          {["DAP", "DDP", "DDU", "EXW", "FCA"].map((t) => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block font-semibold mb-1">Currency</label>
-                        <input
-                          value={customsDraft.currency}
-                          onChange={(e) => setCustomsDraft((d) => ({ ...d, currency: e.target.value.toUpperCase() }))}
-                          className="w-full px-2.5 py-1.5 border border-orange-200 rounded-lg bg-white"
-                        />
-                      </div>
-                      <div className="col-span-2 sm:col-span-3">
-                        <label className="block font-semibold mb-1">SkyNet Service Type (CCSTypeCode)</label>
+                      <div className="col-span-2 sm:col-span-4">
+                        <label className="block font-semibold mb-1">SkyNet UAE Service Type (CCSTypeCode)</label>
                         <ServiceTypeSelect
                           value={customsDraft.serviceCode}
                           onChange={(val) => setCustomsDraft((d) => ({ ...d, serviceCode: val }))}
@@ -1452,51 +1603,7 @@ export default function Shipping() {
                     </div>
 
                     <div className="space-y-2">
-                      <div className="font-semibold text-gray-700">Customs Items (HS Code &amp; Country of Origin)</div>
-                      {customsDraft.items.map((it, idx) => (
-                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-white p-2 rounded-lg border border-orange-100">
-                          <div className="font-semibold truncate self-center">{it.description || it.sku} (x{it.quantity})</div>
-                          <input
-                            value={it.hsCode || ""}
-                            onChange={(e) =>
-                              setCustomsDraft((d) => ({
-                                ...d,
-                                items: d.items.map((x, i) => (i === idx ? { ...x, hsCode: e.target.value } : x)),
-                              }))
-                            }
-                            placeholder="HS Code (6-10 digits)"
-                            className="px-2 py-1 border border-gray-200 rounded-lg"
-                          />
-                          <input
-                            value={it.countryOfOrigin || ""}
-                            onChange={(e) =>
-                              setCustomsDraft((d) => ({
-                                ...d,
-                                items: d.items.map((x, i) => (i === idx ? { ...x, countryOfOrigin: e.target.value.toUpperCase() } : x)),
-                              }))
-                            }
-                            placeholder="Origin ISO (e.g. AE, CN)"
-                            className="px-2 py-1 border border-gray-200 rounded-lg"
-                          />
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={it.weightKg || ""}
-                            onChange={(e) =>
-                              setCustomsDraft((d) => ({
-                                ...d,
-                                items: d.items.map((x, i) => (i === idx ? { ...x, weightKg: Number(e.target.value) } : x)),
-                              }))
-                            }
-                            placeholder="Weight (kg)"
-                            className="px-2 py-1 border border-gray-200 rounded-lg"
-                          />
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className="font-semibold text-gray-700">Parcel Dimensions (cm) &amp; Weight (kg)</div>
+                      <div className="font-semibold text-gray-700">Parcel Weight (kg) &amp; Optional Dimensions (cm)</div>
                       {customsDraft.packages.map((p, idx) => (
                         <div key={idx} className="grid grid-cols-4 gap-2 bg-white p-2 rounded-lg border border-orange-100">
                           <input
@@ -1573,26 +1680,39 @@ export default function Shipping() {
                 )}
 
                 {/* Details Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                   <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
-                    <div className="font-bold text-gray-800 uppercase text-[11px] mb-1.5">Receiver &amp; Destination</div>
-                    <div className="font-semibold text-gray-900">{selectedShipment.receiver?.contactName}</div>
+                    <div className="font-bold text-gray-800 uppercase text-[11px] mb-1.5">
+                      {selectedShipment.shipmentType === "return" ? "Pickup From (Customer)" : "Sender (Warehouse)"}
+                    </div>
+                    <div className="font-semibold text-gray-900">
+                      {selectedShipment.sender?.companyName || selectedShipment.sender?.contactName}
+                    </div>
+                    <div>{selectedShipment.sender?.addressLine1}</div>
+                    <div>
+                      {[selectedShipment.sender?.city, selectedShipment.sender?.state, "UAE"].filter(Boolean).join(", ")}
+                    </div>
+                    <div>Phone: {selectedShipment.sender?.phone || "—"}</div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
+                    <div className="font-bold text-gray-800 uppercase text-[11px] mb-1.5">
+                      {selectedShipment.shipmentType === "return" ? "Deliver To (NAASHYOL Warehouse)" : "Receiver (Customer)"}
+                    </div>
+                    <div className="font-semibold text-gray-900">
+                      {selectedShipment.receiver?.companyName || selectedShipment.receiver?.contactName}
+                    </div>
                     <div>{selectedShipment.receiver?.addressLine1}</div>
                     <div>
-                      {[selectedShipment.receiver?.city, selectedShipment.receiver?.state, selectedShipment.receiver?.postalCode]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </div>
-                    <div>
-                      Country: <strong>{selectedShipment.receiver?.country || "—"} ({selectedShipment.receiver?.countryCode || "Missing"})</strong>
+                      {[selectedShipment.receiver?.city, selectedShipment.receiver?.state, "UAE"].filter(Boolean).join(", ")}
                     </div>
                     <div>Phone: {selectedShipment.receiver?.phone || "—"}</div>
                   </div>
 
                   <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
-                    <div className="font-bold text-gray-800 uppercase text-[11px] mb-1.5">Customs &amp; Package Summary</div>
+                    <div className="font-bold text-gray-800 uppercase text-[11px] mb-1.5">UAE Domestic Parcel Summary</div>
                     <div>
-                      Service: <strong>{selectedShipment.serviceCode || "EN"}</strong>
+                      Service: <strong>{selectedShipment.serviceCode || "EDO"}</strong>
                       {selectedShipment.serviceName && selectedShipment.serviceName !== selectedShipment.serviceCode
                         ? ` — ${selectedShipment.serviceName}`
                         : ""}
@@ -1605,6 +1725,23 @@ export default function Shipping() {
                       Weight: <strong>{Number(selectedShipment.totalWeightKg || 0).toFixed(2)} kg</strong> • Packages:{" "}
                       <strong>{selectedShipment.packageCount || 1}</strong>
                     </div>
+                    {selectedShipment.order?.actualShippingCharge > 0 &&
+                      (Number(selectedShipment.order?.shippingCustomerPercentage ?? 100) < 100 ||
+                        Number(selectedShipment.order?.shippingSubsidyAmount || 0) > 0) && (
+                        <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                          <strong>Shipping Cost Breakdown:</strong> Actual{" "}
+                          <strong>AED {Number(selectedShipment.order.actualShippingCharge).toFixed(2)}</strong> • Customer Paid (
+                          {Number(selectedShipment.order.shippingCustomerPercentage ?? 100)}%):{" "}
+                          <strong>AED {Number(selectedShipment.order.shippingCharge || 0).toFixed(2)}</strong> • Store Subsidy:{" "}
+                          <strong>
+                            AED{" "}
+                            {Number(
+                              selectedShipment.order.shippingSubsidyAmount ??
+                                Math.max(0, selectedShipment.order.actualShippingCharge - (selectedShipment.order.shippingCharge || 0))
+                            ).toFixed(2)}
+                          </strong>
+                        </div>
+                      )}
                     <div>Invoice #: {selectedShipment.customs?.commercialInvoiceNumber || "—"}</div>
                     {selectedShipment.collection?.referenceNumber && (
                       <div className="text-indigo-700 font-semibold">
