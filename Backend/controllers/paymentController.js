@@ -368,6 +368,19 @@ export const createPaymentIntentFromCart = asyncHandler(async (req, res) => {
 
   discountAmount = Math.min(itemsSubtotal, Math.round((discountAmount + customerDiscount) * 100) / 100);
 
+  // Enforce Admin-configured Minimum Checkout Value before creating a Stripe PaymentIntent
+  const minCheckoutSetting = await Setting.findOne({ key: "minimumCheckoutValue" }).lean();
+  const minCheckoutValue = minCheckoutSetting
+    ? Math.max(0, Number(minCheckoutSetting.value) || 0)
+    : 0;
+  if (minCheckoutValue > 0 && itemsSubtotal + 1e-6 < minCheckoutValue) {
+    const shortfall = Math.max(0, Math.round((minCheckoutValue - itemsSubtotal) * 100) / 100);
+    res.status(400);
+    throw new Error(
+      `Minimum checkout value is AED ${minCheckoutValue.toFixed(2)}. Add AED ${shortfall.toFixed(2)} more to proceed with payment.`
+    );
+  }
+
   const taxRateSetting = await Setting.findOne({ key: "taxRate" }).lean();
   const taxRate = taxRateSetting ? Math.max(0, Number(taxRateSetting.value) || 0) : 0;
 

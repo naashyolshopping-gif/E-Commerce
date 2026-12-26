@@ -21,6 +21,30 @@ const subCategorySchema = new mongoose.Schema({
     default: "",
   },
   image: String,
+  posterImage: {
+    type: String,
+    default: "",
+  },
+  posterTitle: {
+    type: String,
+    trim: true,
+    default: "",
+  },
+  posterTitlePosition: {
+    type: String,
+    enum: [
+      "top-left",
+      "top-center",
+      "top-right",
+      "middle-left",
+      "center",
+      "middle-right",
+      "bottom-left",
+      "bottom-center",
+      "bottom-right",
+    ],
+    default: "bottom-left",
+  },
   icon: {
     type: String,
     default: "📁",
@@ -99,6 +123,33 @@ const categorySchema = new mongoose.Schema(
     },
 
     image: String,
+
+    posterImage: {
+      type: String,
+      default: "",
+    },
+
+    posterTitle: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    posterTitlePosition: {
+      type: String,
+      enum: [
+        "top-left",
+        "top-center",
+        "top-right",
+        "middle-left",
+        "center",
+        "middle-right",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right",
+      ],
+      default: "bottom-left",
+    },
 
     subCategories: [subCategorySchema],
 

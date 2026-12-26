@@ -36,6 +36,7 @@ export function CartPage() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState(10);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(100);
+  const [minimumCheckoutValue, setMinimumCheckoutValue] = useState(0);
 
   useEffect(() => {
     settingsApi.get()
@@ -47,6 +48,9 @@ export function CartPage() {
           }
           if (settings.freeShippingThreshold !== undefined) {
             setFreeShippingThreshold(Math.max(0, Number(settings.freeShippingThreshold) || 0));
+          }
+          if (settings.minimumCheckoutValue !== undefined) {
+            setMinimumCheckoutValue(Math.max(0, Number(settings.minimumCheckoutValue) || 0));
           }
         }
       })
@@ -179,6 +183,15 @@ export function CartPage() {
   const discount = appliedCoupon ? Math.min(appliedCoupon.discountAmount, subtotal) : 0;
   const totalDiscount = Math.min(subtotal, Math.round((discount + productReferralDiscount) * 100) / 100);
   const total = Math.max(0, subtotal - totalDiscount + shipping);
+
+  const isBelowMinimumOrder = minimumCheckoutValue > 0 && subtotal + 1e-6 < minimumCheckoutValue;
+  const balanceToMinimumOrder = isBelowMinimumOrder
+    ? Math.max(0, Math.round((minimumCheckoutValue - subtotal) * 100) / 100)
+    : 0;
+  const minimumOrderProgress =
+    minimumCheckoutValue > 0
+      ? Math.min(100, Math.round((subtotal / minimumCheckoutValue) * 100))
+      : 100;
 
   if (items.length === 0) {
     return (
@@ -319,6 +332,45 @@ export function CartPage() {
                 </div>
               </div>
 
+              {/* Minimum Checkout Value Info & Progress */}
+              {minimumCheckoutValue > 0 && (
+                <div
+                  className={`mb-5 p-3.5 rounded-2xl border ${
+                    isBelowMinimumOrder
+                      ? "bg-amber-500/10 border-amber-500/35 text-amber-900 dark:text-amber-200"
+                      : "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                    <span>Minimum Checkout Value</span>
+                    <span className="font-bold tabular-nums">AED {minimumCheckoutValue.toFixed(2)}</span>
+                  </div>
+                  {isBelowMinimumOrder ? (
+                    <>
+                      <div className="w-full h-2 rounded-full bg-amber-500/20 overflow-hidden mb-2">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[var(--primary-color)] to-amber-500 transition-all duration-300"
+                          style={{ width: `${minimumOrderProgress}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span>Balance to reach minimum</span>
+                        <span className="text-[var(--primary-color)] tabular-nums">
+                          AED {balanceToMinimumOrder.toFixed(2)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] opacity-85 mt-1">
+                        Add <strong>AED {balanceToMinimumOrder.toFixed(2)}</strong> more to proceed to checkout.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs font-semibold">
+                      ✓ Minimum order value reached — you can proceed to checkout!
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-4">
                 {appliedCoupon ? (
                   <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
@@ -368,11 +420,30 @@ export function CartPage() {
                   </div>
                 )}
                 <Button
-                  className="w-full h-14 font-bold text-lg bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-inverse shadow-xl shadow-orange-500/20 rounded-2xl group transition-all border-0"
-                  onClick={() => router.push("/checkout")}
+                  disabled={isBelowMinimumOrder}
+                  className={`w-full h-14 font-bold text-base sm:text-lg rounded-2xl group transition-all border-0 ${
+                    isBelowMinimumOrder
+                      ? "bg-muted text-muted-foreground cursor-not-allowed opacity-75"
+                      : "bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-inverse shadow-xl shadow-orange-500/20"
+                  }`}
+                  onClick={() => {
+                    if (isBelowMinimumOrder) {
+                      toast.error(
+                        `Minimum checkout value is AED ${minimumCheckoutValue.toFixed(2)}. Add AED ${balanceToMinimumOrder.toFixed(2)} more to checkout.`
+                      );
+                      return;
+                    }
+                    router.push("/checkout");
+                  }}
                 >
-                  Proceed to Checkout
-                  <ArrowRight className="size-5 ml-2 group-hover:translate-x-1 transition-transform" />
+                  {isBelowMinimumOrder ? (
+                    <span>Add AED {balanceToMinimumOrder.toFixed(2)} more to Checkout</span>
+                  ) : (
+                    <>
+                      Proceed to Checkout
+                      <ArrowRight className="size-5 ml-2 group-hover:translate-x-1 transition-transform" />
+                    </>
+                  )}
                 </Button>
               </div>
 

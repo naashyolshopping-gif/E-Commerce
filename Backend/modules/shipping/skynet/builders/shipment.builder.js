@@ -46,50 +46,67 @@ export const buildUploadCMawbWithLabelXmlStream = ({ shipment, config }) => {
   const incoterm = String(shipment.customs?.incoterms || "DAP").toUpperCase();
   const shipTerm = incoterm === "DDP" ? "DDP" : "DDU";
 
-  const ccItems = (packages.length > 0 ? packages : [{ weightKg: totalWeightKg, lengthCm: totalLength, widthCm: totalWidth, heightCm: totalHeight }]).map(
-    (pkg, idx) => {
-      const ci = customsItems[idx] || customsItems[0] || {};
-      const itemW = Number(pkg.weightKg || ci.weightKg || totalWeightKg || 0);
-      const itemL = Number(pkg.lengthCm || totalLength || 0);
-      const itemWi = Number(pkg.widthCm || totalWidth || 0);
-      const itemH = Number(pkg.heightCm || totalHeight || 0);
-      const itemVolW = itemL > 0 && itemWi > 0 && itemH > 0 ? Number(((itemL * itemWi * itemH) / 5000).toFixed(2)) : 0;
+  const effectivePackages =
+    packages.length > 0
+      ? packages
+      : [{ weightKg: totalWeightKg, lengthCm: totalLength, widthCm: totalWidth, heightCm: totalHeight }];
+  const isSingleConsolidatedParcel = effectivePackages.length === 1;
+  const totalPieceQty = customsItems.reduce((sum, item) => sum + Math.max(1, Number(item.quantity || 1)), 0);
 
-      const pcsList = idx === 0 && customsItems.length > 0
-        ? customsItems.map((item) => ({
-            CCPcsRef: String(item.sku || "").slice(0, 50),
-            CCPcsHarmonisedCode: String(item.hsCode || "").slice(0, 200),
-            CCPcsGoodsDescription: String(item.description || "").slice(0, 200),
-            CCPcsNotes: "",
-            CCPcsQty: Math.max(1, Number(item.quantity || 1)),
-            CCPcsWeight: fmtNum(item.weightKg || 0, 3),
-            CCPcsDeadWeight: fmtNum(item.weightKg || 0, 3),
-            CCPcsCountryCodeOfManufacture: String(item.countryOfOrigin || firstOrigin || "").slice(0, 2),
-            CCPcsCountryCodeOfOrigin: String(item.countryOfOrigin || firstOrigin || "").slice(0, 2),
-            CCPcsCurrencyCode: String(shipment.customs?.currency || config.defaultCurrency || "AED").slice(0, 3),
-            CCPcsCustomsValue: fmtNum(item.totalValue || item.unitValue || 0, 2),
-          }))
-        : [];
+  const ccItems = effectivePackages.map((pkg, idx) => {
+    const ci = customsItems[idx] || customsItems[0] || {};
+    const itemW = isSingleConsolidatedParcel
+      ? Number(totalWeightKg || pkg.weightKg || 0)
+      : Number(pkg.weightKg || ci.weightKg || totalWeightKg || 0);
+    const itemL = Number(pkg.lengthCm || totalLength || 0);
+    const itemWi = Number(pkg.widthCm || totalWidth || 0);
+    const itemH = Number(pkg.heightCm || totalHeight || 0);
+    const itemVolW = itemL > 0 && itemWi > 0 && itemH > 0 ? Number(((itemL * itemWi * itemH) / 5000).toFixed(2)) : 0;
 
-      return {
-        CCItemWeight: fmtNum(itemW, 3),
-        CCItemDeadWeight: fmtNum(itemW, 3),
-        CCItemCubicLengthCm: fmtNum(itemL, 0),
-        CCItemCubicWidthCm: fmtNum(itemWi, 0),
-        CCItemCubicHeightCm: fmtNum(itemH, 0),
-        CCItemCubicWeight: fmtNum(itemVolW, 2),
-        CCItemAltRef: String(ci.sku || `${shipment.internalReference}-${idx + 1}`).slice(0, 20),
-        CCItemNotes: "",
-        CCItemCustomsValue: fmtNum(ci.totalValue || shipment.customs?.declaredValue || 0, 2),
-        CCItemCurrencyCode: String(shipment.customs?.currency || config.defaultCurrency || "AED").slice(0, 3),
-        CCItemGoodsDesc: String(ci.description || pkg.description || goodsDesc).slice(0, 200),
-        CCItemHarmonisedCode: String(ci.hsCode || firstHs || "").slice(0, 200),
-        CCItemOriginCountryCode: String(ci.countryOfOrigin || firstOrigin || "").slice(0, 2),
-        CCItemNoOfPcs: Math.max(1, Number(ci.quantity || 1)),
-        ...(pcsList.length > 0 ? { CCPcs: pcsList } : {}),
-      };
-    }
-  );
+    const pcsList = idx === 0 && customsItems.length > 0
+      ? customsItems.map((item) => ({
+          CCPcsRef: String(item.sku || "").slice(0, 50),
+          CCPcsHarmonisedCode: String(item.hsCode || "").slice(0, 200),
+          CCPcsGoodsDescription: String(item.description || "").slice(0, 200),
+          CCPcsNotes: "",
+          CCPcsQty: Math.max(1, Number(item.quantity || 1)),
+          CCPcsWeight: fmtNum(item.weightKg || 0, 3),
+          CCPcsDeadWeight: fmtNum(item.weightKg || 0, 3),
+          CCPcsCountryCodeOfManufacture: String(item.countryOfOrigin || firstOrigin || "").slice(0, 2),
+          CCPcsCountryCodeOfOrigin: String(item.countryOfOrigin || firstOrigin || "").slice(0, 2),
+          CCPcsCurrencyCode: String(shipment.customs?.currency || config.defaultCurrency || "AED").slice(0, 3),
+          CCPcsCustomsValue: fmtNum(item.totalValue || item.unitValue || 0, 2),
+        }))
+      : [];
+
+    const itemCustomsValue = isSingleConsolidatedParcel
+      ? Number(shipment.customs?.declaredValue || ci.totalValue || 0)
+      : Number(ci.totalValue || shipment.customs?.declaredValue || 0);
+
+    return {
+      CCItemWeight: fmtNum(itemW, 3),
+      CCItemDeadWeight: fmtNum(itemW, 3),
+      CCItemCubicLengthCm: fmtNum(itemL, 0),
+      CCItemCubicWidthCm: fmtNum(itemWi, 0),
+      CCItemCubicHeightCm: fmtNum(itemH, 0),
+      CCItemCubicWeight: fmtNum(itemVolW, 2),
+      CCItemAltRef: String(
+        isSingleConsolidatedParcel ? shipment.internalReference : ci.sku || `${shipment.internalReference}-${idx + 1}`
+      ).slice(0, 20),
+      CCItemNotes: "",
+      CCItemCustomsValue: fmtNum(itemCustomsValue, 2),
+      CCItemCurrencyCode: String(shipment.customs?.currency || config.defaultCurrency || "AED").slice(0, 3),
+      CCItemGoodsDesc: String(
+        isSingleConsolidatedParcel ? goodsDesc : ci.description || pkg.description || goodsDesc
+      ).slice(0, 200),
+      CCItemHarmonisedCode: String(ci.hsCode || firstHs || "").slice(0, 200),
+      CCItemOriginCountryCode: String(ci.countryOfOrigin || firstOrigin || "").slice(0, 2),
+      CCItemNoOfPcs: isSingleConsolidatedParcel
+        ? Math.max(1, totalPieceQty || 1)
+        : Math.max(1, Number(ci.quantity || 1)),
+      ...(pcsList.length > 0 ? { CCPcs: pcsList } : {}),
+    };
+  });
 
   const accountCardCode =
     config.environment === "sandbox"

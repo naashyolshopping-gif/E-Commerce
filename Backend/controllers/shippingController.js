@@ -142,7 +142,10 @@ export const getAdminShipments = asyncHandler(async (req, res) => {
 
   const [shipments, total, statusCountsAgg, typeCountsAgg, distinctCities] = await Promise.all([
     Shipment.find(filter)
-      .populate("order", "orderNumber totalAmount paymentMethod paymentStatus orderStatus shippingCharge actualShippingCharge shippingCustomerPercentage shippingSubsidyAmount createdAt")
+      .populate(
+        "order",
+        "orderNumber invoiceNumber items totalAmount taxRate taxAmount deliveryCharge shippingCharge actualShippingCharge shippingCustomerPercentage shippingSubsidyAmount codFee couponDiscount productReferralDiscount discountAmount referralDiscount pointsUsed paymentMethod paymentStatus orderStatus createdAt"
+      )
       .populate("returnOrder", "_id status deliveryStatus reason refundAmount createdAt")
       .populate("customer", "name email phone")
       .sort({ createdAt: -1 })

@@ -323,6 +323,19 @@ export const createOrder = asyncHandler(async (req, res) => {
     throw new Error("No valid items in cart");
   }
 
+  // Enforce Admin-configured Minimum Checkout Value authoritatively
+  const minCheckoutSetting = await Setting.findOne({ key: "minimumCheckoutValue" }).lean();
+  const minCheckoutValue = minCheckoutSetting
+    ? Math.max(0, Number(minCheckoutSetting.value) || 0)
+    : 0;
+  if (minCheckoutValue > 0 && itemsSubtotal + 1e-6 < minCheckoutValue) {
+    const shortfall = Math.max(0, Math.round((minCheckoutValue - itemsSubtotal) * 100) / 100);
+    res.status(400);
+    throw new Error(
+      `Minimum checkout value is AED ${minCheckoutValue.toFixed(2)}. Add AED ${shortfall.toFixed(2)} more to place your order.`
+    );
+  }
+
   const shippingQuote = await resolveCheckoutShipping({
     itemsSubtotal,
     cartItems: items,

@@ -8,8 +8,37 @@ const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /* ================= CREATE CATEGORY / SUBCATEGORY ================= */
 
+const VALID_POSTER_POSITIONS = new Set([
+  "top-left",
+  "top-center",
+  "top-right",
+  "middle-left",
+  "center",
+  "middle-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+]);
+
+const normalizePosterPosition = (raw) => {
+  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return VALID_POSTER_POSITIONS.has(clean) ? clean : "bottom-left";
+};
+
 export const createCategory = asyncHandler(async (req, res) => {
-  const { name, slug, code, description, icon, image, parentCategory, isActive } = req.body;
+  const {
+    name,
+    slug,
+    code,
+    description,
+    icon,
+    image,
+    posterImage,
+    posterTitle,
+    posterTitlePosition,
+    parentCategory,
+    isActive,
+  } = req.body;
 
   if (!name || !name.trim()) {
     return res.status(400).json({
@@ -57,6 +86,9 @@ export const createCategory = asyncHandler(async (req, res) => {
       description: description || "",
       icon: icon || "📁",
       image: image || "",
+      posterImage: typeof posterImage === "string" ? posterImage.trim() : "",
+      posterTitle: typeof posterTitle === "string" ? posterTitle.trim() : "",
+      posterTitlePosition: normalizePosterPosition(posterTitlePosition),
       isActive: isActive !== undefined ? Boolean(isActive) : true,
     };
 
@@ -102,6 +134,9 @@ export const createCategory = asyncHandler(async (req, res) => {
     description: description || "",
     icon: icon || "📦",
     image: image || "",
+    posterImage: typeof posterImage === "string" ? posterImage.trim() : "",
+    posterTitle: typeof posterTitle === "string" ? posterTitle.trim() : "",
+    posterTitlePosition: normalizePosterPosition(posterTitlePosition),
     parentCategory: null,
     isActive: isActive !== undefined ? Boolean(isActive) : true,
     subCategories: [],
@@ -193,6 +228,9 @@ export const getCategories = asyncHandler(async (req, res) => {
       return {
         ...sc,
         code: scCode,
+        posterImage: sc.posterImage || "",
+        posterTitle: sc.posterTitle || "",
+        posterTitlePosition: normalizePosterPosition(sc.posterTitlePosition),
         isActive: sc.isActive !== false,
         icon: sc.icon || "📁",
         productCount: scCount,
@@ -210,6 +248,9 @@ export const getCategories = asyncHandler(async (req, res) => {
     return {
       ...cat,
       code: catCode,
+      posterImage: cat.posterImage || "",
+      posterTitle: cat.posterTitle || "",
+      posterTitlePosition: normalizePosterPosition(cat.posterTitlePosition),
       isActive: cat.isActive !== false,
       icon: cat.icon || "📦",
       productCount: pCount,
@@ -275,7 +316,18 @@ export const getCategoryById = asyncHandler(async (req, res) => {
 /* ================= UPDATE CATEGORY / SUBCATEGORY ================= */
 
 export const updateCategory = asyncHandler(async (req, res) => {
-  const { name, slug, description, icon, image, parentCategory, isActive } = req.body;
+  const {
+    name,
+    slug,
+    description,
+    icon,
+    image,
+    posterImage,
+    posterTitle,
+    posterTitlePosition,
+    parentCategory,
+    isActive,
+  } = req.body;
   const { id } = req.params;
 
   // 1. Try finding as top-level category
@@ -287,6 +339,15 @@ export const updateCategory = asyncHandler(async (req, res) => {
     if (description !== undefined) category.description = description;
     if (icon) category.icon = icon;
     if (image !== undefined) category.image = image;
+    if (posterImage !== undefined) {
+      category.posterImage = typeof posterImage === "string" ? posterImage.trim() : "";
+    }
+    if (posterTitle !== undefined) {
+      category.posterTitle = typeof posterTitle === "string" ? posterTitle.trim() : "";
+    }
+    if (posterTitlePosition !== undefined) {
+      category.posterTitlePosition = normalizePosterPosition(posterTitlePosition);
+    }
     if (isActive !== undefined) {
       category.isActive = Boolean(isActive);
       if (category.isActive) {
@@ -339,6 +400,15 @@ export const updateCategory = asyncHandler(async (req, res) => {
     if (description !== undefined) sub.description = description;
     if (icon) sub.icon = icon;
     if (image !== undefined) sub.image = image;
+    if (posterImage !== undefined) {
+      sub.posterImage = typeof posterImage === "string" ? posterImage.trim() : "";
+    }
+    if (posterTitle !== undefined) {
+      sub.posterTitle = typeof posterTitle === "string" ? posterTitle.trim() : "";
+    }
+    if (posterTitlePosition !== undefined) {
+      sub.posterTitlePosition = normalizePosterPosition(posterTitlePosition);
+    }
     if (isActive !== undefined) sub.isActive = Boolean(isActive);
 
     // If changing parent category

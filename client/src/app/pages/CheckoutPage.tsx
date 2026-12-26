@@ -49,6 +49,7 @@ export function CheckoutPage() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState(10);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(100);
+  const [minimumCheckoutValue, setMinimumCheckoutValue] = useState(0);
   const [taxRate, setTaxRate] = useState(0);
   const [storeOrigin, setStoreOrigin] = useState({
     city: "Sharjah",
@@ -133,6 +134,11 @@ export function CheckoutPage() {
     }
     return Math.round(sum * 100) / 100;
   }, [items, activeProductReferrals, referralSettings]);
+
+  const isBelowMinimumOrder = minimumCheckoutValue > 0 && subtotal + 1e-6 < minimumCheckoutValue;
+  const balanceToMinimumOrder = isBelowMinimumOrder
+    ? Math.max(0, Math.round((minimumCheckoutValue - subtotal) * 100) / 100)
+    : 0;
 
   // Standard Free Shipping rule: FREE when subtotal >= freeShippingThreshold;
   // live shipping rate calculator activates when subtotal < freeShippingThreshold.
@@ -267,6 +273,9 @@ export function CheckoutPage() {
         }
         if (settings.freeShippingThreshold !== undefined) {
           setFreeShippingThreshold(Math.max(0, Number(settings.freeShippingThreshold) || 0));
+        }
+        if (settings.minimumCheckoutValue !== undefined) {
+          setMinimumCheckoutValue(Math.max(0, Number(settings.minimumCheckoutValue) || 0));
         }
         if (settings.taxRate !== undefined) {
           setTaxRate(Math.max(0, Number(settings.taxRate) || 0));
@@ -589,6 +598,12 @@ export function CheckoutPage() {
     if (!phone.trim()) {
       setIsAddressOpen(true);
       toast.error("Please enter your phone number");
+      return false;
+    }
+    if (isBelowMinimumOrder) {
+      toast.error(
+        `Minimum checkout value is AED ${minimumCheckoutValue.toFixed(2)}. Please add AED ${balanceToMinimumOrder.toFixed(2)} more to place your order.`
+      );
       return false;
     }
     if (!termsAccepted) {
@@ -1483,7 +1498,36 @@ export function CheckoutPage() {
             </div>
 
             {/* 4. Payment Gateway */}
-            <Card className="gap-0 p-4 sm:p-6 border border-border/80 shadow-sm rounded-2xl bg-card">
+            {isBelowMinimumOrder && (
+              <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/40 text-amber-950 dark:text-amber-200 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-sm font-bold">
+                  <span>Minimum Checkout Value Not Met</span>
+                  <span className="tabular-nums">Min. AED {minimumCheckoutValue.toFixed(2)}</span>
+                </div>
+                <p className="text-xs leading-relaxed">
+                  Your current subtotal is <strong>AED {subtotal.toFixed(2)}</strong>. Add{" "}
+                  <strong className="text-[var(--primary-color)]">
+                    AED {balanceToMinimumOrder.toFixed(2)}
+                  </strong>{" "}
+                  more to complete your purchase.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Link
+                    href="/cart"
+                    className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-[var(--primary-color)] hover:bg-orange-600 text-white text-xs font-bold transition-colors"
+                  >
+                    Back to Cart
+                  </Link>
+                  <Link
+                    href="/all-products"
+                    className="inline-flex items-center px-3.5 py-1.5 rounded-lg border border-amber-500/40 hover:bg-amber-500/10 text-xs font-semibold transition-colors"
+                  >
+                    Continue Shopping
+                  </Link>
+                </div>
+              </div>
+            )}
+            <Card className={`gap-0 p-4 sm:p-6 border border-border/80 shadow-sm rounded-2xl bg-card ${isBelowMinimumOrder ? "opacity-60 pointer-events-none select-none" : ""}`}>
               <PaymentGateway
                 amount={total}
                 onPaymentComplete={handlePaymentComplete}
@@ -1561,12 +1605,14 @@ export function CheckoutPage() {
             type="button"
             size="lg"
             onClick={() => paymentTriggerRef.current?.()}
-            disabled={isProcessing || gatewayProcessing}
+            disabled={isProcessing || gatewayProcessing || isBelowMinimumOrder}
             className={`h-11 px-5 sm:px-7 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-[var(--primary-color)] text-white text-sm font-bold rounded-xl shadow-md border-none shrink-0 cursor-pointer transition-all duration-150 ${
-              !termsAccepted || isProcessing || gatewayProcessing ? "opacity-65" : ""
+              !termsAccepted || isProcessing || gatewayProcessing || isBelowMinimumOrder ? "opacity-65 cursor-not-allowed" : ""
             }`}
           >
-            {isProcessing || gatewayProcessing ? (
+            {isBelowMinimumOrder ? (
+              <span>Add AED {balanceToMinimumOrder.toFixed(2)} more</span>
+            ) : isProcessing || gatewayProcessing ? (
               <>
                 <div className="size-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
                 <span>{paymentMethod === "cod" ? "Placing..." : "Processing..."}</span>

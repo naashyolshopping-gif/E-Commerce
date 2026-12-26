@@ -275,7 +275,7 @@ async function request<T>(
   if (method === "GET" && ttlMs > 0) {
     // Fast Stale-While-Revalidate from sessionStorage for core storefront shell data (instant 0ms return + background refresh)
     if (isStorageCacheable(pathNorm)) {
-      const storageHit = readStorageCache<T>(url, 3 * 60_000);
+      const storageHit = readStorageCache<T>(url, 45_000);
       if (storageHit) {
         clientGetCache.set(url, { data: storageHit, expiresAt: Date.now() + Math.min(ttlMs, 15_000) });
         if (!clientInFlightGets.has(url)) {

@@ -69,6 +69,12 @@ export const getSettings = asyncHandler(async (req, res) => {
   // Default rewardPointsEnabled to true unless explicitly turned off by admin
   settingsMap.rewardPointsEnabled = settingsMap.rewardPointsEnabled !== false;
 
+  // Minimum checkout value (AED, 0 = disabled)
+  settingsMap.minimumCheckoutValue =
+    settingsMap.minimumCheckoutValue !== undefined
+      ? roundMoney(Math.max(0, Number(settingsMap.minimumCheckoutValue) || 0))
+      : 0;
+
   const customerShippingPct = clampPercentage(settingsMap.customerShippingPercentage, 100);
   const rawShippingCharge =
     settingsMap.shippingCharge !== undefined ? Math.max(0, Number(settingsMap.shippingCharge) || 0) : 10;
@@ -129,6 +135,15 @@ export const updateSettings = asyncHandler(async (req, res) => {
       throw new Error("Customer shipping percentage must be between 0 and 100");
     }
     settings.customerShippingPercentage = Math.round(parsedPct * 100) / 100;
+  }
+
+  if (settings.minimumCheckoutValue !== undefined) {
+    const parsedMin = Number(settings.minimumCheckoutValue);
+    if (isNaN(parsedMin) || parsedMin < 0) {
+      res.status(400);
+      throw new Error("Minimum checkout value must be 0 or greater");
+    }
+    settings.minimumCheckoutValue = roundMoney(parsedMin);
   }
 
   const updated = {};

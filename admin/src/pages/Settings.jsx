@@ -229,6 +229,7 @@ export default function SettingsPage() {
   const [shippingCharge, setShippingCharge] = useState("10");
   const [freeShippingThreshold, setFreeShippingThreshold] = useState("100");
   const [customerShippingPercentage, setCustomerShippingPercentage] = useState("100");
+  const [minimumCheckoutValue, setMinimumCheckoutValue] = useState("0");
 
   // Security & GDPR
   const [gdpr, setGdpr] = useState(true);
@@ -270,6 +271,9 @@ export default function SettingsPage() {
         if (res.customerShippingPercentage !== undefined) {
           setCustomerShippingPercentage(String(res.customerShippingPercentage));
         }
+        if (res.minimumCheckoutValue !== undefined) {
+          setMinimumCheckoutValue(String(res.minimumCheckoutValue));
+        }
         if (res.gdpr !== undefined) setGdpr(res.gdpr !== false);
       })
       .catch((err) =>
@@ -293,6 +297,12 @@ export default function SettingsPage() {
       return;
     }
     const safeShipPct = Math.round(parsedShipPct * 100) / 100;
+    const parsedMinCheckout = Number(minimumCheckoutValue);
+    if (isNaN(parsedMinCheckout) || parsedMinCheckout < 0) {
+      toast.error("Minimum checkout value must be 0 or greater");
+      return;
+    }
+    const safeMinCheckout = Math.round(parsedMinCheckout * 100) / 100;
     setSaving(true);
     try {
       await settingsAPI.update({
@@ -312,6 +322,7 @@ export default function SettingsPage() {
         shippingCharge: Number(shippingCharge) || 0,
         freeShippingThreshold: Number(freeShippingThreshold) || 0,
         customerShippingPercentage: safeShipPct,
+        minimumCheckoutValue: safeMinCheckout,
         gdpr,
       });
       toast.success("Settings saved successfully!");
@@ -687,6 +698,53 @@ export default function SettingsPage() {
                 </div>
               );
             })()}
+          </div>
+
+          {/* Minimum Checkout Value Rule */}
+          <div style={{ marginTop: 16, padding: 16, borderRadius: 12, border: "1px solid #e2e8f0", background: "#fffbeb" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
+              <div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: "#0f172a" }}>
+                  Minimum Checkout Value (AED)
+                </div>
+                <div style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
+                  Customers cannot proceed to checkout or place an order if their cart subtotal is below this amount. Set to <strong>0</strong> to allow any order value.
+                </div>
+              </div>
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  background: Number(minimumCheckoutValue) > 0 ? "#f97316" : "#e2e8f0",
+                  color: Number(minimumCheckoutValue) > 0 ? "#ffffff" : "#475569",
+                }}
+              >
+                {Number(minimumCheckoutValue) > 0
+                  ? `Active: AED ${Number(minimumCheckoutValue).toFixed(2)}`
+                  : "Disabled (No Minimum)"}
+              </span>
+            </div>
+            <div style={{ maxWidth: 320 }}>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#4b5563", marginBottom: 4 }}>
+                Minimum Order Subtotal Required (AED)
+              </label>
+              <div style={{ position: "relative" }}>
+                <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#6b7280", fontWeight: 700, fontSize: 13 }}>
+                  AED
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={minimumCheckoutValue}
+                  onChange={(e) => setMinimumCheckoutValue(e.target.value)}
+                  placeholder="0"
+                  style={{ width: "100%", borderRadius: 8, border: "1px solid #d1d5db", padding: "9px 12px 9px 48px", fontSize: 14, fontWeight: 600, background: "#ffffff", boxSizing: "border-box" }}
+                />
+              </div>
+            </div>
           </div>
         </Card>
 

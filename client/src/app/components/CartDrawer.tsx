@@ -22,6 +22,7 @@ export function CartDrawer() {
   const [shippingOn, setShippingOn] = useState(true);
   const [shippingCharge, setShippingCharge] = useState(10);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(100);
+  const [minimumCheckoutValue, setMinimumCheckoutValue] = useState(0);
 
   useEffect(() => {
     settingsApi.get()
@@ -34,6 +35,9 @@ export function CartDrawer() {
           if (settings.freeShippingThreshold !== undefined) {
             setFreeShippingThreshold(Math.max(0, Number(settings.freeShippingThreshold) || 0));
           }
+          if (settings.minimumCheckoutValue !== undefined) {
+            setMinimumCheckoutValue(Math.max(0, Number(settings.minimumCheckoutValue) || 0));
+          }
         }
       })
       .catch(() => {});
@@ -43,6 +47,14 @@ export function CartDrawer() {
     ? (freeShippingThreshold > 0 && subtotal >= freeShippingThreshold ? 0 : shippingCharge)
     : 0;
   const total = subtotal + shipping;
+  const isBelowMinimumOrder = minimumCheckoutValue > 0 && subtotal + 1e-6 < minimumCheckoutValue;
+  const balanceToMinimumOrder = isBelowMinimumOrder
+    ? Math.max(0, Math.round((minimumCheckoutValue - subtotal) * 100) / 100)
+    : 0;
+  const minimumOrderProgress =
+    minimumCheckoutValue > 0
+      ? Math.min(100, Math.round((subtotal / minimumCheckoutValue) * 100))
+      : 100;
 
   return (
     <>
@@ -208,6 +220,39 @@ export function CartDrawer() {
               </div>
             </div>
 
+            {minimumCheckoutValue > 0 && (
+              <div
+                className={`p-3 rounded-xl border text-xs ${
+                  isBelowMinimumOrder
+                    ? "bg-amber-500/10 border-amber-500/35 text-amber-900 dark:text-amber-200"
+                    : "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300"
+                }`}
+              >
+                <div className="flex items-center justify-between font-semibold mb-1">
+                  <span>Min. Checkout Value</span>
+                  <span className="font-bold tabular-nums">AED {minimumCheckoutValue.toFixed(2)}</span>
+                </div>
+                {isBelowMinimumOrder ? (
+                  <>
+                    <div className="w-full h-1.5 rounded-full bg-amber-500/20 overflow-hidden mb-1.5">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--primary-color)] to-amber-500 transition-all duration-300"
+                        style={{ width: `${minimumOrderProgress}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between font-bold text-[11px]">
+                      <span>Balance needed</span>
+                      <span className="text-[var(--primary-color)] tabular-nums">
+                        AED {balanceToMinimumOrder.toFixed(2)}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] font-semibold">✓ Minimum order value met</p>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <Button
                 variant="outline"
@@ -218,15 +263,25 @@ export function CartDrawer() {
                   View Cart
                 </Link>
               </Button>
-              <Button
-                className="h-12 font-bold bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse shadow-lg shadow-orange-500/20 rounded-xl"
-                asChild
-              >
-                <Link href="/checkout" onClick={onClose}>
-                  Checkout
-                  <ArrowRight className="size-4 ml-2" />
-                </Link>
-              </Button>
+              {isBelowMinimumOrder ? (
+                <Button
+                  disabled
+                  className="h-12 font-bold bg-muted text-muted-foreground rounded-xl cursor-not-allowed text-xs px-2"
+                  title={`Add AED ${balanceToMinimumOrder.toFixed(2)} more to reach the minimum checkout value`}
+                >
+                  Min. AED {minimumCheckoutValue.toFixed(0)}
+                </Button>
+              ) : (
+                <Button
+                  className="h-12 font-bold bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-inverse shadow-lg shadow-orange-500/20 rounded-xl"
+                  asChild
+                >
+                  <Link href="/checkout" onClick={onClose}>
+                    Checkout
+                    <ArrowRight className="size-4 ml-2" />
+                  </Link>
+                </Button>
+              )}
             </div>
             {shippingOn && freeShippingThreshold > 0 && (
               <p className="text-center text-[10px] text-muted-foreground dark:text-muted-foreground font-medium">

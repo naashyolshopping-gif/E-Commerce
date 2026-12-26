@@ -132,7 +132,28 @@ function CategoryPageInner() {
   const categoryParam = searchParams.get("category") ?? "Fashion";
   const subcategoryParam = searchParams.get("subcategory");
 
-  const { subcategories } = useCategorySubcategories(categoryParam);
+  const { subcategories, categoryPoster } = useCategorySubcategories(categoryParam);
+
+  // Resolve promotional/branding poster for the active subcategory (or parent category when no subcategory is selected)
+  const activePoster = useMemo(() => {
+    if (subcategoryParam) {
+      const target = subcategoryParam.trim().toLowerCase();
+      const matchedSub = subcategories.find(
+        (sc) =>
+          sc.name.trim().toLowerCase() === target ||
+          (sc.slug && sc.slug.trim().toLowerCase() === target)
+      );
+      if (matchedSub?.posterImage) {
+        return {
+          image: matchedSub.posterImage,
+          title: matchedSub.posterTitle || "",
+          titlePosition: matchedSub.posterTitlePosition || "bottom-left",
+        };
+      }
+      return null;
+    }
+    return categoryPoster?.image ? categoryPoster : null;
+  }, [subcategoryParam, subcategories, categoryPoster]);
 
   const meta = categoryMeta[categoryParam] || {
     title: categoryParam,
@@ -1046,8 +1067,49 @@ function CategoryPageInner() {
             </div>
           )}
 
+          {/* Category / Subcategory Promotional Branding Poster (Centered & Compact) */}
+          {activePoster?.image && (() => {
+            const pos = activePoster.titlePosition || "bottom-left";
+            const positionLayoutMap: Record<string, string> = {
+              "top-left": "items-start justify-start text-left bg-gradient-to-b from-black/70 via-black/20 to-transparent",
+              "top-center": "items-start justify-center text-center bg-gradient-to-b from-black/70 via-black/20 to-transparent",
+              "top-right": "items-start justify-end text-right bg-gradient-to-b from-black/70 via-black/20 to-transparent",
+              "middle-left": "items-center justify-start text-left bg-gradient-to-r from-black/65 via-black/25 to-transparent",
+              "center": "items-center justify-center text-center bg-black/30",
+              "middle-right": "items-center justify-end text-right bg-gradient-to-l from-black/65 via-black/25 to-transparent",
+              "bottom-left": "items-end justify-start text-left bg-gradient-to-t from-black/75 via-black/25 to-transparent",
+              "bottom-center": "items-end justify-center text-center bg-gradient-to-t from-black/75 via-black/25 to-transparent",
+              "bottom-right": "items-end justify-end text-right bg-gradient-to-t from-black/75 via-black/25 to-transparent",
+            };
+            return (
+              <div className="mb-8 mx-auto w-full max-w-2xl lg:max-w-3xl rounded-2xl sm:rounded-3xl overflow-hidden border border-border/70 shadow-xl bg-card">
+                <div className="relative w-full overflow-hidden">
+                  <ImageWithFallback
+                    src={activePoster.image}
+                    alt={activePoster.title || `${subcategoryParam || categoryParam} Poster`}
+                    priority
+                    sizePreset="hero"
+                    className="block w-full h-auto max-h-[380px] sm:max-h-[420px] object-cover"
+                  />
+                  {activePoster.title && (
+                    <div
+                      className={`absolute inset-0 flex p-4 sm:p-6 md:p-7 ${
+                        positionLayoutMap[pos] || positionLayoutMap["bottom-left"]
+                      }`}
+                    >
+                      <h3 className="text-base sm:text-xl md:text-2xl font-extrabold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] leading-tight max-w-[85%]">
+                        {activePoster.title}
+                      </h3>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Grid or Empty State */}
           {filteredAndSortedProducts.length === 0 ? (
+            products.length === 0 && activePoster?.image ? null : (
             <div className="flex flex-col items-center justify-center py-24 text-center">
               <ShoppingBag className="w-16 h-16 text-muted-foreground mb-4" />
               <h3 className="text-xl font-semibold text-foreground mb-2">
@@ -1073,6 +1135,7 @@ function CategoryPageInner() {
                 </Button>
               )}
             </div>
+            )
           ) : (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-5 items-stretch">

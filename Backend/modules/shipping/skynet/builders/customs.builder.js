@@ -77,9 +77,14 @@ export const buildShipmentDraftFromOrder = async ({ order, customerUser = null, 
   const receiver = buildCustomerParty(orderObj.address || {}, customerUser);
 
   const customsItems = [];
-  const packages = [];
   let totalWeightKg = 0;
   let totalDeclaredValue = 0;
+  let maxLengthCm = 0;
+  let maxWidthCm = 0;
+  let sumHeightCm = 0;
+  let anyFragile = false;
+  let combinedPackageSize = "";
+  const itemDescriptions = [];
 
   for (const item of orderObj.items || []) {
     const prod = productMap.get(String(item.productId?._id || item.productId || "")) || null;
@@ -101,32 +106,33 @@ export const buildShipmentDraftFromOrder = async ({ order, customerUser = null, 
     const widthCm = convertDimensionToCm(dims.width, dimUnit);
     const heightCm = convertDimensionToCm(dims.height, dimUnit);
 
+    if (lengthCm && lengthCm > maxLengthCm) maxLengthCm = lengthCm;
+    if (widthCm && widthCm > maxWidthCm) maxWidthCm = widthCm;
+    if (heightCm && heightCm > 0) sumHeightCm += heightCm * qty;
+    if (Boolean(meta.fragile ?? prod?.fragile)) anyFragile = true;
+    if (!combinedPackageSize && (meta.packageSize || prod?.packageSize)) {
+      combinedPackageSize = String(meta.packageSize || prod?.packageSize || "").trim();
+    }
+
     const hsCode = String(meta.hsCode || prod?.hsCode || "").trim();
     const countryOfOrigin = resolveIsoCountryCode(
       meta.countryOfOrigin || prod?.countryOfOrigin || UAE_COUNTRY_CODE,
       meta.countryOfOrigin || prod?.countryOfOrigin || UAE_COUNTRY_NAME
     ) || UAE_COUNTRY_CODE;
 
+    const itemTitle = String(item.title || prod?.title || "Item").trim();
+    itemDescriptions.push(`${qty}x ${itemTitle}`);
+
     customsItems.push({
       productId: prod?._id || item.productId || null,
       sku: String(item.sku || "").trim(),
-      description: String(item.title || prod?.title || "Item").trim(),
+      description: itemTitle,
       quantity: qty,
       unitValue,
       totalValue: lineValue,
       hsCode,
       countryOfOrigin,
       weightKg: lineWeightKg,
-    });
-
-    packages.push({
-      weightKg: lineWeightKg,
-      lengthCm,
-      widthCm,
-      heightCm,
-      description: String(item.title || prod?.title || "Parcel").trim(),
-      fragile: Boolean(meta.fragile ?? prod?.fragile),
-      packageSize: String(meta.packageSize || prod?.packageSize || "").trim(),
     });
   }
 
@@ -137,6 +143,20 @@ export const buildShipmentDraftFromOrder = async ({ order, customerUser = null, 
   if (totalWeightKg <= 0) {
     totalWeightKg = DEFAULT_DOMESTIC_WEIGHT_KG;
   }
+
+  // Consolidate all order line items into 1 single parcel by default so SkyNet & NAASHYOL
+  // generate ONE unified shipping label (1 of 1) instead of duplicate labels per SKU.
+  const packages = [
+    {
+      weightKg: Number(totalWeightKg.toFixed(4)),
+      lengthCm: maxLengthCm > 0 ? Number(maxLengthCm.toFixed(2)) : null,
+      widthCm: maxWidthCm > 0 ? Number(maxWidthCm.toFixed(2)) : null,
+      heightCm: sumHeightCm > 0 ? Number(sumHeightCm.toFixed(2)) : null,
+      description: itemDescriptions.join(", ").slice(0, 200) || "Order Parcel",
+      fragile: anyFragile,
+      packageSize: combinedPackageSize || "Small",
+    },
+  ];
 
   const customs = {
     incoterms: String(config?.defaultIncoterms || "DAP").toUpperCase(),
@@ -214,9 +234,14 @@ export const buildReturnShipmentDraft = async ({ returnDoc, order, customerUser 
   const receiver = buildWarehouseParty(config?.sender || {});
 
   const customsItems = [];
-  const packages = [];
   let totalWeightKg = 0;
   let totalDeclaredValue = 0;
+  let maxLengthCm = 0;
+  let maxWidthCm = 0;
+  let sumHeightCm = 0;
+  let anyFragile = false;
+  let combinedPackageSize = "";
+  const returnDescriptions = [];
 
   const sourceList = returnItems.length > 0 ? returnItems : orderItems;
   for (const item of sourceList) {
@@ -244,9 +269,18 @@ export const buildReturnShipmentDraft = async ({ returnDoc, order, customerUser 
     const widthCm = convertDimensionToCm(dims.width, dimUnit);
     const heightCm = convertDimensionToCm(dims.height, dimUnit);
 
+    if (lengthCm && lengthCm > maxLengthCm) maxLengthCm = lengthCm;
+    if (widthCm && widthCm > maxWidthCm) maxWidthCm = widthCm;
+    if (heightCm && heightCm > 0) sumHeightCm += heightCm * qty;
+    if (Boolean(meta.fragile ?? prod?.fragile)) anyFragile = true;
+    if (!combinedPackageSize && (meta.packageSize || prod?.packageSize)) {
+      combinedPackageSize = String(meta.packageSize || prod?.packageSize || "").trim();
+    }
+
     const title = String(
       matchedOrderItem?.title || prod?.title || retObj.productName || "Returned Merchandise"
     ).trim();
+    returnDescriptions.push(`${qty}x ${title}`);
 
     customsItems.push({
       productId: prod?._id || item.productId || null,
@@ -259,30 +293,23 @@ export const buildReturnShipmentDraft = async ({ returnDoc, order, customerUser 
       countryOfOrigin: UAE_COUNTRY_CODE,
       weightKg: lineWeightKg,
     });
-
-    packages.push({
-      weightKg: lineWeightKg,
-      lengthCm,
-      widthCm,
-      heightCm,
-      description: `Return: ${title}`,
-      fragile: Boolean(meta.fragile ?? prod?.fragile),
-      packageSize: String(meta.packageSize || prod?.packageSize || "").trim(),
-    });
   }
 
-  if (packages.length === 0) {
-    packages.push({
-      weightKg: DEFAULT_DOMESTIC_WEIGHT_KG,
-      lengthCm: null,
-      widthCm: null,
-      heightCm: null,
-      description: `Return: ${retObj.productName || "Order Item"}`,
-      fragile: false,
-      packageSize: "",
-    });
+  if (totalWeightKg <= 0) {
     totalWeightKg = DEFAULT_DOMESTIC_WEIGHT_KG;
   }
+
+  const packages = [
+    {
+      weightKg: Number(totalWeightKg.toFixed(4)),
+      lengthCm: maxLengthCm > 0 ? Number(maxLengthCm.toFixed(2)) : null,
+      widthCm: maxWidthCm > 0 ? Number(maxWidthCm.toFixed(2)) : null,
+      heightCm: sumHeightCm > 0 ? Number(sumHeightCm.toFixed(2)) : null,
+      description: `Return: ${returnDescriptions.join(", ") || retObj.productName || "Order Item"}`.slice(0, 200),
+      fragile: anyFragile,
+      packageSize: combinedPackageSize || "Small",
+    },
+  ];
 
   if (totalDeclaredValue <= 0) {
     totalDeclaredValue = Math.max(0, Number(retObj.refundAmount) || 0);

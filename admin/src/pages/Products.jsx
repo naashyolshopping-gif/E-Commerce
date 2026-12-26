@@ -3522,7 +3522,12 @@ function ProductFormModal({ product, onClose, onSuccess, initialInventoryId }) {
             <div className="modal-grid" style={{ display: "grid", gridTemplateColumns: "1fr 100px 1fr", gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={lS}>Product Weight</label>
-                <input name="weight" value={form.weight} onChange={handleChange} type="number" min="0" step="0.01" placeholder="e.g. 1.5" className="add-modal-input" style={iS} />
+                <input name="weight" value={form.weight} onChange={handleChange} type="number" min="0" step="0.01" placeholder="e.g. 250" className="add-modal-input" style={iS} />
+                {form.weightUnit === "kg" && Number(form.weight) >= 25 && (
+                  <p style={{ margin: "4px 0 0", fontSize: 11, color: "#b45309", fontWeight: 600 }}>
+                    ⚠️ {form.weight} kg is very heavy — did you mean <strong>g</strong> (grams)?
+                  </p>
+                )}
               </div>
               <div>
                 <label style={lS}>Unit</label>

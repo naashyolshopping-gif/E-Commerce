@@ -677,9 +677,11 @@ function StatusDropdown({ value, onChange }) {
 
 function CategoryFormFields({ form, setForm, parentDropdown }) {
   const [uploading, setUploading] = useState(false);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
 
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setUploading(true);
     try {
@@ -691,6 +693,23 @@ function CategoryFormFields({ form, setForm, parentDropdown }) {
       console.error("Image upload failed:", err);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handlePosterUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingPoster(true);
+    try {
+      const res = await uploadAPI.uploadImage(file);
+      if (res?.url) {
+        setForm((f) => ({ ...f, posterImage: res.url }));
+      }
+    } catch (err) {
+      console.error("Poster upload failed:", err);
+    } finally {
+      setUploadingPoster(false);
     }
   };
 
@@ -785,6 +804,112 @@ function CategoryFormFields({ form, setForm, parentDropdown }) {
           </div>
         )}
       </FormInput>
+
+      {/* Promotional / Branding Poster Section (Optional — works for both Category & Subcategory) */}
+      <div className="pt-3 border-t border-gray-100 space-y-3">
+        <FormInput label="Promotional / Branding Poster (Optional)">
+          <div className="flex items-center gap-3">
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handlePosterUpload}
+              disabled={uploadingPoster}
+              className="text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-50 file:text-orange-600 hover:file:bg-orange-100 cursor-pointer"
+            />
+            {uploadingPoster && (
+              <span className="text-xs text-orange-500 font-medium">Uploading poster...</span>
+            )}
+          </div>
+          <p className="text-[11px] text-gray-400 mt-1">
+            Displayed as a compact centered poster on this {form.parent ? "subcategory" : "category"} page.
+          </p>
+          {form.posterImage && (() => {
+            const pos = form.posterTitlePosition || "bottom-left";
+            const posFlexMap = {
+              "top-left": "items-start justify-start text-left",
+              "top-center": "items-start justify-center text-center",
+              "top-right": "items-start justify-end text-right",
+              "middle-left": "items-center justify-start text-left",
+              "center": "items-center justify-center text-center",
+              "middle-right": "items-center justify-end text-right",
+              "bottom-left": "items-end justify-start text-left",
+              "bottom-center": "items-end justify-center text-center",
+              "bottom-right": "items-end justify-end text-right",
+            };
+            return (
+              <div className="mt-2.5 space-y-1.5">
+                <div className="relative w-full rounded-xl overflow-hidden border border-gray-200 bg-gray-900">
+                  <img
+                    src={getImageUrl(form.posterImage)}
+                    alt="Poster Preview"
+                    className="block w-full max-h-44 object-cover"
+                  />
+                  {form.posterTitle?.trim() && (
+                    <div
+                      className={`absolute inset-0 p-3 flex bg-black/25 ${
+                        posFlexMap[pos] || posFlexMap["bottom-left"]
+                      }`}
+                    >
+                      <span className="text-sm font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] max-w-[90%] leading-snug">
+                        {form.posterTitle}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, posterImage: "" }))}
+                  className="text-xs text-red-500 hover:underline"
+                >
+                  Remove poster
+                </button>
+              </div>
+            );
+          })()}
+        </FormInput>
+
+        <FormInput label="Poster Title (Optional)">
+          <input
+            type="text"
+            className={inputCls}
+            placeholder="Optional branding or promotional title (leave empty for image-only poster)"
+            value={form.posterTitle || ""}
+            onChange={(e) => setForm((f) => ({ ...f, posterTitle: e.target.value }))}
+          />
+        </FormInput>
+
+        <FormInput label="Poster Title Position">
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { id: "top-left", label: "↖ Top Left" },
+              { id: "top-center", label: "↑ Top Center" },
+              { id: "top-right", label: "↗ Top Right" },
+              { id: "middle-left", label: "← Mid Left" },
+              { id: "center", label: "✦ Center" },
+              { id: "middle-right", label: "→ Mid Right" },
+              { id: "bottom-left", label: "↙ Bottom Left" },
+              { id: "bottom-center", label: "↓ Bottom Center" },
+              { id: "bottom-right", label: "↘ Bottom Right" },
+            ].map((opt) => {
+              const active = (form.posterTitlePosition || "bottom-left") === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, posterTitlePosition: opt.id }))}
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                    active
+                      ? "bg-orange-500 text-white border-orange-500 shadow-xs"
+                      : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-orange-50 hover:text-orange-700 hover:border-orange-200"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </FormInput>
+      </div>
 
       {/* Dynamic Attribute Definitions for this category */}
       {!form.parent && (
@@ -891,6 +1016,9 @@ function EditCategoryModal({ onClose, item, categories, onRefresh, showToastMsg 
     description: item.description || "",
     emoji: item.emoji || (isSubcategory ? "📁" : "📦"),
     image: item.image || "",
+    posterImage: item.posterImage || "",
+    posterTitle: item.posterTitle || "",
+    posterTitlePosition: item.posterTitlePosition || "bottom-left",
     parent: item.parentId || "",
     status: item.status === "active" ? "Active" : "Inactive",
     attributes: Array.isArray(item.attributes) ? item.attributes : [],
@@ -907,6 +1035,9 @@ function EditCategoryModal({ onClose, item, categories, onRefresh, showToastMsg 
         description: form.description,
         icon: form.emoji,
         image: form.image,
+        posterImage: form.posterImage || "",
+        posterTitle: (form.posterTitle || "").trim(),
+        posterTitlePosition: form.posterTitlePosition || "bottom-left",
         parentCategory: form.parent || null,
         isActive: form.status === "Active",
         attributes: form.attributes || [],
@@ -961,6 +1092,9 @@ function AddCategoryModal({ onClose, categories, defaultParentId = "", onRefresh
     parent: defaultParentId || "",
     emoji: defaultParentId ? "📁" : "📦",
     image: "",
+    posterImage: "",
+    posterTitle: "",
+    posterTitlePosition: "bottom-left",
     status: "Active",
     attributes: [],
   });
@@ -992,6 +1126,9 @@ function AddCategoryModal({ onClose, categories, defaultParentId = "", onRefresh
         description: form.description,
         icon: form.emoji,
         image: form.image,
+        posterImage: form.posterImage || "",
+        posterTitle: (form.posterTitle || "").trim(),
+        posterTitlePosition: form.posterTitlePosition || "bottom-left",
         parentCategory: form.parent || null,
         isActive: form.status === "Active",
         attributes: form.attributes || [],
@@ -1077,6 +1214,9 @@ export default function CategoriesPage() {
           slug: c.slug || c.name.toLowerCase().replace(/\s+/g, "-"),
           description: c.description || "",
           image: c.image || "",
+          posterImage: c.posterImage || "",
+          posterTitle: c.posterTitle || "",
+          posterTitlePosition: c.posterTitlePosition || "bottom-left",
           products: c.productCount || 0,
           status: c.isActive !== false ? "active" : "inactive",
           emoji: c.icon || "📂",
@@ -1092,6 +1232,9 @@ export default function CategoriesPage() {
               .replace(/\s+/g, "-"),
             description: sc.description || "",
             image: sc.image || "",
+            posterImage: sc.posterImage || "",
+            posterTitle: sc.posterTitle || "",
+            posterTitlePosition: sc.posterTitlePosition || "bottom-left",
             products: sc.productCount || 0,
             status: sc.isActive !== false ? "active" : "inactive",
             emoji: sc.icon || "📁",
