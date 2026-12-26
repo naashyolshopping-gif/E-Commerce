@@ -1,10 +1,11 @@
 "use client";
 import { Suspense } from "react";
 import { CategoryPage } from "../pages/CategoryPage";
+import { BrandLoader } from "../components/BrandLoader";
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className="min-h-screen p-8 text-center text-muted-foreground">Loading category...</div>}>
+    <Suspense fallback={<BrandLoader message="Loading category..." />}>
       <CategoryPage />
     </Suspense>
   );

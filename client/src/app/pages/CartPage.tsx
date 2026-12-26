@@ -379,7 +379,7 @@ export function CartPage() {
               <div className="mt-8 flex flex-col gap-4">
                 <div className="flex items-center gap-3 text-sm text-muted-foreground font-medium">
                   <div className="size-1.5 bg-green-500 rounded-full" />
-                  Secure SSL Encryption
+                  100% Secure Payments
                 </div>
                 <div className="flex items-center gap-3 text-sm text-muted-foreground font-medium">
                   <div className="size-1.5 bg-green-500 rounded-full" />

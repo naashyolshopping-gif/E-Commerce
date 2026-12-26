@@ -30,7 +30,8 @@ import { useTheme } from "../contexts/ThemeContext";
 import { categoriesApi, homePageApi } from "@/services/api";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
-const logoImage = "/logo.png";
+const logoLightImage = "/logo.png";
+const logoDarkImage = "/logo-dark.png";
 
 export function Header() {
   const navigate = useRouter();
@@ -138,6 +139,11 @@ export function Header() {
   const [supportText, setSupportText] = useState("");
   const [isTopBarActive, setIsTopBarActive] = useState(false);
   const [rotationSpeed, setRotationSpeed] = useState(4000);
+  const [showSupportText, setShowSupportText] = useState(false);
+  const [useSupportMarquee, setUseSupportMarquee] = useState(false);
+  const promoBarInnerRef = useRef<HTMLDivElement>(null);
+  const promoOfferMeasureRef = useRef<HTMLSpanElement>(null);
+  const supportMeasureRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     homePageApi.getTopBarOffers()
@@ -149,7 +155,7 @@ export function Header() {
           if (res.intervalSeconds) setRotationSpeed(res.intervalSeconds * 1000);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Rotate promotional messages
@@ -162,6 +168,55 @@ export function Header() {
     return () => clearInterval(interval);
   }, [topBarOffers, rotationSpeed]);
 
+  const currentPromoText = topBarOffers[currentPromoIndex] || topBarOffers[0] || "";
+
+  // Hide right-side support text on mobile (< 768px) and whenever it would collide with the top offer
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!isTopBarActive || !supportText.trim() || !currentPromoText) {
+      setShowSupportText(false);
+      setUseSupportMarquee(false);
+      return;
+    }
+
+    const MAX_SUPPORT_WIDTH = 380;
+    const COLLISION_GAP = 32;
+
+    const evaluateFit = () => {
+      if (window.innerWidth < 768) {
+        setShowSupportText(false);
+        setUseSupportMarquee(false);
+        return;
+      }
+      const container = promoBarInnerRef.current;
+      const offerEl = promoOfferMeasureRef.current;
+      const supportEl = supportMeasureRef.current;
+      if (!container || !offerEl || !supportEl) return;
+
+      const availableWidth = container.clientWidth;
+      const offerWidth = offerEl.offsetWidth;
+      const naturalSupportWidth = supportEl.offsetWidth;
+      const effectiveSupportWidth = Math.min(naturalSupportWidth, MAX_SUPPORT_WIDTH);
+
+      const canShowBoth = availableWidth >= offerWidth + effectiveSupportWidth + COLLISION_GAP;
+      setShowSupportText(canShowBoth);
+      setUseSupportMarquee(canShowBoth && naturalSupportWidth > MAX_SUPPORT_WIDTH);
+    };
+
+    evaluateFit();
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && promoBarInnerRef.current) {
+      ro = new ResizeObserver(evaluateFit);
+      ro.observe(promoBarInnerRef.current);
+    }
+    window.addEventListener("resize", evaluateFit);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", evaluateFit);
+    };
+  }, [isTopBarActive, currentPromoText, supportText]);
+
   const cartItemsCount = items.length;
   const isCheckoutPage = pathname?.startsWith("/checkout") ?? false;
 
@@ -170,33 +225,65 @@ export function Header() {
       {/* Top Promo Bar (hidden on mobile checkout to keep checkout header compact) */}
       {isTopBarActive && topBarOffers.length > 0 && (
         <div
-          className={`bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden ${
-            isCheckoutPage ? "hidden md:block" : ""
-          }`}
+          className={`bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden ${isCheckoutPage ? "hidden md:block" : ""
+            }`}
         >
           <div className="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-10">
-            <div className="flex items-center justify-between gap-3 sm:gap-6 h-9 sm:h-10 text-xs sm:text-sm font-medium">
-              {/* Left Promo Message */}
+            <div
+              ref={promoBarInnerRef}
+              className={`relative flex items-center ${showSupportText ? "justify-between gap-6" : "justify-center md:justify-start"
+                } min-h-8 sm:min-h-9 md:min-h-10 py-1 sm:py-1.5 font-medium`}
+            >
+              {/* Hidden single-line width measurers (prevent flicker during resize collision checks) */}
+              <span
+                ref={promoOfferMeasureRef}
+                aria-hidden="true"
+                className="pointer-events-none invisible absolute whitespace-nowrap text-[11px] sm:text-xs md:text-sm font-semibold tracking-normal sm:tracking-wide"
+              >
+                {currentPromoText}
+              </span>
+              {supportText && (
+                <span
+                  ref={supportMeasureRef}
+                  aria-hidden="true"
+                  className="pointer-events-none invisible absolute whitespace-nowrap text-xs md:text-sm font-semibold"
+                >
+                  {supportText}
+                </span>
+              )}
+
+              {/* Top Offer Message (full width on mobile and whenever right item hides to prevent collision) */}
               <div className="min-w-0 flex-1 overflow-hidden">
                 <p
                   key={currentPromoIndex}
-                  className="animate-[slideIn_0.5s_ease-in-out] truncate text-xs sm:text-sm font-semibold tracking-wide"
+                  className={`animate-[slideIn_0.5s_ease-in-out] text-[11px] leading-snug sm:text-xs md:text-sm sm:leading-normal font-semibold tracking-normal sm:tracking-wide ${showSupportText
+                    ? "truncate text-left"
+                    : "text-center md:text-left line-clamp-2 md:line-clamp-1 md:truncate"
+                    }`}
                 >
-                  {topBarOffers[currentPromoIndex] || topBarOffers[0]}
+                  {currentPromoText}
                 </p>
               </div>
 
-              {/* Right Promo / Support Text with Smooth Scroll Movement */}
-              {supportText && (
-                <div className="promo-marquee-container shrink-0 w-[44%] sm:w-[42%] md:w-[40%] max-w-[460px]">
-                  <div className="promo-marquee-track text-white/95 text-xs sm:text-sm font-semibold">
-                    <span className="inline-flex items-center pr-10">
+              {/* Right Support Text — Hidden on mobile (<768px) and auto-hidden if about to collide */}
+              {supportText && showSupportText && (
+                <div className="hidden md:block shrink-0 max-w-[380px]">
+                  {useSupportMarquee ? (
+                    <div className="promo-marquee-container w-[360px]">
+                      <div className="promo-marquee-track text-white/95 text-xs md:text-sm font-semibold">
+                        <span className="inline-flex items-center pr-10">
+                          {supportText}
+                        </span>
+                        <span className="inline-flex items-center pr-10" aria-hidden="true">
+                          {supportText}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="inline-flex items-center whitespace-nowrap text-white/95 text-xs md:text-sm font-semibold">
                       {supportText}
                     </span>
-                    <span className="inline-flex items-center pr-10" aria-hidden="true">
-                      {supportText}
-                    </span>
-                  </div>
+                  )}
                 </div>
               )}
             </div>
@@ -209,11 +296,16 @@ export function Header() {
         <div className="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between h-14 sm:h-16 md:h-[74px] gap-2 sm:gap-4 lg:gap-6">
             {/* Logo */}
-            <Link href="/" className="flex items-center gap-2 shrink-0">
+            <Link href="/" className="inline-flex items-center shrink-0 py-1">
               <img
-                src={logoImage}
-                alt="NAASHYOL"
-                className="h-9 sm:h-10 md:h-12 w-auto object-contain dark:brightness-0 dark:invert"
+                src={logoLightImage}
+                alt="NAASHYOL - Your Kind Of Find"
+                className="h-9 sm:h-10 md:h-11 w-auto object-contain object-left block dark:hidden select-none"
+              />
+              <img
+                src={logoDarkImage}
+                alt="NAASHYOL - Your Kind Of Find"
+                className="h-9 sm:h-10 md:h-11 w-auto object-contain object-left hidden dark:block select-none"
               />
             </Link>
 
@@ -300,331 +392,336 @@ export function Header() {
 
               {/* User Menu - Hidden on mobile */}
               <div className="hidden md:block">
-              {user ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="hover:bg-muted text-foreground rounded-full overflow-hidden p-0"
-                    >
-                      {user.avatar ? (
-                        <img src={user.avatar} alt={user.name} className="size-8 rounded-full object-cover" />
-                      ) : (
-                        <div className="size-8 rounded-full bg-[var(--primary-color)]/15 text-[var(--primary-color)] font-bold text-xs flex items-center justify-center border border-[var(--primary-color)]/30">
-                          {(user.name?.trim()?.charAt(0) || "U").toUpperCase()}
-                        </div>
-                      )}
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    <div className="flex items-center gap-3 p-2">
-                      <div className="size-10 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-full flex items-center justify-center text-inverse font-semibold overflow-hidden shrink-0">
+                {user ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="hover:bg-muted text-foreground rounded-full overflow-hidden p-0"
+                      >
                         {user.avatar ? (
-                          <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                          <img src={user.avatar} alt={user.name} className="size-8 rounded-full object-cover" />
                         ) : (
-                          <span>{(user.name?.trim()?.charAt(0) || "U").toUpperCase()}</span>
+                          <div className="size-8 rounded-full bg-[var(--primary-color)]/15 text-[var(--primary-color)] font-bold text-xs flex items-center justify-center border border-[var(--primary-color)]/30">
+                            {(user.name?.trim()?.charAt(0) || "U").toUpperCase()}
+                          </div>
                         )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-sm text-foreground truncate">{user.name}</p>
-                        <p className="text-xs text-muted-foreground truncate">{user.phone || user.email}</p>
-                      </div>
-                    </div>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem asChild>
-                      <Link href="/account" className="cursor-pointer">
-                        <User className="size-4 mr-2" />
-                        My Account
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem asChild>
-                      <Link href="/orders" className="cursor-pointer">
-                        <Package className="size-4 mr-2" />
-                        My Orders
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem asChild>
-                      <Link href="/account?tab=rewards" className="cursor-pointer">
-                        <Gift className="size-4 mr-2" />
-                        Rewards & Coupons
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-red-600 dark:text-red-400 cursor-pointer"
-                      onClick={() => { logout(); navigate.push("/"); }}
-                    >
-                      <LogOut className="size-4 mr-2" />
-                      Logout
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : (
-                <Button variant="ghost" size="sm" className="text-foreground hover:text-[var(--primary-color)] font-semibold text-sm px-3 rounded-full" asChild>
-                  <Link href="/login">Login</Link>
-                </Button>
-              )}
-            </div>
-
-            {/* Mobile Hamburger Menu has been removed per issue 11 */}
-            {false && (
-            <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-              <SheetTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="hidden md:hidden hover:bg-muted text-foreground active:scale-95 transition-transform touch-manipulation"
-                  style={{
-                    WebkitTapHighlightColor: 'transparent',
-                    touchAction: 'manipulation',
-                  }}
-                >
-                  <Menu className="size-5 text-muted-foreground hover:text-foreground" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent side="right" className="w-80">
-                <SheetHeader className="sr-only">
-                  <SheetTitle>Mobile Menu</SheetTitle>
-                  <SheetDescription>Navigate through NAASHYOL marketplace</SheetDescription>
-                </SheetHeader>
-                <div className="flex flex-col h-full">
-                  <div className="flex items-center justify-between mb-6">
-                    <Link
-                      href="/"
-                      className="flex items-center gap-2"
-                      onClick={() => setMobileMenuOpen(false)}
-                    >
-                      <img
-                        src={logoImage}
-                        alt="NAASHYOL"
-                        className="h-10 w-auto object-contain dark:brightness-0 dark:invert"
-                      />
-                    </Link>
-                  </div>
-
-                  {/* User Info */}
-                  <div className="flex items-center gap-3 p-4 glass-card rounded-xl mb-4">
-                    {user ? (
-                      <>
-                        <div className="size-12 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-full flex items-center justify-center text-inverse font-semibold overflow-hidden shrink-0">
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <div className="flex items-center gap-3 p-2">
+                        <div className="size-10 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-full flex items-center justify-center text-inverse font-semibold overflow-hidden shrink-0">
                           {user.avatar ? (
                             <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
                           ) : (
-                            <span className="text-lg">{(user.name?.trim()?.charAt(0) || "U").toUpperCase()}</span>
+                            <span>{(user.name?.trim()?.charAt(0) || "U").toUpperCase()}</span>
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-medium text-sm dark:text-inverse truncate">{user.name}</p>
+                          <p className="font-medium text-sm text-foreground truncate">{user.name}</p>
                           <p className="text-xs text-muted-foreground truncate">{user.phone || user.email}</p>
                         </div>
-                      </>
-                    ) : (
-                      <Link
-                        href="/login"
-                        className="flex items-center gap-3 w-full"
-                        onClick={() => setMobileMenuOpen(false)}
+                      </div>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem asChild>
+                        <Link href="/account" className="cursor-pointer">
+                          <User className="size-4 mr-2" />
+                          My Account
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href="/orders" className="cursor-pointer">
+                          <Package className="size-4 mr-2" />
+                          My Orders
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href="/account?tab=rewards" className="cursor-pointer">
+                          <Gift className="size-4 mr-2" />
+                          Rewards & Coupons
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-red-600 dark:text-red-400 cursor-pointer"
+                        onClick={() => { logout(); navigate.push("/"); }}
                       >
-                        <div className="size-12 bg-muted rounded-full flex items-center justify-center">
-                          <User className="size-6 text-muted-foreground" />
-                        </div>
-                        <span className="font-medium text-sm text-muted-foreground">Login</span>
-                      </Link>
-                    )}
-                  </div>
+                        <LogOut className="size-4 mr-2" />
+                        Logout
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <Button variant="ghost" size="sm" className="text-foreground hover:text-[var(--primary-color)] font-semibold text-sm px-3 rounded-full" asChild>
+                    <Link href="/login">Login</Link>
+                  </Button>
+                )}
+              </div>
 
-                  {/* Mobile Navigation */}
-                  <nav className="flex-1 overflow-y-auto">
-                    <div className="space-y-1">
-                      <Link
-                        href="/"
-                        className="block px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
-                        onClick={() => setMobileMenuOpen(false)}
-                        style={{
-                          WebkitTapHighlightColor: 'transparent',
-                          touchAction: 'manipulation',
-                        }}
-                      >
-                        Home
-                      </Link>
-                      <Link
-                        href="/products"
-                        className="block px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
-                        onClick={() => setMobileMenuOpen(false)}
-                        style={{
-                          WebkitTapHighlightColor: 'transparent',
-                          touchAction: 'manipulation',
-                        }}
-                      >
-                        All Categories
-                      </Link>
-                      <div className="px-4 py-2 flex items-center justify-between">
-                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Categories
-                        </span>
+              {/* Mobile Hamburger Menu has been removed per issue 11 */}
+              {false && (
+                <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+                  <SheetTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="hidden md:hidden hover:bg-muted text-foreground active:scale-95 transition-transform touch-manipulation"
+                      style={{
+                        WebkitTapHighlightColor: 'transparent',
+                        touchAction: 'manipulation',
+                      }}
+                    >
+                      <Menu className="size-5 text-muted-foreground hover:text-foreground" />
+                    </Button>
+                  </SheetTrigger>
+                  <SheetContent side="right" className="w-80">
+                    <SheetHeader className="sr-only">
+                      <SheetTitle>Mobile Menu</SheetTitle>
+                      <SheetDescription>Navigate through NAASHYOL marketplace</SheetDescription>
+                    </SheetHeader>
+                    <div className="flex flex-col h-full">
+                      <div className="flex items-center justify-between mb-6">
                         <Link
-                          href="/category"
+                          href="/"
+                          className="inline-flex items-center shrink-0"
                           onClick={() => setMobileMenuOpen(false)}
-                          className="text-xs font-semibold text-[var(--primary-color)] hover:underline"
                         >
-                          All Categories
+                          <img
+                            src={logoLightImage}
+                            alt="NAASHYOL - Your Kind Of Find"
+                            className="h-9 sm:h-10 md:h-11 w-auto object-contain object-left block dark:hidden select-none"
+                          />
+                          <img
+                            src={logoDarkImage}
+                            alt="NAASHYOL - Your Kind Of Find"
+                            className="h-9 sm:h-10 md:h-11 w-auto object-contain object-left hidden dark:block select-none"
+                          />
                         </Link>
                       </div>
 
-                      <div className="space-y-1">
-                        {navCategories.map((cat) => {
-                          const isExpanded = mobileExpandedCat === (cat.slug || cat.name);
-                          const activeSubs = Array.isArray(cat.subCategories)
-                            ? cat.subCategories.filter((sub: any) => sub && sub.isActive !== false && sub.name)
-                            : [];
-                          const hasSubs = activeSubs.length > 0;
-
-                          return (
-                            <div key={cat._id || cat.slug || cat.name} className="rounded-xl overflow-hidden">
-                              <div className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-muted">
-                                <Link
-                                  href={`/category?category=${encodeURIComponent(cat.name)}`}
-                                  onClick={() => setMobileMenuOpen(false)}
-                                  className="flex items-center gap-2 flex-1 font-medium text-sm text-foreground"
-                                >
-                                  {cat.image ? (
-                                    <img
-                                      src={cat.image}
-                                      alt={cat.name}
-                                      className="size-6 rounded-md object-cover shrink-0 border border-border"
-                                    />
-                                  ) : (
-                                    <span>{cat.icon || "📦"}</span>
-                                  )}
-                                  <span>{cat.name}</span>
-                                </Link>
-                                {hasSubs && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setMobileExpandedCat(isExpanded ? null : (cat.slug || cat.name))}
-                                    className="p-1 rounded-lg hover:bg-muted-foreground/10 text-muted-foreground"
-                                    aria-label="Toggle subcategories"
-                                  >
-                                    <ChevronDown className={`size-4 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`} />
-                                  </button>
-                                )}
-                              </div>
-
-                              {isExpanded && hasSubs && (
-                                <div className="pl-6 pr-2 py-1 space-y-0.5 bg-muted/40 rounded-xl mb-1">
-                                  {activeSubs.map((sub: any) => {
-                                    const subName = typeof sub === "string" ? sub : sub.name;
-                                    const subCount = sub.productCount || 0;
-                                    const subIcon = sub.icon || "📁";
-                                    return (
-                                      <Link
-                                        key={sub._id || sub.slug || subName}
-                                        href={`/category?category=${encodeURIComponent(cat.name)}&subcategory=${encodeURIComponent(subName)}`}
-                                        onClick={() => setMobileMenuOpen(false)}
-                                        className="flex items-center justify-between py-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-colors"
-                                      >
-                                        <div className="flex items-center gap-2 truncate">
-                                          {sub.image ? (
-                                            <img
-                                              src={sub.image}
-                                              alt={subName}
-                                              className="size-5 rounded object-cover shrink-0 border border-border"
-                                            />
-                                          ) : (
-                                            <span className="text-sm shrink-0">{subIcon}</span>
-                                          )}
-                                          <span className="truncate">{subName}</span>
-                                        </div>
-                                        {subCount > 0 && (
-                                          <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full shrink-0">
-                                            {subCount}
-                                          </span>
-                                        )}
-                                      </Link>
-                                    );
-                                  })}
-                                </div>
+                      {/* User Info */}
+                      <div className="flex items-center gap-3 p-4 glass-card rounded-xl mb-4">
+                        {user ? (
+                          <>
+                            <div className="size-12 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-full flex items-center justify-center text-inverse font-semibold overflow-hidden shrink-0">
+                              {user.avatar ? (
+                                <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <span className="text-lg">{(user.name?.trim()?.charAt(0) || "U").toUpperCase()}</span>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="h-px bg-border my-3" />
-
-                      <Link
-                        href="/wishlist"
-                        className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
-                        onClick={() => setMobileMenuOpen(false)}
-                        style={{
-                          WebkitTapHighlightColor: 'transparent',
-                          touchAction: 'manipulation',
-                        }}
-                      >
-                        <Heart className="size-5" />
-                        Wishlist
-                        {wishlistCount > 0 && (
-                          <Badge className="ml-auto bg-[var(--primary-color)] hover:bg-[var(--primary-color)] text-inverse">
-                            {wishlistCount}
-                          </Badge>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium text-sm dark:text-inverse truncate">{user.name}</p>
+                              <p className="text-xs text-muted-foreground truncate">{user.phone || user.email}</p>
+                            </div>
+                          </>
+                        ) : (
+                          <Link
+                            href="/login"
+                            className="flex items-center gap-3 w-full"
+                            onClick={() => setMobileMenuOpen(false)}
+                          >
+                            <div className="size-12 bg-muted rounded-full flex items-center justify-center">
+                              <User className="size-6 text-muted-foreground" />
+                            </div>
+                            <span className="font-medium text-sm text-muted-foreground">Login</span>
+                          </Link>
                         )}
-                      </Link>
-
-                      <Link
-                        href="/orders"
-                        className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
-                        onClick={() => setMobileMenuOpen(false)}
-                        style={{
-                          WebkitTapHighlightColor: 'transparent',
-                          touchAction: 'manipulation',
-                        }}
-                      >
-                        <Package className="size-5" />
-                        My Orders
-                      </Link>
-
-                      <Link
-                        href="/account?tab=rewards"
-                        className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
-                        onClick={() => setMobileMenuOpen(false)}
-                        style={{
-                          WebkitTapHighlightColor: 'transparent',
-                          touchAction: 'manipulation',
-                        }}
-                      >
-                        <Gift className="size-5" />
-                        Rewards & Coupons
-                      </Link>
-
-                      {user && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            logout();
-                            setMobileMenuOpen(false);
-                            navigate.push("/");
-                          }}
-                          className="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400 font-medium transition-colors text-left"
-                        >
-                          <LogOut className="size-5" />
-                          Logout
-                        </button>
-                      )}
-
-                      <div className="h-px bg-border my-3" />
-
-                      <div className="px-4 py-2 text-sm font-semibold text-muted-foreground">
-                        Theme
                       </div>
-                      <div className="px-4 py-2">
-                        <ThemeToggle />
-                      </div>
+
+                      {/* Mobile Navigation */}
+                      <nav className="flex-1 overflow-y-auto">
+                        <div className="space-y-1">
+                          <Link
+                            href="/"
+                            className="block px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
+                            onClick={() => setMobileMenuOpen(false)}
+                            style={{
+                              WebkitTapHighlightColor: 'transparent',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            Home
+                          </Link>
+                          <Link
+                            href="/products"
+                            className="block px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
+                            onClick={() => setMobileMenuOpen(false)}
+                            style={{
+                              WebkitTapHighlightColor: 'transparent',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            All Categories
+                          </Link>
+                          <div className="px-4 py-2 flex items-center justify-between">
+                            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Categories
+                            </span>
+                            <Link
+                              href="/category"
+                              onClick={() => setMobileMenuOpen(false)}
+                              className="text-xs font-semibold text-[var(--primary-color)] hover:underline"
+                            >
+                              All Categories
+                            </Link>
+                          </div>
+
+                          <div className="space-y-1">
+                            {navCategories.map((cat) => {
+                              const isExpanded = mobileExpandedCat === (cat.slug || cat.name);
+                              const activeSubs = Array.isArray(cat.subCategories)
+                                ? cat.subCategories.filter((sub: any) => sub && sub.isActive !== false && sub.name)
+                                : [];
+                              const hasSubs = activeSubs.length > 0;
+
+                              return (
+                                <div key={cat._id || cat.slug || cat.name} className="rounded-xl overflow-hidden">
+                                  <div className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-muted">
+                                    <Link
+                                      href={`/category?category=${encodeURIComponent(cat.name)}`}
+                                      onClick={() => setMobileMenuOpen(false)}
+                                      className="flex items-center gap-2 flex-1 font-medium text-sm text-foreground"
+                                    >
+                                      {cat.image ? (
+                                        <img
+                                          src={cat.image}
+                                          alt={cat.name}
+                                          className="size-6 rounded-md object-cover shrink-0 border border-border"
+                                        />
+                                      ) : (
+                                        <span>{cat.icon || "📦"}</span>
+                                      )}
+                                      <span>{cat.name}</span>
+                                    </Link>
+                                    {hasSubs && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setMobileExpandedCat(isExpanded ? null : (cat.slug || cat.name))}
+                                        className="p-1 rounded-lg hover:bg-muted-foreground/10 text-muted-foreground"
+                                        aria-label="Toggle subcategories"
+                                      >
+                                        <ChevronDown className={`size-4 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`} />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {isExpanded && hasSubs && (
+                                    <div className="pl-6 pr-2 py-1 space-y-0.5 bg-muted/40 rounded-xl mb-1">
+                                      {activeSubs.map((sub: any) => {
+                                        const subName = typeof sub === "string" ? sub : sub.name;
+                                        const subCount = sub.productCount || 0;
+                                        const subIcon = sub.icon || "📁";
+                                        return (
+                                          <Link
+                                            key={sub._id || sub.slug || subName}
+                                            href={`/category?category=${encodeURIComponent(cat.name)}&subcategory=${encodeURIComponent(subName)}`}
+                                            onClick={() => setMobileMenuOpen(false)}
+                                            className="flex items-center justify-between py-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-colors"
+                                          >
+                                            <div className="flex items-center gap-2 truncate">
+                                              {sub.image ? (
+                                                <img
+                                                  src={sub.image}
+                                                  alt={subName}
+                                                  className="size-5 rounded object-cover shrink-0 border border-border"
+                                                />
+                                              ) : (
+                                                <span className="text-sm shrink-0">{subIcon}</span>
+                                              )}
+                                              <span className="truncate">{subName}</span>
+                                            </div>
+                                            {subCount > 0 && (
+                                              <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full shrink-0">
+                                                {subCount}
+                                              </span>
+                                            )}
+                                          </Link>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="h-px bg-border my-3" />
+
+                          <Link
+                            href="/wishlist"
+                            className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
+                            onClick={() => setMobileMenuOpen(false)}
+                            style={{
+                              WebkitTapHighlightColor: 'transparent',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            <Heart className="size-5" />
+                            Wishlist
+                            {wishlistCount > 0 && (
+                              <Badge className="ml-auto bg-[var(--primary-color)] hover:bg-[var(--primary-color)] text-inverse">
+                                {wishlistCount}
+                              </Badge>
+                            )}
+                          </Link>
+
+                          <Link
+                            href="/orders"
+                            className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
+                            onClick={() => setMobileMenuOpen(false)}
+                            style={{
+                              WebkitTapHighlightColor: 'transparent',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            <Package className="size-5" />
+                            My Orders
+                          </Link>
+
+                          <Link
+                            href="/account?tab=rewards"
+                            className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-muted font-medium text-foreground transition-colors active:scale-95 touch-manipulation"
+                            onClick={() => setMobileMenuOpen(false)}
+                            style={{
+                              WebkitTapHighlightColor: 'transparent',
+                              touchAction: 'manipulation',
+                            }}
+                          >
+                            <Gift className="size-5" />
+                            Rewards & Coupons
+                          </Link>
+
+                          {user && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                logout();
+                                setMobileMenuOpen(false);
+                                navigate.push("/");
+                              }}
+                              className="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400 font-medium transition-colors text-left"
+                            >
+                              <LogOut className="size-5" />
+                              Logout
+                            </button>
+                          )}
+
+                          <div className="h-px bg-border my-3" />
+
+                          <div className="px-4 py-2 text-sm font-semibold text-muted-foreground">
+                            Theme
+                          </div>
+                          <div className="px-4 py-2">
+                            <ThemeToggle />
+                          </div>
+                        </div>
+                      </nav>
                     </div>
-                  </nav>
-                </div>
-              </SheetContent>
-            </Sheet>
-            )}
+                  </SheetContent>
+                </Sheet>
+              )}
             </div>
           </div>
         </div>
@@ -632,32 +729,29 @@ export function Header() {
 
       {/* Categories Navigation — Translucent glass when scrolled */}
       <div
-        className={`hidden md:block relative z-40 border-b transition-all duration-300 ${
-          isScrolled
-            ? "bg-white/65 dark:bg-[#0b0f17]/65 backdrop-blur-md border-border/50 shadow-sm"
-            : "bg-white/95 dark:bg-[#0b0f17]/95 border-border/80"
-        }`}
+        className={`hidden md:block relative z-40 border-b transition-all duration-300 ${isScrolled
+          ? "bg-white/65 dark:bg-[#0b0f17]/65 backdrop-blur-md border-border/50 shadow-sm"
+          : "bg-white/95 dark:bg-[#0b0f17]/95 border-border/80"
+          }`}
       >
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <nav className="flex items-center gap-4 lg:gap-6 xl:gap-7 h-12 overflow-visible">
             <Link
               href="/all-products"
-              className={`text-[15px] font-bold transition-colors py-3 whitespace-nowrap shrink-0 ${
-                pathname === "/all-products"
-                  ? "text-[var(--primary-color)]"
-                  : "text-foreground hover:text-[var(--primary-color)]"
-              }`}
+              className={`text-[15px] font-bold transition-colors py-3 whitespace-nowrap shrink-0 ${pathname === "/all-products"
+                ? "text-[var(--primary-color)]"
+                : "text-foreground hover:text-[var(--primary-color)]"
+                }`}
             >
               All Products
             </Link>
 
             <Link
               href="/products"
-              className={`text-[15px] font-semibold transition-colors py-3 whitespace-nowrap shrink-0 ${
-                pathname === "/products"
-                  ? "text-[var(--primary-color)]"
-                  : "text-foreground/85 hover:text-[var(--primary-color)]"
-              }`}
+              className={`text-[15px] font-semibold transition-colors py-3 whitespace-nowrap shrink-0 ${pathname === "/products"
+                ? "text-[var(--primary-color)]"
+                : "text-foreground/85 hover:text-[var(--primary-color)]"
+                }`}
             >
               All Categories
             </Link>
@@ -673,9 +767,8 @@ export function Header() {
               return (
                 <div
                   key={cat._id || cat.slug || cat.name}
-                  className={`relative group py-3 shrink-0 ${
-                    index === 3 ? "hidden lg:block" : index >= 4 ? "hidden xl:block" : ""
-                  }`}
+                  className={`relative group py-3 shrink-0 ${index === 3 ? "hidden lg:block" : index >= 4 ? "hidden xl:block" : ""
+                    }`}
                   onMouseEnter={() => {
                     setHoveredCatSlug(cat.slug || cat.name);
                     setExploreOpen(false);
@@ -706,9 +799,8 @@ export function Header() {
                   {/* Hover Mega Dropdown */}
                   {hasSubs && (
                     <div
-                      className={`absolute top-full ${
-                        isRightAligned ? "right-0 left-auto" : "left-0 right-auto"
-                      } w-[520px] max-w-[calc(100vw-3rem)] pt-2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-200 z-50`}
+                      className={`absolute top-full ${isRightAligned ? "right-0 left-auto" : "left-0 right-auto"
+                        } w-[520px] max-w-[calc(100vw-3rem)] pt-2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-200 z-50`}
                     >
                       <div className="bg-background/95 dark:bg-card/95 backdrop-blur-xl border border-border rounded-2xl shadow-2xl p-5 overflow-hidden">
                         <div className="flex items-center justify-between pb-3 mb-3 border-b border-border/60">
@@ -784,11 +876,10 @@ export function Header() {
               <button
                 type="button"
                 onClick={() => setExploreOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-bold transition-all cursor-pointer ${
-                  exploreOpen
-                    ? "bg-[var(--primary-color)] text-white shadow-md shadow-orange-500/25"
-                    : "text-[var(--primary-color)] hover:bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/45 hover:border-[var(--primary-color)]"
-                }`}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-bold transition-all cursor-pointer ${exploreOpen
+                  ? "bg-[var(--primary-color)] text-white shadow-md shadow-orange-500/25"
+                  : "text-[var(--primary-color)] hover:bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/45 hover:border-[var(--primary-color)]"
+                  }`}
                 aria-expanded={exploreOpen}
                 aria-label="Explore Categories"
               >
@@ -796,19 +887,17 @@ export function Header() {
                 <span>Explore Categories</span>
                 {otherCategories.length > 0 && (
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
-                      exploreOpen
-                        ? "bg-white/25 text-white"
-                        : "bg-[var(--primary-color)]/15 text-[var(--primary-color)]"
-                    }`}
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${exploreOpen
+                      ? "bg-white/25 text-white"
+                      : "bg-[var(--primary-color)]/15 text-[var(--primary-color)]"
+                      }`}
                   >
                     +{otherCategories.length}
                   </span>
                 )}
                 <ChevronDown
-                  className={`size-3 transition-transform duration-200 ${
-                    exploreOpen ? "rotate-180" : ""
-                  }`}
+                  className={`size-3 transition-transform duration-200 ${exploreOpen ? "rotate-180" : ""
+                    }`}
                 />
               </button>
 
@@ -857,8 +946,8 @@ export function Header() {
                             {otherCategories.map((cat) => {
                               const activeSubs = Array.isArray(cat.subCategories)
                                 ? cat.subCategories.filter(
-                                    (sub: any) => sub && sub.isActive !== false && sub.name
-                                  )
+                                  (sub: any) => sub && sub.isActive !== false && sub.name
+                                )
                                 : [];
                               const catTarget = `/category?category=${encodeURIComponent(
                                 cat.name

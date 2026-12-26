@@ -24,6 +24,8 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="https://media.naashyol.com" />
         <link rel="preconnect" href="https://naashyol-backend.onrender.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://naashyol-backend.onrender.com" />
+        <link rel="preconnect" href="https://images.unsplash.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://images.unsplash.com" />
       </head>
       <body
         className="antialiased"

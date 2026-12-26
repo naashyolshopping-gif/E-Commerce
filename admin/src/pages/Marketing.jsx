@@ -388,10 +388,10 @@ const PreviewModal = ({ ad, onClose }) => {
 const CampaignModal = ({ initialAd = null, liveCategories = [], onClose, onSuccess }) => {
   const isEditing = Boolean(initialAd);
   const [adType, setAdType] = useState(initialAd?.type || 'card');
-  const [title, setTitle] = useState(initialAd?.title || '');
+  const [title, setTitle] = useState(initialAd ? (initialAd.rawTitle ?? '') : '');
   const [desc, setDesc] = useState(initialAd?.rawSubtitle || '');
-  const [cta, setCta] = useState(initialAd?.cta || 'Shop Now');
-  const [link, setLink] = useState(initialAd?.link || '');
+  const [cta, setCta] = useState(initialAd ? (initialAd.rawCta ?? '') : '');
+  const [link, setLink] = useState(initialAd ? (initialAd.rawLink ?? '') : '');
 
   const inferInitialTargetPage = () => {
     if (initialAd?.targetPage) return initialAd.targetPage;
@@ -469,10 +469,6 @@ const CampaignModal = ({ initialAd = null, liveCategories = [], onClose, onSucce
   };
 
   const handleSubmit = async () => {
-    if (!title.trim()) {
-      toast.error("Ad Title is required");
-      return;
-    }
     if (!image && !mobileImage) {
       toast.error("Please upload at least one image (Desktop or Mobile)");
       return;
@@ -495,14 +491,15 @@ const CampaignModal = ({ initialAd = null, liveCategories = [], onClose, onSucce
         ? "Product Grid"
         : "Homepage Hero";
 
+    const cleanCta = cta.trim();
     const payload = {
       title: title.trim(),
-      subtitle: desc,
+      subtitle: desc.trim(),
       image: image || "",
       mobileImage: mobileImage || "",
-      ctaText: cta || "Shop Now",
-      linkText: cta || "Shop Now",
-      link: link || "/",
+      ctaText: cleanCta,
+      linkText: cleanCta,
+      link: link.trim(),
       position: resolvedPosition,
       targetPage,
       targetCategory: targetPage === "category" ? (selectedCat?._id || null) : null,
@@ -665,12 +662,12 @@ const CampaignModal = ({ initialAd = null, liveCategories = [], onClose, onSucce
 
         <div className="mc-form-row mc-form-section">
           <div>
-            <label className="mc-form-label">Ad Title *</label>
-            <input className="mc-form-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Summer Sale" />
+            <label className="mc-form-label">Ad Title (Optional)</label>
+            <input className="mc-form-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Leave empty for image-only banner" />
           </div>
           <div>
-            <label className="mc-form-label">CTA Button Text</label>
-            <input className="mc-form-input" value={cta} onChange={e => setCta(e.target.value)} placeholder="e.g., Shop Now" />
+            <label className="mc-form-label">CTA Button Text (Optional)</label>
+            <input className="mc-form-input" value={cta} onChange={e => setCta(e.target.value)} placeholder="Leave empty for no button" />
           </div>
         </div>
         <div className="mc-form-section">
@@ -749,13 +746,15 @@ export default function MarketingCampaigns() {
 
           return {
             id: b._id,
-            title: b.title || "Ad Campaign",
-            desc: b.subtitle || "Promotional Banner",
+            title: b.title || "Image-Only Banner",
+            rawTitle: b.title || "",
+            desc: b.subtitle || (b.title ? "Promotional Banner" : "Image-Only Creative"),
             rawSubtitle: b.subtitle || "",
             img: b.image || b.mobileImage || "/placeholder.jpg",
             desktopImage: b.image || "",
             mobileImage: b.mobileImage || "",
-            link: b.link || "/",
+            link: b.link || "",
+            rawLink: b.link || "",
             type: b.type || "card",
             status: b.isActive ? "active" : "paused",
             placement: b.position || "Homepage Hero",
@@ -764,12 +763,13 @@ export default function MarketingCampaigns() {
             targetPage: resolvedTargetPage,
             targetCategoryId: resolvedCatId,
             targetCategoryName: resolvedCatName,
-            product: b.linkText || b.ctaText || "Shop Now",
+            product: b.linkText || b.ctaText || "Image Only",
             impressions: b.impressions || 0,
             clicks: b.clicks || 0,
             conv: Math.round((b.clicks || 0) * 0.08),
             durationLine1: "Ongoing",
-            cta: b.linkText || b.ctaText || "Shop Now",
+            cta: b.linkText || b.ctaText || "",
+            rawCta: b.linkText || b.ctaText || "",
           };
         });
         setAdsData(mapped);

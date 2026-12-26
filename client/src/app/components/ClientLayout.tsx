@@ -21,6 +21,7 @@ import { BottomNav } from "./BottomNav";
 import { FilterDrawer } from "./FilterDrawer";
 import { useCart } from "../contexts/CartContext";
 import { CartDrawer } from "./CartDrawer";
+import { GlobalDelayedLoader } from "./BrandLoader";
 import { settingsApi } from "@/services/api";
 import { toast } from "sonner";
 import { useRealtimeCustomerNotifications } from "../contexts/SocketContext";
@@ -92,6 +93,8 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col w-full">
+      {/* Global NAASHYOL Branded Loader (auto-appears whenever any page load is delayed) */}
+      <GlobalDelayedLoader />
       <Suspense fallback={null}>
         <ReferralParamCapture />
       </Suspense>

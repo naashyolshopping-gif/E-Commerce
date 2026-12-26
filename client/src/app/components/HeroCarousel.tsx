@@ -5,7 +5,17 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Button } from "./ui/button";
 import { bannersApi } from "@/services/api";
-import { resolveMediaUrl, buildResponsiveMediaSrcSet } from "@/utils/mediaUrl";
+import {
+  resolveMediaUrl,
+  buildResponsiveMediaSrcSet,
+  buildOptimizedMediaSrc,
+  isCdnMediaUrl,
+  toBackendOriginMediaUrl,
+  markCdnHostHealthy,
+  reportCdnImageFailure,
+  subscribeCdnFailover,
+  isCdnHostUnreachable,
+} from "@/utils/mediaUrl";
 
 export interface HeroSlide {
   id: string;
@@ -22,10 +32,26 @@ export interface HeroSlide {
 interface HeroCarouselProps {
   slides: HeroSlide[];
   autoPlayInterval?: number;
+  variant?: "hero" | "card";
 }
 
-export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselProps) {
+export function HeroCarousel({
+  slides,
+  autoPlayInterval = 5000,
+  variant = "hero",
+}: HeroCarouselProps) {
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [useOriginFailover, setUseOriginFailover] = useState(() => isCdnHostUnreachable());
+  const [failedResponsiveIds, setFailedResponsiveIds] = useState<Record<string, boolean>>({});
+  const [retryMap, setRetryMap] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    return subscribeCdnFailover(() => {
+      setUseOriginFailover(true);
+      setFailedResponsiveIds({});
+      setRetryMap({});
+    });
+  }, []);
 
   useEffect(() => {
     if (slides.length <= 1) return;
@@ -35,6 +61,26 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
 
     return () => clearInterval(timer);
   }, [slides.length, autoPlayInterval]);
+
+  // Gently preload the next slide image so transitions feel instant
+  useEffect(() => {
+    if (typeof window === "undefined" || slides.length <= 1) return;
+    const nextSlide = slides[(currentSlide + 1) % slides.length];
+    if (!nextSlide) return;
+    const isNarrow = window.innerWidth < 640;
+    const rawNext = resolveMediaUrl(
+      isNarrow ? nextSlide.mobileImage || nextSlide.image : nextSlide.image || nextSlide.mobileImage
+    );
+    if (!rawNext) return;
+    const preloadImg = new window.Image();
+    preloadImg.src = buildOptimizedMediaSrc(rawNext, isNarrow ? 640 : 1200);
+  }, [currentSlide, slides]);
+
+  useEffect(() => {
+    if (currentSlide >= slides.length && slides.length > 0) {
+      setCurrentSlide(0);
+    }
+  }, [slides.length, currentSlide]);
 
   const goToSlide = (index: number) => {
     setCurrentSlide(index);
@@ -50,119 +96,202 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
 
   if (!slides || slides.length === 0) return null;
 
-  const activeSlideHasMobileImage = Boolean(slides[currentSlide]?.mobileImage);
+  const isCardVariant = variant === "card";
 
   return (
     <div
-      className={`relative w-full overflow-hidden group select-none ${
-        activeSlideHasMobileImage
-          ? "aspect-[4/5] sm:aspect-auto sm:h-[420px] md:h-[520px] lg:h-[600px] xl:h-[660px]"
-          : "h-[230px] xs:h-[270px] sm:h-[420px] md:h-[520px] lg:h-[600px] xl:h-[660px]"
+      className={`relative w-full overflow-hidden group select-none bg-black/5 dark:bg-black/20 ${
+        isCardVariant ? "h-[220px] sm:h-[260px] md:h-[300px]" : ""
       }`}
     >
-      {/* Slides */}
-      <div className="relative w-full h-full">
-        {slides.map((slide, index) => (
-          <div
-            key={slide.id}
-            className={`absolute inset-0 transition-all duration-700 ease-in-out ${
-              index === currentSlide
-                ? "opacity-100 translate-x-0 z-10"
-                : index < currentSlide
-                ? "opacity-0 -translate-x-full z-0"
-                : "opacity-0 translate-x-full z-0"
-            }`}
-          >
-            {slide.mobileImage ? (
-              <picture className="w-full h-full">
-                <source
-                  media="(max-width: 640px)"
-                  srcSet={buildResponsiveMediaSrcSet(resolveMediaUrl(slide.mobileImage)) || resolveMediaUrl(slide.mobileImage)}
-                  sizes="100vw"
-                />
+      {/* Slides — Home page ("hero") uses natural image aspect ratio (100% visible, zero cropping); non-home ("card") stays a compact banner card */}
+      <div className={`relative w-full ${isCardVariant ? "h-full" : ""}`}>
+        {slides.map((slide, index) => {
+          const isActive = index === currentSlide;
+          const rawDesktopUrl = resolveMediaUrl(slide.image || slide.mobileImage || "");
+          const rawMobileUrl = resolveMediaUrl(slide.mobileImage || slide.image || "");
+          const desktopUrl =
+            useOriginFailover && isCdnMediaUrl(rawDesktopUrl)
+              ? toBackendOriginMediaUrl(rawDesktopUrl)
+              : rawDesktopUrl;
+          const mobileUrl =
+            useOriginFailover && isCdnMediaUrl(rawMobileUrl)
+              ? toBackendOriginMediaUrl(rawMobileUrl)
+              : rawMobileUrl;
+          const hasDistinctMobileImage = Boolean(slide.mobileImage && slide.image && mobileUrl !== desktopUrl);
+          const disableSrcSet = Boolean(failedResponsiveIds[slide.id]);
+          const retryCount = retryMap[slide.id] || 0;
+          const effectiveDesktopSrc = disableSrcSet
+            ? retryCount > 0
+              ? `${desktopUrl}${desktopUrl.includes("?") ? "&" : "?"}_r=${retryCount}`
+              : desktopUrl
+            : buildOptimizedMediaSrc(desktopUrl, 1200);
+
+          const handleImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+            if (isCdnMediaUrl(e.currentTarget.currentSrc || desktopUrl)) {
+              markCdnHostHealthy();
+            }
+          };
+
+          const handleImgError = () => {
+            if (!useOriginFailover && (isCdnMediaUrl(rawDesktopUrl) || isCdnMediaUrl(rawMobileUrl))) {
+              reportCdnImageFailure();
+              setUseOriginFailover(true);
+              return;
+            }
+            if (!disableSrcSet) {
+              setFailedResponsiveIds((prev) => ({ ...prev, [slide.id]: true }));
+            } else if (retryCount < 2) {
+              setTimeout(() => {
+                setRetryMap((prev) => ({ ...prev, [slide.id]: (prev[slide.id] || 0) + 1 }));
+              }, 750 * (retryCount + 1));
+            }
+          };
+
+          const imgClassName = isCardVariant
+            ? "block w-full h-full object-cover object-center"
+            : isActive
+            ? "block w-full h-auto max-w-full"
+            : "block w-full h-full object-contain";
+
+          return (
+            <div
+              key={slide.id}
+              className={`w-full transition-opacity duration-500 ease-in-out ${
+                isCardVariant
+                  ? `absolute inset-0 h-full ${
+                      isActive ? "opacity-100 z-10" : "opacity-0 pointer-events-none z-0"
+                    }`
+                  : isActive
+                  ? "relative opacity-100 z-10"
+                  : "absolute inset-0 opacity-0 pointer-events-none z-0"
+              }`}
+              aria-hidden={!isActive}
+            >
+              {hasDistinctMobileImage ? (
+                <picture className="block w-full h-full">
+                  <source
+                    media="(max-width: 639px)"
+                    srcSet={
+                      disableSrcSet
+                        ? mobileUrl
+                        : buildResponsiveMediaSrcSet(mobileUrl, "hero") || mobileUrl
+                    }
+                    sizes="100vw"
+                  />
+                  <img
+                    src={effectiveDesktopSrc}
+                    srcSet={disableSrcSet ? undefined : buildResponsiveMediaSrcSet(desktopUrl, "hero")}
+                    sizes="100vw"
+                    alt={slide.title || `Slide ${index + 1}`}
+                    className={imgClassName}
+                    loading={index === 0 ? "eager" : "lazy"}
+                    fetchPriority={index === 0 ? "high" : "auto"}
+                    decoding={index === 0 ? "sync" : "async"}
+                    onLoad={handleImgLoad}
+                    onError={handleImgError}
+                  />
+                </picture>
+              ) : (
                 <img
-                  src={resolveMediaUrl(slide.image)}
-                  srcSet={buildResponsiveMediaSrcSet(resolveMediaUrl(slide.image))}
+                  src={effectiveDesktopSrc}
+                  srcSet={disableSrcSet ? undefined : buildResponsiveMediaSrcSet(desktopUrl, "hero")}
                   sizes="100vw"
                   alt={slide.title || `Slide ${index + 1}`}
-                  className="w-full h-full object-cover object-center"
+                  className={imgClassName}
                   loading={index === 0 ? "eager" : "lazy"}
-                  decoding="async"
+                  fetchPriority={index === 0 ? "high" : "auto"}
+                  decoding={index === 0 ? "sync" : "async"}
+                  onLoad={handleImgLoad}
+                  onError={handleImgError}
                 />
-              </picture>
-            ) : (
-              <img
-                src={resolveMediaUrl(slide.image)}
-                srcSet={buildResponsiveMediaSrcSet(resolveMediaUrl(slide.image))}
-                sizes="100vw"
-                alt={slide.title || `Slide ${index + 1}`}
-                className="w-full h-full object-cover object-center"
-                loading={index === 0 ? "eager" : "lazy"}
-                decoding="async"
-              />
-            )}
-            
-            {/* Overlay for better text visibility in both light and dark modes */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/30" />
+              )}
 
-            {/* Text Content Overlay */}
-            {(slide.title || slide.description || slide.buttonText) && (
-              <div
-                className={`absolute inset-0 flex items-center px-4 sm:px-6 lg:px-8 ${
-                  slide.textPosition === "left"
-                    ? "justify-start text-left"
-                    : slide.textPosition === "right"
-                    ? "justify-end text-right"
-                    : "justify-center text-center"
-                }`}
-              >
+              {/* Clickable full-banner link for image-only slides that specify a destination link */}
+              {!slide.title && !slide.description && !slide.buttonText && slide.buttonLink && (
+                <Link
+                  href={slide.buttonLink}
+                  aria-label={`Banner ${index + 1}`}
+                  className="absolute inset-0 z-10 block"
+                  onClick={() => {
+                    const targetId =
+                      slide.bannerId ||
+                      (slide.id && slide.id.length > 10 ? slide.id : undefined);
+                    if (targetId) {
+                      bannersApi.click(targetId).catch(() => {});
+                    }
+                  }}
+                />
+              )}
+
+              {/* Subtle overlay for text visibility in both light and dark modes */}
+              {(slide.title || slide.description || slide.buttonText) && (
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/35 to-black/20 pointer-events-none" />
+              )}
+
+              {/* Text Content Overlay — Scales cleanly with shrunk banners */}
+              {(slide.title || slide.description || slide.buttonText) && (
                 <div
-                  className={`max-w-xl md:max-w-2xl ${
-                    slide.textPosition === "center" ? "mx-auto text-center" : ""
+                  className={`absolute inset-0 flex items-center px-9 sm:px-14 md:px-16 py-2 sm:py-4 ${
+                    slide.textPosition === "left"
+                      ? "justify-start text-left"
+                      : slide.textPosition === "right"
+                      ? "justify-end text-right"
+                      : "justify-center text-center"
                   }`}
                 >
-                  {slide.title && (
-                    <h2 className="text-2xl xs:text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-white mb-2 sm:mb-3 md:mb-4 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] leading-tight line-clamp-2 sm:line-clamp-3">
-                      {slide.title}
-                    </h2>
-                  )}
-                  {slide.description && (
-                    <p
-                      className={`text-sm sm:text-base md:text-lg lg:text-xl text-white/95 font-medium mb-3.5 sm:mb-5 md:mb-6 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] line-clamp-2 sm:line-clamp-3 max-w-xl ${
-                        slide.textPosition === "center" || !slide.textPosition ? "mx-auto" : ""
-                      }`}
-                    >
-                      {slide.description}
-                    </p>
-                  )}
-                  {slide.buttonText && slide.buttonLink && (
-                    <Button
-                      size="sm"
-                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-sm sm:text-base md:text-lg font-bold h-10 sm:h-11 md:h-12 lg:h-14 px-5 sm:px-6 md:px-8 rounded-full shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
-                      style={{
-                        WebkitTapHighlightColor: 'transparent',
-                        touchAction: 'manipulation',
-                      }}
-                      asChild
-                    >
-                      <Link
-                        href={slide.buttonLink}
-                        onClick={() => {
-                          const targetId = slide.bannerId || (slide.id && slide.id.length > 10 ? slide.id : undefined);
-                          if (targetId) {
-                            bannersApi.click(targetId).catch(() => {});
-                          }
-                        }}
+                  <div
+                    className={`max-w-[85%] sm:max-w-xl md:max-w-2xl ${
+                      slide.textPosition === "center" || !slide.textPosition
+                        ? "mx-auto text-center"
+                        : ""
+                    }`}
+                  >
+                    {slide.title && (
+                      <h2 className="text-sm xs:text-base sm:text-2xl md:text-4xl lg:text-5xl xl:text-6xl font-extrabold text-white mb-0.5 sm:mb-2 md:mb-3 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] leading-tight line-clamp-2">
+                        {slide.title}
+                      </h2>
+                    )}
+                    {slide.description && (
+                      <p
+                        className={`text-[10px] xs:text-xs sm:text-sm md:text-base lg:text-xl text-white/95 font-medium mb-1.5 sm:mb-3 md:mb-5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] line-clamp-1 sm:line-clamp-2 md:line-clamp-3 max-w-xl ${
+                          slide.textPosition === "center" || !slide.textPosition ? "mx-auto" : ""
+                        }`}
                       >
-                        {slide.buttonText}
-                      </Link>
-                    </Button>
-                  )}
+                        {slide.description}
+                      </p>
+                    )}
+                    {slide.buttonText && slide.buttonLink && (
+                      <Button
+                        size="sm"
+                        className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-[10px] xs:text-xs sm:text-sm md:text-base lg:text-lg font-bold h-6 xs:h-7 sm:h-9 md:h-11 lg:h-13 px-3 xs:px-4 sm:px-6 md:px-8 rounded-full shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
+                        style={{
+                          WebkitTapHighlightColor: "transparent",
+                          touchAction: "manipulation",
+                        }}
+                        asChild
+                      >
+                        <Link
+                          href={slide.buttonLink}
+                          onClick={() => {
+                            const targetId =
+                              slide.bannerId ||
+                              (slide.id && slide.id.length > 10 ? slide.id : undefined);
+                            if (targetId) {
+                              bannersApi.click(targetId).catch(() => {});
+                            }
+                          }}
+                        >
+                          {slide.buttonText}
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
-        ))}
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {/* Navigation Arrows - Translucent sleek pills */}

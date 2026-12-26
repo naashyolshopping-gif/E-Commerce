@@ -561,221 +561,158 @@ export const getInitialSectionsData = async () => {
   ];
 };
 
-// ── GET PUBLIC HOME PAGE ──
-export const getPublicHomePage = asyncHandler(async (req, res) => {
-  const cached = await cacheService.getAsync("homepage", "public");
-  if (cached.hit) {
-    res.setHeader("X-Cache", `HIT-${cached.layer.toUpperCase()}`);
-    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
-    return res.json(cached.value);
-  }
+const HOME_PRODUCT_PROJECTION =
+  "title name price offerPrice originalPrice images featured category variants.sellingPrice variants.compareAtPrice variants.currentStock variants.image variants.images";
 
+// Shared builder used by both GET /api/cms/home-page and startup cache warm-up
+export async function buildPublicHomePagePayload() {
   const query = {
     isActive: true,
     sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
   };
 
-  let sections = await HomePageSection.find(query)
-    .sort({ displayOrder: 1 })
-    .populate("settings.category", "name slug image")
-    .populate("items.category", "name slug image")
-    .populate("items.product", "title name price offerPrice images variants category")
-    .lean();
+  // Load sections and ALL categories in parallel (1 single Category query instead of 15+ per-section queries)
+  const [sections, allCategories] = await Promise.all([
+    HomePageSection.find(query)
+      .sort({ displayOrder: 1 })
+      .populate("settings.category", "name slug image isActive")
+      .populate("items.category", "name slug image isActive")
+      .lean(),
+    Category.find().sort({ order: 1, name: 1 }).lean(),
+  ]);
 
   if (!sections || sections.length === 0) {
-    const emptyPayload = { success: true, sections: [] };
-    await cacheService.setAsync("homepage", "public", emptyPayload, CACHE_TTLS.homepage);
-    res.setHeader("X-Cache", "MISS");
-    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
-    return res.json(emptyPayload);
+    return { success: true, sections: [] };
   }
 
-  // Populate dynamic product data for category/product sections without N+1 overhead
-  const enrichedSections = await Promise.all(
-    sections.map(async (sec) => {
-      // 1. Populate real categories for shop_by_category
+  // Build O(1) in-memory category lookup maps
+  const catById = new Map();
+  const catByNameLower = new Map();
+  const catBySlugLower = new Map();
+  const activeCategories = [];
+  for (const c of allCategories) {
+    catById.set(String(c._id), c);
+    if (c.name) catByNameLower.set(String(c.name).trim().toLowerCase(), c);
+    if (c.slug) catBySlugLower.set(String(c.slug).trim().toLowerCase(), c);
+    if (c.isActive !== false) activeCategories.push(c);
+  }
+
+  const findCategoryInMemory = (sec) => {
+    if (sec.settings?.category) {
+      const catId = String(sec.settings.category._id || sec.settings.category);
+      const found = catById.get(catId);
+      if (found) return found;
+    }
+    if (sec.settings?.categoryName) {
+      const k = String(sec.settings.categoryName).trim().toLowerCase();
+      const found = catByNameLower.get(k) || catBySlugLower.get(k);
+      if (found) return found;
+    }
+    if (sec.title) {
+      const cleanTitle = String(sec.title).replace(/\s*Products$/i, "").trim().toLowerCase();
+      const exact = catByNameLower.get(cleanTitle) || catBySlugLower.get(cleanTitle);
+      if (exact) return exact;
+      const partial = allCategories.find((c) => c.name && c.name.toLowerCase().includes(cleanTitle));
+      if (partial) return partial;
+    }
+    if (sec.sectionKey) {
+      const keyPrefix = String(sec.sectionKey).replace(/_products$/i, "").trim().toLowerCase();
+      const found = allCategories.find(
+        (c) =>
+          (c.slug && c.slug.toLowerCase().startsWith(keyPrefix)) ||
+          (c.name && c.name.toLowerCase().startsWith(keyPrefix))
+      );
+      if (found) return found;
+    }
+    return null;
+  };
+
+  // Phase 1: Resolve raw product lists per section in parallel (without N separate Review queries)
+  const rawSectionProducts = new Map(); // sectionIndex -> Product[]
+  const allReferencedProductIds = new Set();
+
+  const preppedSections = await Promise.all(
+    sections.map(async (sec, secIdx) => {
+      // 1. shop_by_category — resolved in 0ms from in-memory activeCategories
       if (sec.sectionType === "shop_by_category") {
-        try {
-          const liveCategories = await Category.find({ isActive: { $ne: false } }).sort({ order: 1, name: 1 }).lean();
-          const gradients = [
-            "from-blue-500 to-blue-600",
-            "from-pink-500 to-pink-600",
-            "from-green-500 to-green-600",
-            "from-orange-500 to-orange-600",
-            "from-purple-500 to-purple-600",
-            "from-amber-500 to-amber-600",
-          ];
-          return {
-            ...sec,
-            items: liveCategories.map((c, i) => ({
-              _id: c._id,
-              name: c.name,
-              count: "Explore Collection",
-              image: c.image || "",
-              gradient: gradients[i % gradients.length],
-              link: `/category?category=${encodeURIComponent(c.name)}`,
-              category: c._id,
-              displayOrder: i + 1,
-            })),
-          };
-        } catch {
-          return sec;
-        }
+        const gradients = [
+          "from-blue-500 to-blue-600",
+          "from-pink-500 to-pink-600",
+          "from-green-500 to-green-600",
+          "from-orange-500 to-orange-600",
+          "from-purple-500 to-purple-600",
+          "from-amber-500 to-amber-600",
+        ];
+        return {
+          ...sec,
+          items: activeCategories.map((c, i) => ({
+            _id: c._id,
+            name: c.name,
+            count: "Explore Collection",
+            image: c.image || "",
+            gradient: gradients[i % gradients.length],
+            link: `/category?category=${encodeURIComponent(c.name)}`,
+            category: c._id,
+            displayOrder: i + 1,
+          })),
+        };
       }
 
-      // 1.5 Populate manually ordered products for featured_products section
+      // 1.5 featured_products manual ordering
       if (sec.sectionType === "featured_products" && Array.isArray(sec.items) && sec.items.length > 0) {
         try {
           const productIds = sec.items
-            .map((it) => (it.product?._id || it.product || it.productId))
+            .map((it) => it.product?._id || it.product || it.productId)
             .filter(Boolean);
-
           if (productIds.length > 0) {
             const liveProducts = await Product.find({ _id: { $in: productIds }, isActive: true })
+              .select(HOME_PRODUCT_PROJECTION)
               .populate("category", "name")
               .lean();
-
-            const Review = (await import("../models/Review.js")).default;
-            const dbReviews = await Review.find({
-              product: { $in: productIds },
-              isApproved: { $ne: false },
-              status: { $ne: "disabled" },
-            }).select("product rating").lean();
-
-            const reviewMap = new Map();
-            dbReviews.forEach((r) => {
-              const k = String(r.product);
-              if (!reviewMap.has(k)) reviewMap.set(k, []);
-              reviewMap.get(k).push(r);
-            });
-
-            // Map in exact ordered sequence of sec.items
-            const orderedProducts = sec.items
-              .map((it) => {
-                const targetId = String(it.product?._id || it.product || it.productId || "");
-                const p = liveProducts.find((lp) => String(lp._id) === targetId);
-                if (!p) {
-                  return {
-                    id: targetId || it._id,
-                    name: it.title || it.name || "Product",
-                    category: it.categoryName || "",
-                    price: Number(it.price) || 0,
-                    originalPrice: undefined,
-                    image: it.image || "",
-                    badge: it.badge || "Featured",
-                    rating: 0,
-                    reviews: 0,
-                    inStock: true,
-                  };
-                }
-                const firstVariant = p.variants?.[0] || {};
-                const revs = reviewMap.get(String(p._id)) || [];
-                const { rating, count } = calculateModeRating(revs);
-                const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
-                const rawOrig = Number(firstVariant.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
-                const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
-                return {
-                  id: p._id,
-                  name: p.title || p.name,
-                  category: p.category?.name || it.categoryName || "",
-                  price: sellingPrice,
-                  originalPrice,
-                  image: firstVariant.image || p.images?.[0] || it.image || "",
-                  badge: it.badge || (originalPrice ? "Sale" : (p.featured ? "Featured" : undefined)),
-                  rating,
-                  reviews: count,
-                  inStock: (firstVariant.currentStock ?? 1) > 0,
-                };
-              })
-              .filter(Boolean);
-
-            return {
-              ...sec,
-              settings: {
-                ...(sec.settings || {}),
-                viewAllLink:
-                  !sec.settings?.viewAllLink || sec.settings.viewAllLink === "/category"
-                    ? "/products"
-                    : sec.settings.viewAllLink,
-              },
-              dynamicProducts: orderedProducts,
-            };
+            rawSectionProducts.set(secIdx, { type: "featured", liveProducts });
+            liveProducts.forEach((lp) => allReferencedProductIds.add(String(lp._id)));
           }
         } catch (err) {
-          console.error(`Error resolving products for featured_products:`, err);
+          console.error("Error resolving products for featured_products:", err);
         }
+        return sec;
       }
 
-      // 2. Populate dynamic products for category_products without hardcoded items
+      // 2. category_products / product_grid
       if (sec.sectionType === "category_products" || sec.sectionType === "product_grid") {
         const { sourceType, category, productLimit = 8, sort = "-createdAt" } = sec.settings || {};
-        let query = { isActive: true };
+        const prodQuery = { isActive: true };
 
         if (sourceType === "category" && category) {
-          query.category = category._id || category;
+          prodQuery.category = category._id || category;
         } else if (sourceType === "featured") {
-          query.featured = true;
+          prodQuery.featured = true;
         } else if (sourceType === "offers") {
-          query.$or = [
+          prodQuery.$or = [
             { offerPrice: { $gt: 0 } },
             { "variants.compareAtPrice": { $gt: 0 } },
           ];
         } else if (sourceType === "manual" && sec.settings?.products?.length) {
-          query._id = { $in: sec.settings.products };
+          prodQuery._id = { $in: sec.settings.products };
         }
 
-        let subCategories = [];
-        let categoryDoc = null;
-        try {
-          if (sec.settings?.category) {
-            const catId = sec.settings.category._id || sec.settings.category;
-            categoryDoc = await Category.findById(catId).lean();
-          }
-          if (!categoryDoc && sec.settings?.categoryName) {
-            categoryDoc = await Category.findOne({
-              $or: [
-                { name: new RegExp(`^${sec.settings.categoryName}$`, "i") },
-                { slug: new RegExp(`^${sec.settings.categoryName}$`, "i") },
-              ],
-            }).lean();
-          }
-          if (!categoryDoc && sec.title) {
-            const cleanTitle = sec.title.replace(/\s*Products$/i, "").trim();
-            categoryDoc = await Category.findOne({
-              $or: [
-                { name: new RegExp(`^${cleanTitle}$`, "i") },
-                { slug: new RegExp(`^${cleanTitle}$`, "i") },
-                { name: new RegExp(cleanTitle, "i") },
-              ],
-            }).lean();
-          }
-          if (!categoryDoc && sec.sectionKey) {
-            const keyPrefix = sec.sectionKey.replace(/_products$/i, "").trim();
-            categoryDoc = await Category.findOne({
-              $or: [
-                { slug: new RegExp(`^${keyPrefix}`, "i") },
-                { name: new RegExp(`^${keyPrefix}`, "i") },
-              ],
-            }).lean();
-          }
-
-          // If category is disabled, hide this section completely from the homepage
-          if (categoryDoc && categoryDoc.isActive === false) {
-            return null;
-          }
-          if (categoryDoc && Array.isArray(categoryDoc.subCategories)) {
-            subCategories = categoryDoc.subCategories
-              .filter((s) => s.isActive !== false && s.name)
-              .map((s) => ({
-                _id: s._id,
-                name: s.name,
-                slug: s.slug || s.name,
-                image: s.image || "",
-                icon: s.icon || "📦",
-                productCount: s.productCount || 0,
-              }));
-          }
-        } catch (_) { }
+        const categoryDoc = findCategoryInMemory(sec);
+        if (categoryDoc && categoryDoc.isActive === false) {
+          return null;
+        }
+        const subCategories =
+          categoryDoc && Array.isArray(categoryDoc.subCategories)
+            ? categoryDoc.subCategories
+                .filter((s) => s.isActive !== false && s.name)
+                .map((s) => ({
+                  _id: s._id,
+                  name: s.name,
+                  slug: s.slug || s.name,
+                  image: s.image || "",
+                  icon: s.icon || "📦",
+                  productCount: s.productCount || 0,
+                }))
+            : [];
 
         const isMostPurchased =
           sourceType === "most_purchased" ||
@@ -790,112 +727,218 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
 
         try {
           let products = [];
-
           if (isMostPurchased) {
-            const Order = (await import("../models/Order.js")).default;
-            const completedOrders = await Order.find({
-              $or: [
-                { orderStatus: "delivered" },
-                { paymentStatus: "paid" },
-              ],
-              status: { $ne: "cancelled" },
-              orderStatus: { $ne: "cancelled" },
-            }).select("items.productId items.quantity").lean();
+            const { default: Order } = await import("../models/Order.js");
+            const topRows = await Order.aggregate([
+              {
+                $match: {
+                  $or: [{ orderStatus: "delivered" }, { paymentStatus: "paid" }],
+                  status: { $ne: "cancelled" },
+                  orderStatus: { $ne: "cancelled" },
+                },
+              },
+              { $unwind: "$items" },
+              { $match: { "items.productId": { $ne: null } } },
+              {
+                $group: {
+                  _id: "$items.productId",
+                  qty: { $sum: { $ifNull: ["$items.quantity", 1] } },
+                },
+              },
+              { $sort: { qty: -1 } },
+              { $limit: Number(productLimit) || 8 },
+            ]);
 
-            const purchaseCountMap = new Map();
-            completedOrders.forEach((o) => {
-              if (Array.isArray(o.items)) {
-                o.items.forEach((item) => {
-                  const pid = String(item.productId || "");
-                  if (pid) {
-                    purchaseCountMap.set(pid, (purchaseCountMap.get(pid) || 0) + (Number(item.quantity) || 1));
-                  }
-                });
-              }
-            });
-
-            const topPurchasedIds = Array.from(purchaseCountMap.entries())
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, Number(productLimit) || 8)
-              .map((entry) => entry[0]);
-
+            const topPurchasedIds = topRows.map((r) => r._id).filter(Boolean);
             if (topPurchasedIds.length > 0) {
               const rawProds = await Product.find({ _id: { $in: topPurchasedIds }, isActive: true })
+                .select(HOME_PRODUCT_PROJECTION)
                 .populate("category", "name")
                 .lean();
-              // Preserve exact descending purchase order
               products = topPurchasedIds
                 .map((id) => rawProds.find((p) => String(p._id) === String(id)))
                 .filter(Boolean);
             }
           } else {
-            products = await Product.find(query)
+            products = await Product.find(prodQuery)
+              .select(HOME_PRODUCT_PROJECTION)
               .populate("category", "name")
               .sort(sort)
               .limit(isMostRated ? 40 : Number(productLimit))
               .lean();
           }
 
-          const pIds = products.map((p) => p._id);
-          const Review = (await import("../models/Review.js")).default;
-          const dbReviews = await Review.find({
-            product: { $in: pIds },
-            isApproved: { $ne: false },
-            status: { $ne: "disabled" },
-          }).select("product rating").lean();
-
-          const reviewMap = new Map();
-          dbReviews.forEach((r) => {
-            const k = String(r.product);
-            if (!reviewMap.has(k)) reviewMap.set(k, []);
-            reviewMap.get(k).push(r);
-          });
-
-          return {
-            ...sec,
-            items: [], // Never return hardcoded mock items
+          rawSectionProducts.set(secIdx, {
+            type: "grid",
+            products,
             subCategories,
-            title: categoryDoc ? `${categoryDoc.name} Products` : sec.title,
-            categoryName: categoryDoc ? categoryDoc.name : (sec.title || "").replace(/\s*Products$/i, "").trim(),
-            dynamicProducts: products
-              .map((p) => {
-                const firstVariant = p.variants?.[0] || {};
-                const revs = reviewMap.get(String(p._id)) || [];
-                const { rating, count } = calculateModeRating(revs);
-                const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
-                const rawOrig = Number(firstVariant.compareAtPrice || p.originalPrice || (p.offerPrice && p.price > p.offerPrice ? p.price : 0));
-                const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
-                return {
-                  id: p._id,
-                  name: p.title || p.name,
-                  category: p.category?.name || sec.title || "",
-                  price: sellingPrice,
-                  originalPrice,
-                  image: firstVariant.image || p.images?.[0] || "",
-                  badge: originalPrice ? "Sale" : p.featured ? "Featured" : undefined,
-                  rating,
-                  reviews: count,
-                  inStock: (firstVariant.currentStock ?? 1) > 0,
-                };
-              })
-              .filter((p) => (isMostRated ? p.rating > 0 : true))
-              .sort((a, b) => {
-                if (isMostRated) {
-                  if (b.rating !== a.rating) return b.rating - a.rating;
-                  return (b.reviews || 0) - (a.reviews || 0);
-                }
-                return 0;
-              })
-              .slice(0, Number(productLimit) || 8),
-          };
+            categoryDoc,
+            isMostRated,
+            productLimit: Number(productLimit) || 8,
+          });
+          products.forEach((p) => allReferencedProductIds.add(String(p._id)));
+          return sec;
         } catch (err) {
           console.error(`Error resolving products for section ${sec.sectionKey}:`, err);
           return { ...sec, items: [], subCategories: [], dynamicProducts: [] };
         }
       }
+
       return sec;
     })
   );
+
+  // Phase 2: Fetch ALL authoritative review ratings across ALL sections in ONE single MongoDB aggregation!
+  const ratingMap = new Map();
+  if (allReferencedProductIds.size > 0) {
+    try {
+      const { default: Review } = await import("../models/Review.js");
+      const { default: mongoose } = await import("mongoose");
+      const validIds = Array.from(allReferencedProductIds)
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+
+      if (validIds.length > 0) {
+        const reviewAgg = await Review.aggregate([
+          {
+            $match: {
+              product: { $in: validIds },
+              isApproved: { $ne: false },
+              status: { $ne: "disabled" },
+              rating: { $gte: 1, $lte: 5 },
+            },
+          },
+          {
+            $group: {
+              _id: "$product",
+              avgRating: { $avg: "$rating" },
+              count: { $sum: 1 },
+            },
+          },
+        ]);
+        reviewAgg.forEach((r) => {
+          ratingMap.set(String(r._id), {
+            rating: Math.round(Number(r.avgRating || 0) * 10) / 10,
+            count: Number(r.count || 0),
+          });
+        });
+      }
+    } catch (revErr) {
+      console.warn("Homepage batched review aggregation notice:", revErr?.message);
+    }
+  }
+
+  // Phase 3: Assemble final sections using O(1) ratingMap
+  const enrichedSections = preppedSections.map((sec, secIdx) => {
+    if (!sec) return null;
+    const entry = rawSectionProducts.get(secIdx);
+    if (!entry) return sec;
+
+    if (entry.type === "featured") {
+      const liveById = new Map(entry.liveProducts.map((lp) => [String(lp._id), lp]));
+      const orderedProducts = sec.items
+        .map((it) => {
+          const targetId = String(it.product?._id || it.product || it.productId || "");
+          const p = liveById.get(targetId);
+          if (!p) {
+            return {
+              id: targetId || it._id,
+              name: it.title || it.name || "Product",
+              category: it.categoryName || "",
+              price: Number(it.price) || 0,
+              originalPrice: undefined,
+              image: it.image || "",
+              badge: it.badge || "Featured",
+              rating: 0,
+              reviews: 0,
+              inStock: true,
+            };
+          }
+          const firstVariant = p.variants?.[0] || {};
+          const { rating, count } = ratingMap.get(String(p._id)) || { rating: 0, count: 0 };
+          const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
+          const rawOrig = Number(
+            firstVariant.compareAtPrice ||
+              p.originalPrice ||
+              (p.offerPrice && p.price > p.offerPrice ? p.price : 0)
+          );
+          const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
+          return {
+            id: p._id,
+            name: p.title || p.name,
+            category: p.category?.name || it.categoryName || "",
+            price: sellingPrice,
+            originalPrice,
+            image: firstVariant.image || p.images?.[0] || it.image || "",
+            badge: it.badge || (originalPrice ? "Sale" : p.featured ? "Featured" : undefined),
+            rating,
+            reviews: count,
+            inStock: (firstVariant.currentStock ?? 1) > 0,
+          };
+        })
+        .filter(Boolean);
+
+      return {
+        ...sec,
+        settings: {
+          ...(sec.settings || {}),
+          viewAllLink:
+            !sec.settings?.viewAllLink || sec.settings.viewAllLink === "/category"
+              ? "/products"
+              : sec.settings.viewAllLink,
+        },
+        dynamicProducts: orderedProducts,
+      };
+    }
+
+    if (entry.type === "grid") {
+      const { products, subCategories, categoryDoc, isMostRated, productLimit } = entry;
+      return {
+        ...sec,
+        items: [],
+        subCategories,
+        title: categoryDoc ? `${categoryDoc.name} Products` : sec.title,
+        categoryName: categoryDoc
+          ? categoryDoc.name
+          : (sec.title || "").replace(/\s*Products$/i, "").trim(),
+        dynamicProducts: products
+          .map((p) => {
+            const firstVariant = p.variants?.[0] || {};
+            const { rating, count } = ratingMap.get(String(p._id)) || { rating: 0, count: 0 };
+            const sellingPrice = Number(firstVariant.sellingPrice || p.offerPrice || p.price || 0);
+            const rawOrig = Number(
+              firstVariant.compareAtPrice ||
+                p.originalPrice ||
+                (p.offerPrice && p.price > p.offerPrice ? p.price : 0)
+            );
+            const originalPrice = rawOrig > sellingPrice ? rawOrig : undefined;
+            return {
+              id: p._id,
+              name: p.title || p.name,
+              category: p.category?.name || sec.title || "",
+              price: sellingPrice,
+              originalPrice,
+              image: firstVariant.image || p.images?.[0] || "",
+              badge: originalPrice ? "Sale" : p.featured ? "Featured" : undefined,
+              rating,
+              reviews: count,
+              inStock: (firstVariant.currentStock ?? 1) > 0,
+            };
+          })
+          .filter((p) => (isMostRated ? p.rating > 0 : true))
+          .sort((a, b) => {
+            if (isMostRated) {
+              if (b.rating !== a.rating) return b.rating - a.rating;
+              return (b.reviews || 0) - (a.reviews || 0);
+            }
+            return 0;
+          })
+          .slice(0, productLimit),
+      };
+    }
+
+    return sec;
+  });
 
   // Filter out null sections (e.g. deactivated categories) or sections with 0 products
   const finalSections = enrichedSections.filter((sec) => {
@@ -906,13 +949,23 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
     return true;
   });
 
-  const payload = {
+  return {
     success: true,
     sections: finalSections,
   };
-  await cacheService.setAsync("homepage", "public", payload, CACHE_TTLS.homepage);
-  res.setHeader("X-Cache", "MISS");
+}
+
+// ── GET PUBLIC HOME PAGE ──
+export const getPublicHomePage = asyncHandler(async (req, res) => {
+  const { value: payload, cacheStatus } = await cacheService.getOrSet(
+    "homepage",
+    "public",
+    buildPublicHomePagePayload,
+    CACHE_TTLS.homepage
+  );
+  res.setHeader("X-Cache", cacheStatus);
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  res.setHeader("CDN-Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   res.json(payload);
 });
 

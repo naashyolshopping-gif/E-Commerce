@@ -11,6 +11,7 @@ import { Separator } from "../components/ui/separator";
 import { Badge } from "../components/ui/badge";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
+import { BrandLoader } from "../components/BrandLoader";
 import { addressesApi, ordersApi, returnsApi, reviewsApi, referralsApi, couponsApi, uploadApi, paymentsApi, authApi, settingsApi } from "../../services/api";
 import { validateUserImageFile, ALLOWED_USER_IMAGE_ACCEPT, MAX_USER_IMAGE_SIZE_MB } from "@/utils/imageUploadValidation";
 import { COUNTRIES, UAE_EMIRATES, UAE_COUNTRY_CODE, UAE_COUNTRY_NAME, getCountryCodeByName, getCountryNameByCode } from "@/utils/countries";
@@ -387,7 +388,7 @@ export function AccountPage() {
     }
   };
 
-  if (authLoading || !user) return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+  if (authLoading || !user) return <BrandLoader message="Loading your account..." />;
 
   const getStatusIcon = (status: string) => {
     const s = (status || "").toLowerCase();

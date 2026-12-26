@@ -11,6 +11,7 @@ import { Separator } from "../components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { toast } from "sonner";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
+import { BrandLoader } from "../components/BrandLoader";
 import { ShareModal } from "../components/ShareModal";
 import { ProductCard } from "../components/ProductCard";
 import { StarRating, formatRating } from "../components/StarRating";
@@ -870,7 +871,7 @@ export function ProductDetailPage() {
     setShareModalOpen(true);
   };
 
-  if (loading) return <div className="p-12 text-center">Loading product...</div>;
+  if (loading) return <BrandLoader message="Loading product details..." />;
   if (!product) return <div className="p-12 text-center">Product not found</div>;
 
   const isMultiVariantProduct = Array.isArray(product.variants) && product.variants.length > 1;
@@ -990,6 +991,8 @@ export function ProductDetailPage() {
               <ImageWithFallback
                 src={activeImages[selectedImage] || selectedVariant?.image || product.images?.[0] || ""}
                 alt={product.title}
+                priority
+                sizePreset="detail"
                 className="w-full h-full object-cover transition-all duration-300"
               />
               {compareAtPrice && compareAtPrice > currentPrice && (
@@ -2086,39 +2089,48 @@ export function ProductDetailPage() {
             </div>
           </div>
         )}
-        {/* Mobile Fixed Bottom Action Bar Per Issue 54 */}
-        <div className="fixed bottom-0 left-0 right-0 z-50 p-3 bg-background/95 dark:bg-card/95 backdrop-blur-xl border-t border-border shadow-[0_-4px_25px_rgba(0,0,0,0.15)] flex items-center gap-2.5 md:hidden safe-area-inset-bottom">
-          <div className="flex flex-col min-w-[85px] leading-tight">
-            <span className="text-[10px] text-muted-foreground uppercase font-medium">Price</span>
-            <span className="text-base font-extrabold text-[var(--primary-color)]">
-              AED {currentPrice.toFixed(2)}
-            </span>
-          </div>
-          <Button
-            variant="outline"
-            onClick={handleAddToCart}
-            disabled={!inStock}
-            className="flex-1 h-11 text-xs font-bold border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 rounded-xl"
+        {/* Mobile Floating Glassmorphism Bottom Action Bar */}
+        <div className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] left-3 right-3 z-50 pointer-events-none flex justify-center">
+          <div
+            className="pointer-events-auto w-full max-w-md rounded-full bg-white/55 dark:bg-[#0f172a]/55 backdrop-blur-2xl backdrop-saturate-200 border border-white/65 dark:border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.16),inset_0_1px_1px_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.15)] px-3 py-2 flex items-center gap-2"
+            style={{
+              WebkitBackdropFilter: "blur(28px) saturate(200%)",
+            }}
           >
-            <ShoppingCart className="size-3.5 mr-1.5" />
-            Add to Cart
-          </Button>
-          <Button
-            onClick={handleBuyNow}
-            disabled={!inStock || buyingNow}
-            className="flex-1 h-12 text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-md border-0 rounded-xl py-1 inline-flex items-center justify-center text-center"
-          >
-            <span className="flex flex-col items-center justify-center leading-tight text-center">
-              <span className="font-bold">
-                {buyingNow ? "Opening..." : "Buy Now"}
+            <div className="flex flex-col shrink-0 pl-1.5 leading-tight">
+              <span className="text-[9.5px] text-slate-700/80 dark:text-white/70 uppercase font-semibold tracking-wider">
+                Price
               </span>
-              {!buyingNow && (
-                <span className="text-[10px] font-semibold text-white/95">
-                  at AED {formattedBuyNowAmount}
+              <span className="text-sm font-extrabold text-[var(--primary-color)] whitespace-nowrap">
+                AED {currentPrice.toFixed(2)}
+              </span>
+            </div>
+            <Button
+              variant="outline"
+              onClick={handleAddToCart}
+              disabled={!inStock}
+              className="flex-1 h-11 px-2.5 text-xs font-bold bg-white/75 dark:bg-white/10 border-orange-500/45 text-orange-600 dark:text-orange-400 hover:bg-orange-500/15 rounded-full shadow-xs whitespace-nowrap"
+            >
+              <ShoppingCart className="size-3.5 mr-1 shrink-0" />
+              Add to Cart
+            </Button>
+            <Button
+              onClick={handleBuyNow}
+              disabled={!inStock || buyingNow}
+              className="flex-1 h-11 px-2.5 text-xs font-bold bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white shadow-md shadow-[var(--primary-color)]/35 border-0 rounded-full py-1 inline-flex items-center justify-center text-center whitespace-nowrap"
+            >
+              <span className="flex flex-col items-center justify-center leading-tight text-center">
+                <span className="font-bold">
+                  {buyingNow ? "Opening..." : "Buy Now"}
                 </span>
-              )}
-            </span>
-          </Button>
+                {!buyingNow && (
+                  <span className="text-[10px] font-semibold text-white/95">
+                    at AED {formattedBuyNowAmount}
+                  </span>
+                )}
+              </span>
+            </Button>
+          </div>
         </div>
 
       </div>

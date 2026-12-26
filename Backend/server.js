@@ -16,6 +16,27 @@ import { initSocket } from "./utils/socket.js";
 import { validateSkyNetConfigOnStartup } from "./modules/shipping/skynet/client/endpoint.config.js";
 import { startShipmentWorker } from "./modules/shipping/skynet/queue/shipmentQueue.js";
 
+async function warmPublicStorefrontCaches(port) {
+  const t0 = Date.now();
+  const base = `http://127.0.0.1:${port}`;
+  const urls = [
+    `${base}/api/banners`,
+    `${base}/api/categories?activeOnly=true`,
+    `${base}/api/settings`,
+    `${base}/api/cms/home-page`,
+    `${base}/api/cms/home-page/top-bar-offers`,
+    `${base}/api/products/featured?limit=12`,
+  ];
+  try {
+    await Promise.allSettled(
+      urls.map((u) => fetch(u, { headers: { "x-cache-warmup": "1" } }).then((r) => r.text()))
+    );
+    console.log(`⚡ Storefront L1 caches pre-warmed (${urls.length} routes) in ${Date.now() - t0}ms`);
+  } catch (err) {
+    console.warn("Cache warm-up notice:", err?.message);
+  }
+}
+
 process.on("unhandledRejection", (err) => {
   console.error("⚠️ Unhandled Promise Rejection:", err);
 });
@@ -63,47 +84,54 @@ function freePort(port) {
 async function startServer() {
   try {
     freePort(PORT);
-    await mongoose.connect(mongoUri, { dbName: "nashyol" });
+    await mongoose.connect(mongoUri, {
+      dbName: "nashyol",
+      maxPoolSize: 20,
+      minPoolSize: 2,
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000,
+    });
     console.log("✅ MongoDB Connected to database:", mongoose.connection.name);
-    console.log("✅ URI used:", mongoUri);
     const count = await Category.countDocuments();
     console.log("✅ Categories count on startup:", count);
-
-    // Ensure legacy unique index on referrals.referredUser is dropped so multiple product referrals & website referrals coexist
-    await ensureReferralIndexes();
-
-    // Validate SkyNet shipping configuration & start durable shipment worker (non-blocking)
-    await validateSkyNetConfigOnStartup();
-    if (String(process.env.SKYNET_EMBEDDED_WORKER || "true").toLowerCase() !== "false") {
-      await startShipmentWorker();
-    }
-
-    // Ensure all subcategories of active parents are activated per category sync requirements
-    try {
-      const activeParents = await Category.find({ isActive: true });
-      for (const parent of activeParents) {
-        let modified = false;
-        if (Array.isArray(parent.subCategories)) {
-          parent.subCategories.forEach((sc) => {
-            if (sc.isActive !== true) {
-              sc.isActive = true;
-              modified = true;
-            }
-          });
-        }
-        if (modified) {
-          await parent.save();
-        }
-      }
-    } catch (e) {
-      console.warn("Category sync notice:", e.message);
-    }
 
     const listenWithRetry = (retries = 3) => {
       const httpServer = http.createServer(app);
       initSocket(httpServer);
       httpServer.listen(PORT, "0.0.0.0", () => {
         console.log(`🚀 Server running on port ${PORT} [Ready] with Socket.IO`);
+
+        // Run non-blocking background initialization & pre-warm public L1 caches immediately
+        Promise.allSettled([
+          warmPublicStorefrontCaches(PORT),
+          ensureReferralIndexes(),
+          validateSkyNetConfigOnStartup().then(() => {
+            if (String(process.env.SKYNET_EMBEDDED_WORKER || "true").toLowerCase() !== "false") {
+              return startShipmentWorker();
+            }
+          }),
+          (async () => {
+            try {
+              const activeParents = await Category.find({ isActive: true });
+              for (const parent of activeParents) {
+                let modified = false;
+                if (Array.isArray(parent.subCategories)) {
+                  parent.subCategories.forEach((sc) => {
+                    if (sc.isActive !== true) {
+                      sc.isActive = true;
+                      modified = true;
+                    }
+                  });
+                }
+                if (modified) {
+                  await parent.save();
+                }
+              }
+            } catch (e) {
+              console.warn("Category sync notice:", e.message);
+            }
+          })(),
+        ]).catch(() => {});
       });
 
       httpServer.on("error", (err) => {

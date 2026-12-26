@@ -3,6 +3,7 @@ import { bannersApi, productsApi, homePageApi } from "@/services/api";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { MobileHomeView } from "../components/MobileHomeView";
 import { HomePageSectionRenderer } from "../components/HomePageSectionRenderer";
+import { BrandLoader } from "../components/BrandLoader";
 
 interface HeroSlide {
   id: string;
@@ -43,6 +44,7 @@ function mapApiProduct(p: Record<string, unknown>) {
 export function HomePage() {
   const [isMobile, setIsMobile] = useState(false);
   const [sections, setSections] = useState<any[]>([]);
+  const [sectionsLoading, setSectionsLoading] = useState(true);
   const [apiBanners, setApiBanners] = useState<Array<{ _id?: string; image?: string; mobileImage?: string; title?: string; subtitle?: string; link?: string; linkText?: string; type?: string; position?: string; targetPage?: string; targetCategory?: any; targetCategoryName?: string; isActive?: boolean }>>([]);
   const [apiFeatured, setApiFeatured] = useState<Array<{ id: string; name: string; category: string; price: number; originalPrice?: number; image: string; badge?: string; rating: number; reviews: number; inStock?: boolean }>>([]);
   const [activePopupBanner, setActivePopupBanner] = useState<any>(null);
@@ -58,13 +60,23 @@ export function HomePage() {
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
+  // Progressive independent fetching: render Hero/Banners, Sections, and Featured as each arrives (never block on slowest call)
   useEffect(() => {
-    Promise.all([
-      homePageApi.getHomePage().catch(() => ({ success: false, sections: [] })),
-      bannersApi.list().catch(() => []),
-      productsApi.featured(12).catch(() => []),
-    ])
-      .then(([homeData, banners, featured]) => {
+    let mounted = true;
+
+    bannersApi
+      .list()
+      .then((banners) => {
+        if (mounted && Array.isArray(banners)) {
+          setApiBanners(banners);
+        }
+      })
+      .catch(() => {});
+
+    homePageApi
+      .getHomePage()
+      .then((homeData) => {
+        if (!mounted) return;
         if (homeData && Array.isArray(homeData.sections)) {
           setSections(
             homeData.sections.filter(
@@ -72,9 +84,24 @@ export function HomePage() {
             )
           );
         }
-        setApiBanners(Array.isArray(banners) ? banners : []);
-        setApiFeatured((Array.isArray(featured) ? featured : []).map(mapApiProduct));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setSectionsLoading(false);
       });
+
+    productsApi
+      .featured(12)
+      .then((featured) => {
+        if (mounted && Array.isArray(featured)) {
+          setApiFeatured(featured.map(mapApiProduct));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const isHomepageBanner = (b: any) => {
@@ -211,10 +238,10 @@ export function HomePage() {
     bannerId: b._id,
     image: b.image || b.mobileImage || "",
     mobileImage: b.mobileImage || "",
-    title: b.title ?? "",
-    description: b.subtitle ?? "",
-    buttonText: b.linkText ?? "Shop Now",
-    buttonLink: b.link ?? "/category",
+    title: b.title || "",
+    description: b.subtitle || "",
+    buttonText: b.linkText || "",
+    buttonLink: b.link || "",
     textPosition: "center" as const,
   }));
 
@@ -231,69 +258,119 @@ export function HomePage() {
 
       {/* Dynamic Content rendered via CMS Section Renderer across all devices */}
       <div className="relative z-10 w-full">
-        <HomePageSectionRenderer
-          sections={sections}
-          heroSlides={heroSlides}
-          featuredProducts={featuredProducts}
-        />
+        {sectionsLoading && sections.length === 0 ? (
+          <BrandLoader message="Loading your kind of find..." />
+        ) : (
+          <HomePageSectionRenderer
+            sections={sections}
+            heroSlides={heroSlides}
+            featuredProducts={featuredProducts}
+          />
+        )}
       </div>
 
       {/* Dedicated Popup Modal for manual trigger/placement */}
-      {activePopupBanner && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-3.5 sm:p-6 animate-in fade-in duration-300">
-          <div className="relative bg-white dark:bg-stone-900 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden max-w-lg w-full max-h-[90vh] flex flex-col border border-orange-200 dark:border-stone-800 transition-all">
-            {/* Close Button */}
-            <button
-              onClick={() => handleDismissPopup(activePopupBanner)}
-              className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center font-bold text-lg shadow-md transition-all cursor-pointer"
-              aria-label="Close popup"
-            >
-              ×
-            </button>
+      {activePopupBanner && (() => {
+        const popupImgSrc = getPopupImg(
+          isMobile && activePopupBanner.mobileImage
+            ? activePopupBanner.mobileImage
+            : activePopupBanner.image || activePopupBanner.mobileImage
+        );
+        const popupCta = (activePopupBanner.linkText || activePopupBanner.ctaText || "").trim();
+        const hasPopupText = Boolean(
+          (activePopupBanner.title || "").trim() ||
+            (activePopupBanner.subtitle || "").trim() ||
+            popupCta
+        );
+        const handlePopupClick = () => {
+          if (activePopupBanner._id) {
+            bannersApi.click(activePopupBanner._id).catch(() => {});
+          }
+          handleDismissPopup(activePopupBanner);
+        };
 
-            {/* Popup Image */}
-            <div className="relative h-44 xs:h-52 sm:h-64 w-full bg-stone-100 dark:bg-stone-800 shrink-0">
-              <img
-                src={getPopupImg((isMobile && activePopupBanner.mobileImage) ? activePopupBanner.mobileImage : (activePopupBanner.image || activePopupBanner.mobileImage))}
-                alt={activePopupBanner.title || "Special Offer"}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.src = "/placeholder-image.jpg";
-                }}
-              />
-              <span className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 bg-orange-600 text-white text-[10px] sm:text-[11px] font-extrabold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full uppercase tracking-wider shadow">
-                {activePopupBanner.badge || "Special Offer"}
-              </span>
-            </div>
-
-            {/* Content Area */}
-            <div className="p-4 sm:p-6 text-center overflow-y-auto">
-              {activePopupBanner.title && (
-                <h3 className="text-base sm:text-xl font-bold text-stone-900 dark:text-white mb-1.5 sm:mb-2 leading-tight">
-                  {activePopupBanner.title}
-                </h3>
-              )}
-              {activePopupBanner.subtitle && (
-                <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 mb-4 sm:mb-5 line-clamp-3">
-                  {activePopupBanner.subtitle}
-                </p>
-              )}
-              <a
-                href={activePopupBanner.link || "/category"}
-                onClick={() => {
-                  if (activePopupBanner._id) {
-                    bannersApi.click(activePopupBanner._id).catch(() => {});
-                  }
-                  handleDismissPopup(activePopupBanner);
-                }}
-                className="inline-block w-full py-2.5 sm:py-3 px-4 sm:px-5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl shadow-lg shadow-orange-500/25 transition-all transform hover:-translate-y-0.5 text-xs sm:text-base cursor-pointer"
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-3.5 sm:p-6 animate-in fade-in duration-300">
+            <div className="relative bg-white dark:bg-stone-900 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden max-w-lg w-full max-h-[90vh] flex flex-col border border-orange-200 dark:border-stone-800 transition-all">
+              {/* Close Button */}
+              <button
+                onClick={() => handleDismissPopup(activePopupBanner)}
+                className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center font-bold text-lg shadow-md transition-all cursor-pointer"
+                aria-label="Close popup"
               >
-                {activePopupBanner.linkText || activePopupBanner.ctaText || "Shop Now"}
-              </a>
+                ×
+              </button>
+
+              {hasPopupText ? (
+                <>
+                  {/* Popup Image */}
+                  <div className="relative h-44 xs:h-52 sm:h-64 w-full bg-stone-100 dark:bg-stone-800 shrink-0">
+                    <img
+                      src={popupImgSrc}
+                      alt={activePopupBanner.title || "Special Offer"}
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.src = "/placeholder-image.jpg";
+                      }}
+                    />
+                    <span className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 bg-orange-600 text-white text-[10px] sm:text-[11px] font-extrabold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full uppercase tracking-wider shadow">
+                      {activePopupBanner.badge || "Special Offer"}
+                    </span>
+                  </div>
+
+                  {/* Content Area */}
+                  <div className="p-4 sm:p-6 text-center overflow-y-auto">
+                    {activePopupBanner.title && (
+                      <h3 className="text-base sm:text-xl font-bold text-stone-900 dark:text-white mb-1.5 sm:mb-2 leading-tight">
+                        {activePopupBanner.title}
+                      </h3>
+                    )}
+                    {activePopupBanner.subtitle && (
+                      <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 mb-4 sm:mb-5 line-clamp-3">
+                        {activePopupBanner.subtitle}
+                      </p>
+                    )}
+                    {popupCta && (
+                      <a
+                        href={activePopupBanner.link || "/category"}
+                        onClick={handlePopupClick}
+                        className="inline-block w-full py-2.5 sm:py-3 px-4 sm:px-5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl shadow-lg shadow-orange-500/25 transition-all transform hover:-translate-y-0.5 text-xs sm:text-base cursor-pointer"
+                      >
+                        {popupCta}
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* Pure Image-Only Popup */
+                <div className="relative w-full bg-stone-100 dark:bg-stone-900">
+                  {activePopupBanner.link ? (
+                    <a href={activePopupBanner.link} onClick={handlePopupClick} className="block w-full">
+                      <img
+                        src={popupImgSrc}
+                        alt="Promotional offer"
+                        className="block w-full h-auto max-h-[82vh] object-contain"
+                        onError={(e) => {
+                          e.currentTarget.src = "/placeholder-image.jpg";
+                        }}
+                      />
+                    </a>
+                  ) : (
+                    <img
+                      src={popupImgSrc}
+                      alt="Promotional offer"
+                      className="block w-full h-auto max-h-[82vh] object-contain"
+                      onError={(e) => {
+                        e.currentTarget.src = "/placeholder-image.jpg";
+                      }}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Floating Bottom-Right Corner Ad Widget */}
       {activeFloatBanner && !activePopupBanner && (

@@ -115,7 +115,10 @@ export function Footer() {
     };
 
     checkUnread();
-    const interval = setInterval(checkUnread, 15000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      checkUnread();
+    }, 60000);
     window.addEventListener("support_message_read", checkUnread);
     window.addEventListener("support_message_sent", checkUnread);
 
@@ -299,23 +302,19 @@ export function Footer() {
             {showBrandCol && (
               <div>
                 {footerSettings.showLogo && (
-                  <Link href="/" className="flex items-center mb-3 sm:mb-4">
-                    {footerSettings.logo ? (
-                      <img
-                        src={resolveMediaUrl(footerSettings.logo)}
-                        alt="NAASHYOL"
-                        loading="lazy"
-                        decoding="async"
-                        className="h-8 sm:h-10 w-auto object-contain dark:brightness-0 dark:invert"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                    ) : (
-                      <span className="text-xl sm:text-2xl font-black tracking-tight text-foreground font-mono">
-                        NAA<span className="text-orange-500">SHYOL</span>
-                      </span>
-                    )}
+                  <Link href="/" className="inline-flex items-center shrink-0 mb-3 sm:mb-4">
+                    <img
+                      src="/logo.png"
+                      alt="NAASHYOL - Your Kind Of Find"
+                      decoding="async"
+                      className="h-9 sm:h-10 md:h-11 w-auto object-contain object-left block dark:hidden select-none"
+                    />
+                    <img
+                      src="/logo-dark.png"
+                      alt="NAASHYOL - Your Kind Of Find"
+                      decoding="async"
+                      className="h-9 sm:h-10 md:h-11 w-auto object-contain object-left hidden dark:block select-none"
+                    />
                   </Link>
                 )}
                 {footerSettings.showAbout && footerSettings.about && (

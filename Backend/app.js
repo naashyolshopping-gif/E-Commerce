@@ -44,18 +44,14 @@ redisService.init();
 
 const app = express();
 
+// Trust first reverse proxy (Render / Cloudflare) so req.ip reflects real visitors, not shared edge IPs
+app.set("trust proxy", 1);
+
 // Security middleware with cross-origin resource policy disabled for static uploads
 app.use(helmet({ crossOriginResourcePolicy: false }));
-app.use(compression());
+app.use(compression({ threshold: 1024, level: 6 }));
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 1000,
-});
-app.use(limiter);
-
-// Bulletproof CORS handling for client (3000) and admin (5173) origins
+// Bulletproof CORS handling BEFORE rate limiting so even 429/error responses include CORS headers
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin) {
@@ -71,6 +67,31 @@ app.use((req, res, next) => {
     return res.status(200).end();
   }
   next();
+});
+
+// Rate limiting — skip public immutable media & health routes so Cloudflare CDN bursts never get 429'd
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1500,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => {
+    const p = (req.path || "").toLowerCase();
+    return (
+      p === "/health" ||
+      p === "/api/health" ||
+      p.startsWith("/api/upload/file/") ||
+      p.startsWith("/api/media/file/") ||
+      p.startsWith("/uploads/")
+    );
+  },
+});
+app.use(limiter);
+
+// Lightweight health check for Render / uptime monitors
+app.get(["/health", "/api/health"], (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(200).json({ status: "ok", uptime: Math.round(process.uptime()) });
 });
 
 app.use(

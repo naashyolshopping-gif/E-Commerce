@@ -986,6 +986,7 @@ function CategoryPageInner() {
             <div className="mb-8 rounded-3xl overflow-hidden border border-border shadow-md bg-card">
               {categoryBanners.length > 1 ? (
                 <HeroCarousel
+                  variant="card"
                   slides={categoryBanners.map((b, i) => ({
                     id: b._id || String(i),
                     bannerId: b._id,
@@ -993,8 +994,8 @@ function CategoryPageInner() {
                     mobileImage: b.mobileImage || "",
                     title: b.title || "",
                     description: b.subtitle || "",
-                    buttonText: b.linkText || "Shop Now",
-                    buttonLink: b.link || `/category?category=${encodeURIComponent(categoryParam)}`,
+                    buttonText: b.linkText || "",
+                    buttonLink: b.link || "",
                     textPosition: "left",
                   }))}
                   autoPlayInterval={5000}
@@ -1010,34 +1011,36 @@ function CategoryPageInner() {
                     alt={categoryBanners[0].title || "Special Promotion"}
                     className="absolute inset-0 w-full h-full object-cover object-center"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/20 flex items-center p-6 sm:p-10">
-                    <div className="max-w-xl text-white">
-                      {categoryBanners[0].title && (
-                        <h3 className="text-2xl sm:text-3xl font-extrabold mb-2 drop-shadow-md">
-                          {categoryBanners[0].title}
-                        </h3>
-                      )}
-                      {categoryBanners[0].subtitle && (
-                        <p className="text-sm sm:text-base text-white/95 mb-4 drop-shadow">
-                          {categoryBanners[0].subtitle}
-                        </p>
-                      )}
-                      {categoryBanners[0].link && (
-                        <Link
-                          href={categoryBanners[0].link}
-                          onClick={() => {
-                            if (categoryBanners[0]._id) {
-                              bannersApi.click(categoryBanners[0]._id).catch(() => {});
-                            }
-                          }}
-                        >
-                          <Button size="sm" className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold rounded-full px-6 h-10 text-sm border-0 shadow-lg">
-                            {categoryBanners[0].linkText || "Shop Now"}
-                          </Button>
-                        </Link>
-                      )}
+                  {(categoryBanners[0].title || categoryBanners[0].subtitle || categoryBanners[0].linkText) && (
+                    <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/20 flex items-center p-6 sm:p-10">
+                      <div className="max-w-xl text-white">
+                        {categoryBanners[0].title && (
+                          <h3 className="text-2xl sm:text-3xl font-extrabold mb-2 drop-shadow-md">
+                            {categoryBanners[0].title}
+                          </h3>
+                        )}
+                        {categoryBanners[0].subtitle && (
+                          <p className="text-sm sm:text-base text-white/95 mb-4 drop-shadow">
+                            {categoryBanners[0].subtitle}
+                          </p>
+                        )}
+                        {categoryBanners[0].linkText && (
+                          <Link
+                            href={categoryBanners[0].link || `/category?category=${encodeURIComponent(categoryParam)}`}
+                            onClick={() => {
+                              if (categoryBanners[0]._id) {
+                                bannersApi.click(categoryBanners[0]._id).catch(() => {});
+                              }
+                            }}
+                          >
+                            <Button size="sm" className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold rounded-full px-6 h-10 text-sm border-0 shadow-lg">
+                              {categoryBanners[0].linkText}
+                            </Button>
+                          </Link>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
             </div>

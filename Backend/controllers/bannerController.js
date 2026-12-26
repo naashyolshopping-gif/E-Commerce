@@ -82,13 +82,23 @@ export const createBanner = asyncHandler(async (req, res) => {
     }
   }
 
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  const cleanSubtitle = typeof subtitle === "string" ? subtitle.trim() : "";
+  const cleanLink = typeof link === "string" ? link.trim() : "";
+  const cleanLinkText =
+    typeof linkText === "string"
+      ? linkText.trim()
+      : typeof ctaText === "string"
+        ? ctaText.trim()
+        : "";
+
   const banner = await Banner.create({
-    title: title || "New Banner",
-    subtitle: subtitle || "",
+    title: cleanTitle,
+    subtitle: cleanSubtitle,
     image: cleanDesktopImage,
     mobileImage: cleanMobileImage,
-    link: link || "/",
-    linkText: linkText || ctaText || "Shop Now",
+    link: cleanLink,
+    linkText: cleanLinkText,
     type: type || "card",
     position: position || "Homepage Hero",
     targetPage: resolvedTargetPage,

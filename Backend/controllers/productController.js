@@ -586,6 +586,99 @@ export const getProducts = asyncHandler(async (req, res) => {
 
   const skip = (page - 1) * limit;
 
+  // ── FAST PUBLIC STOREFRONT PATH (skips admin-only Inventory, Transaction payments & heavy specs/FAQs) ──
+  if (!isAdminIncludeInactive) {
+    const PUBLIC_LIST_PROJECTION =
+      "title name slug sku brand category subCategory price offerPrice originalPrice images featured isActive hasVariants attributeConfiguration variants.sku variants.sellingPrice variants.compareAtPrice variants.currentStock variants.isActive variants.image variants.images variants.attributes variants.combinationKey createdAt updatedAt";
+
+    const [products, total] = await Promise.all([
+      Product.find(filter)
+        .select(PUBLIC_LIST_PROJECTION)
+        .populate("category", "name slug")
+        .sort(sort)
+        .skip(skip)
+        .limit(Number(limit))
+        .lean(),
+      Product.countDocuments(filter),
+    ]);
+
+    if (products.length === 0) {
+      const emptyPayload = { products: [], total, page: Number(page), limit: Number(limit) };
+      await cacheService.setAsync(cacheNamespace, cacheKey, emptyPayload, Math.min(ttlMs, 30000));
+      res.setHeader("X-Cache", "MISS");
+      res.setHeader(
+        "Cache-Control",
+        isSearchQuery
+          ? "public, max-age=30, stale-while-revalidate=90"
+          : "public, max-age=60, stale-while-revalidate=300"
+      );
+      return res.json(emptyPayload);
+    }
+
+    const pIds = products.map((p) => p._id);
+    const { default: Review } = await import("../models/Review.js");
+    const reviewAgg = await Review.aggregate([
+      {
+        $match: {
+          product: { $in: pIds },
+          isApproved: { $ne: false },
+          status: { $ne: "disabled" },
+          rating: { $gte: 1, $lte: 5 },
+        },
+      },
+      {
+        $group: {
+          _id: "$product",
+          avgRating: { $avg: "$rating" },
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    const ratingMap = new Map(
+      reviewAgg.map((r) => [
+        String(r._id),
+        { rating: Math.round(Number(r.avgRating || 0) * 10) / 10, count: Number(r.count || 0) },
+      ])
+    );
+
+    const enrichedPublicProducts = products.map((p) => {
+      const revInfo = ratingMap.get(String(p._id)) || { rating: 0, count: 0 };
+      const activeVariants = Array.isArray(p.variants)
+        ? p.variants.filter((v) => v && v.isActive !== false)
+        : [];
+      const totalVariantStock = activeVariants.reduce(
+        (sum, v) => sum + Math.max(0, Number(v.currentStock) || 0),
+        0
+      );
+      return {
+        ...p,
+        rating: revInfo.rating,
+        averageRating: revInfo.rating,
+        numReviews: revInfo.count,
+        reviewsCount: revInfo.count,
+        stock: activeVariants.length > 0 ? totalVariantStock : Number(p.stock ?? 0),
+      };
+    });
+
+    const payload = {
+      products: enrichedPublicProducts,
+      total,
+      page: Number(page),
+      limit: Number(limit),
+    };
+    await cacheService.setAsync(cacheNamespace, cacheKey, payload, ttlMs);
+    res.setHeader("X-Cache", "MISS");
+    res.setHeader(
+      "Cache-Control",
+      isSearchQuery
+        ? "public, max-age=30, stale-while-revalidate=90"
+        : "public, max-age=60, stale-while-revalidate=300"
+    );
+    return res.json(payload);
+  }
+
+  // ── FULL ADMIN PATH (includes Inventory, Order sales counts, Valuation & Authoritative Vendor Payments) ──
   const [products, total] = await Promise.all([
     Product.find(filter)
       .populate("category", "name")
@@ -601,6 +694,7 @@ export const getProducts = asyncHandler(async (req, res) => {
     const emptyPayload = { products: [], total, page: Number(page), limit: Number(limit) };
     await cacheService.setAsync(cacheNamespace, cacheKey, emptyPayload, Math.min(ttlMs, 30000));
     res.setHeader("X-Cache", "MISS");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     return res.json(emptyPayload);
   }
 

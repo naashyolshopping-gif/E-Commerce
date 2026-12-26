@@ -5,9 +5,60 @@ function getToken(): string | null {
   return localStorage.getItem("token");
 }
 
-// Lightweight in-memory GET cache + in-flight request deduplication for public storefront reads
+// Lightweight in-memory GET cache + sessionStorage SWR + in-flight deduplication for public storefront reads
 const clientGetCache = new Map<string, { data: unknown; expiresAt: number }>();
 const clientInFlightGets = new Map<string, Promise<unknown>>();
+const STORAGE_CACHE_PREFIX = "naashyol_api_cache_v1:";
+
+// Global foreground page-load tracker for delayed-content branded loader
+export interface ApiLoadingState {
+  pending: number;
+  completed: number;
+  total: number;
+}
+type ApiLoadingListener = (state: ApiLoadingState) => void;
+const apiLoadingListeners = new Set<ApiLoadingListener>();
+let activeForegroundGets = 0;
+let batchCompletedGets = 0;
+let batchTotalGets = 0;
+
+function notifyApiLoading() {
+  const snapshot: ApiLoadingState = {
+    pending: activeForegroundGets,
+    completed: batchCompletedGets,
+    total: batchTotalGets,
+  };
+  apiLoadingListeners.forEach((cb) => {
+    try {
+      cb(snapshot);
+    } catch {}
+  });
+}
+
+export function subscribeApiLoading(listener: ApiLoadingListener): () => void {
+  apiLoadingListeners.add(listener);
+  listener({
+    pending: activeForegroundGets,
+    completed: batchCompletedGets,
+    total: batchTotalGets,
+  });
+  return () => {
+    apiLoadingListeners.delete(listener);
+  };
+}
+
+function isSilentBackgroundEndpoint(pathNorm: string): boolean {
+  const lower = pathNorm.toLowerCase();
+  return (
+    lower.includes("/unread-count") ||
+    lower.startsWith("/api/notifications") ||
+    lower.startsWith("/api/auth/me") ||
+    lower.startsWith("/api/health") ||
+    lower.startsWith("/api/referrals/settings") ||
+    lower.startsWith("/api/cms/home-page/top-bar-offers") ||
+    lower.startsWith("/api/settings")
+  );
+}
 
 function getPublicCacheTtl(pathNorm: string): number {
   if (
@@ -16,25 +67,112 @@ function getPublicCacheTtl(pathNorm: string): number {
     pathNorm.startsWith("/api/banners") ||
     pathNorm.startsWith("/api/attributes")
   ) {
-    return 30_000;
+    return 60_000;
   }
   if (pathNorm.startsWith("/api/cms/")) {
-    return 20_000;
+    return 45_000;
   }
   if (pathNorm.startsWith("/api/products")) {
-    return 15_000;
+    return 30_000;
   }
   return 0;
+}
+
+function isStorageCacheable(pathNorm: string): boolean {
+  return (
+    pathNorm === "/api/cms/home-page" ||
+    pathNorm === "/api/cms/home-page/top-bar-offers" ||
+    pathNorm === "/api/banners" ||
+    pathNorm.startsWith("/api/categories") ||
+    pathNorm === "/api/settings" ||
+    pathNorm.startsWith("/api/products/featured")
+  );
+}
+
+function readStorageCache<T>(url: string, maxAgeMs: number): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(`${STORAGE_CACHE_PREFIX}${url}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.ts === "number" && Date.now() - parsed.ts <= maxAgeMs) {
+      return parsed.data as T;
+    }
+  } catch {
+    // Ignore storage quota or parse errors
+  }
+  return null;
+}
+
+function writeStorageCache(url: string, data: unknown) {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(
+      `${STORAGE_CACHE_PREFIX}${url}`,
+      JSON.stringify({ ts: Date.now(), data })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export function clearApiCache(prefix?: string) {
   if (!prefix) {
     clientGetCache.clear();
+    if (typeof window !== "undefined") {
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith(STORAGE_CACHE_PREFIX)) sessionStorage.removeItem(k);
+        }
+      } catch {}
+    }
     return;
   }
   for (const key of clientGetCache.keys()) {
     if (key.includes(prefix)) clientGetCache.delete(key);
   }
+}
+
+async function fetchWithColdStartRetry(
+  url: string,
+  fetchOptions: RequestInit,
+  allowRetry: boolean
+): Promise<Response> {
+  const maxAttempts = allowRetry ? 3 : 1;
+  let lastErr: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 25_000) : null;
+    try {
+      const res = await fetch(url, {
+        ...fetchOptions,
+        signal: fetchOptions.signal || controller?.signal,
+      });
+      if (timeoutId) clearTimeout(timeoutId);
+
+      // Retry transient Render cold-start / proxy / rate-limit errors for idempotent GETs
+      if (
+        allowRetry &&
+        attempt < maxAttempts &&
+        (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504)
+      ) {
+        await new Promise((r) => setTimeout(r, attempt * 650));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      if (timeoutId) clearTimeout(timeoutId);
+      lastErr = err;
+      if (allowRetry && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, attempt * 650));
+        continue;
+      }
+      throw lastErr;
+    }
+  }
+  throw lastErr;
 }
 
 async function request<T>(
@@ -59,7 +197,7 @@ async function request<T>(
     }
   } else if (method !== "GET" && method !== "HEAD") {
     // Invalidate catalog cache after any mutation
-    clientGetCache.clear();
+    clearApiCache();
   }
 
   const token = getToken();
@@ -69,49 +207,97 @@ async function request<T>(
   };
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
 
-  const execFetch = async (): Promise<T> => {
+  const shouldTrackForeground = method === "GET" && !isSilentBackgroundEndpoint(pathNorm);
+
+  const execFetch = async (trackForeground = shouldTrackForeground): Promise<T> => {
+    if (trackForeground) {
+      if (activeForegroundGets === 0) {
+        batchCompletedGets = 0;
+        batchTotalGets = 0;
+      }
+      activeForegroundGets += 1;
+      batchTotalGets += 1;
+      notifyApiLoading();
+    }
     let res: Response;
     try {
-      res = await fetch(url, {
-        ...options,
-        headers,
-        credentials: "include",
-        cache: options.cache || (ttlMs > 0 ? "default" : "no-store"),
-      });
-    } catch (err: any) {
-      console.error(`API Connection Error [${url}]:`, err);
-      throw new Error(`Unable to connect to server at ${base}. Make sure backend is running.`);
-    }
+      try {
+        res = await fetchWithColdStartRetry(
+          url,
+          {
+            ...options,
+            headers,
+            credentials: "include",
+            cache: options.cache || (ttlMs > 0 ? "default" : "no-store"),
+          },
+          method === "GET"
+        );
+      } catch (err: any) {
+        // If network fails transiently on a public read, fall back to recent sessionStorage snapshot if available
+        if (method === "GET" && isStorageCacheable(pathNorm)) {
+          const stale = readStorageCache<T>(url, 10 * 60_000);
+          if (stale) return stale;
+        }
+        console.error(`API Connection Error [${url}]:`, err);
+        throw new Error(`Unable to connect to server at ${base}. Make sure backend is running.`);
+      }
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (res.status === 401 && typeof window !== "undefined") {
-        if (pathNorm.includes("/auth/me")) {
-          localStorage.removeItem("token");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && typeof window !== "undefined") {
+          if (pathNorm.includes("/auth/me")) {
+            localStorage.removeItem("token");
+          }
+        }
+        const err: any = new Error(data.message || res.statusText || "Request failed");
+        err.status = res.status;
+        err.userNotFound = Boolean(data.userNotFound);
+        err.alreadyRegistered = Boolean(data.alreadyRegistered);
+        err.data = data;
+        throw err;
+      }
+      if (method === "GET" && ttlMs > 0) {
+        clientGetCache.set(url, { data, expiresAt: Date.now() + ttlMs });
+        if (isStorageCacheable(pathNorm)) {
+          writeStorageCache(url, data);
         }
       }
-      const err: any = new Error(data.message || res.statusText || "Request failed");
-      err.status = res.status;
-      err.userNotFound = Boolean(data.userNotFound);
-      err.alreadyRegistered = Boolean(data.alreadyRegistered);
-      err.data = data;
-      throw err;
+      return data as T;
+    } finally {
+      if (trackForeground) {
+        activeForegroundGets = Math.max(0, activeForegroundGets - 1);
+        batchCompletedGets = Math.min(batchTotalGets, batchCompletedGets + 1);
+        notifyApiLoading();
+      }
     }
-    if (method === "GET" && ttlMs > 0) {
-      clientGetCache.set(url, { data, expiresAt: Date.now() + ttlMs });
-    }
-    return data as T;
   };
 
   if (method === "GET" && ttlMs > 0) {
-    const promise = execFetch().finally(() => {
+    // Fast Stale-While-Revalidate from sessionStorage for core storefront shell data (instant 0ms return + background refresh)
+    if (isStorageCacheable(pathNorm)) {
+      const storageHit = readStorageCache<T>(url, 3 * 60_000);
+      if (storageHit) {
+        clientGetCache.set(url, { data: storageHit, expiresAt: Date.now() + Math.min(ttlMs, 15_000) });
+        if (!clientInFlightGets.has(url)) {
+          const bgPromise = execFetch(false)
+            .catch(() => storageHit)
+            .finally(() => {
+              clientInFlightGets.delete(url);
+            });
+          clientInFlightGets.set(url, bgPromise);
+        }
+        return storageHit;
+      }
+    }
+
+    const promise = execFetch(shouldTrackForeground).finally(() => {
       clientInFlightGets.delete(url);
     });
     clientInFlightGets.set(url, promise);
     return promise;
   }
 
-  return execFetch();
+  return execFetch(shouldTrackForeground);
 }
 
 // Auth

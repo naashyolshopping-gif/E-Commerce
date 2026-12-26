@@ -4,6 +4,7 @@ import { isR2Configured, uploadToR2, getFileFromR2 } from "../services/cloudflar
 import {
   buildPublicMediaUrl,
   buildPrivateDocumentUrl,
+  getBackendOriginUrl,
   isPrivateDocumentFilename,
   isPrivateDocumentUpload,
   rewritePublicMediaUrl,
@@ -14,10 +15,105 @@ let sharpModulePromise = null;
 async function getSharp() {
   if (!sharpModulePromise) {
     sharpModulePromise = import("sharp")
-      .then((m) => m.default || m)
+      .then((m) => {
+        const s = m.default || m;
+        // Keep libvips memory footprint lean on constrained Render dynos
+        try {
+          if (typeof s.concurrency === "function") s.concurrency(2);
+          if (typeof s.cache === "function") s.cache({ memory: 32, files: 10, items: 50 });
+        } catch (_) {}
+        return s;
+      })
       .catch(() => null);
   }
   return sharpModulePromise;
+}
+
+// ── Bounded LRU cache + in-flight coalescing + concurrency cap for on-the-fly WebP transforms ──
+const MAX_TRANSFORM_CACHE_BYTES = Math.max(
+  5 * 1024 * 1024,
+  Number(process.env.MEDIA_TRANSFORM_CACHE_MB || 32) * 1024 * 1024
+);
+const MAX_CONCURRENT_SHARP = Math.max(1, Number(process.env.MEDIA_SHARP_CONCURRENCY || 3));
+const MAX_SHARP_QUEUE_WAITERS = 10;
+
+const transformCache = new Map(); // key -> { buf, contentType, etag, bytes }
+let transformCacheBytes = 0;
+const inFlightTransforms = new Map(); // key -> Promise<{ buf, contentType, etag } | null>
+let activeSharpJobs = 0;
+const sharpWaitQueue = [];
+
+function getTransformCached(key) {
+  const entry = transformCache.get(key);
+  if (!entry) return null;
+  // Refresh LRU order
+  transformCache.delete(key);
+  transformCache.set(key, entry);
+  return entry;
+}
+
+function setTransformCached(key, entry) {
+  if (!entry || !entry.buf || entry.bytes > 2 * 1024 * 1024) return; // Don't cache >2MB single blobs
+  if (transformCache.has(key)) {
+    transformCacheBytes -= transformCache.get(key).bytes;
+    transformCache.delete(key);
+  }
+  while (transformCacheBytes + entry.bytes > MAX_TRANSFORM_CACHE_BYTES && transformCache.size > 0) {
+    const oldestKey = transformCache.keys().next().value;
+    const oldest = transformCache.get(oldestKey);
+    transformCache.delete(oldestKey);
+    if (oldest) transformCacheBytes -= oldest.bytes;
+  }
+  transformCache.set(key, entry);
+  transformCacheBytes += entry.bytes;
+}
+
+function acquireSharpSlot() {
+  if (activeSharpJobs < MAX_CONCURRENT_SHARP) {
+    activeSharpJobs += 1;
+    return Promise.resolve(true);
+  }
+  if (sharpWaitQueue.length >= MAX_SHARP_QUEUE_WAITERS) {
+    // Queue saturated: gracefully fall back to streaming the original R2 asset immediately
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    sharpWaitQueue.push(resolve);
+  });
+}
+
+function releaseSharpSlot() {
+  if (sharpWaitQueue.length > 0) {
+    const nextResolve = sharpWaitQueue.shift();
+    nextResolve(true);
+  } else {
+    activeSharpJobs = Math.max(0, activeSharpJobs - 1);
+  }
+}
+
+function pipeStreamSafely(readable, res) {
+  if (!readable) {
+    if (!res.headersSent) return res.status(404).json({ message: "File stream unavailable" });
+    return res.end();
+  }
+  const cleanup = () => {
+    try {
+      if (typeof readable.destroy === "function" && !readable.destroyed) {
+        readable.destroy();
+      }
+    } catch (_) {}
+  };
+  readable.on("error", (streamErr) => {
+    console.warn("Media stream error:", streamErr?.message);
+    if (!res.headersSent) {
+      res.status(502).json({ message: "Upstream media stream error" });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+    cleanup();
+  });
+  res.on("close", cleanup);
+  return readable.pipe(res);
 }
 
 const USER_UPLOAD_FOLDERS = new Set(["reviews", "support", "avatars", "returns", "disputes"]);
@@ -151,7 +247,7 @@ export const uploadImage = async (req, res) => {
           const optimized = await sharp(buffer)
             .rotate()
             .resize({ width: 1920, height: 1920, fit: "inside", withoutEnlargement: true })
-            .webp({ quality: 82, effort: 4 })
+            .webp({ quality: 80, effort: 3 })
             .toBuffer();
 
           if (optimized && optimized.length > 0 && optimized.length <= buffer.length * 1.05) {
@@ -191,9 +287,10 @@ export const uploadImage = async (req, res) => {
     }
 
     fs.writeFileSync(path.join(uploadDir, filename), buffer);
+    // Local fallback files live on this backend instance, NOT on media.naashyol.com R2
     const url = isPrivateDoc
       ? buildPrivateDocumentUrl(filename)
-      : buildPublicMediaUrl(filename);
+      : `${getBackendOriginUrl()}/api/upload/file/${filename}`;
 
     return res.status(200).json({
       url,
@@ -223,42 +320,121 @@ async function serveMediaInternal(req, res, { forcePrivate = false } = {}) {
     // Optional on-the-fly responsive resize / WebP conversion for public raster images
     const requestedWidth = !isPrivate ? snapResizeWidth(req.query?.w) : null;
     const requestedWebp = !isPrivate && String(req.query?.fmt || "").toLowerCase() === "webp";
-    const requestedQuality = Math.min(92, Math.max(50, Number(req.query?.q) || 80));
+    const requestedQuality = Math.min(90, Math.max(55, Number(req.query?.q) || 78));
+    const wantsTransform = !isPrivate && Boolean(requestedWidth || requestedWebp);
+    const transformCacheKey = wantsTransform
+      ? `${filename}|w=${requestedWidth || 0}|webp=${requestedWebp ? 1 : 0}|q=${requestedQuality}`
+      : null;
+
+    // 0. Fast-path: Serve already-transformed WebP thumbnail directly from bounded RAM LRU (<2ms)
+    if (transformCacheKey) {
+      const memHit = getTransformCached(transformCacheKey);
+      if (memHit) {
+        if (memHit.etag && req.headers["if-none-match"] === memHit.etag) {
+          setPublicMediaCacheHeaders(res, { etag: memHit.etag });
+          res.setHeader("X-Media-Cache", "HIT-RAM");
+          return res.status(304).end();
+        }
+        setPublicMediaCacheHeaders(res, {
+          contentType: memHit.contentType,
+          etag: memHit.etag,
+          contentLength: memHit.bytes,
+        });
+        res.setHeader("X-Media-Cache", "HIT-RAM");
+        if (req.method === "HEAD") return res.status(200).end();
+        return res.send(memHit.buf);
+      }
+    }
 
     // 1. Try fetching from Cloudflare R2 first
     if (isR2Configured()) {
+      // Coalesce concurrent requests for the same transformed variant so R2 + sharp run only ONCE
+      if (transformCacheKey && inFlightTransforms.has(transformCacheKey)) {
+        const coalesced = await inFlightTransforms.get(transformCacheKey);
+        if (coalesced) {
+          if (coalesced.etag && req.headers["if-none-match"] === coalesced.etag) {
+            setPublicMediaCacheHeaders(res, { etag: coalesced.etag });
+            return res.status(304).end();
+          }
+          setPublicMediaCacheHeaders(res, {
+            contentType: coalesced.contentType,
+            etag: coalesced.etag,
+            contentLength: coalesced.bytes,
+          });
+          res.setHeader("X-Media-Cache", "COALESCED");
+          if (req.method === "HEAD") return res.status(200).end();
+          return res.send(coalesced.buf);
+        }
+      }
+
       const fileData = await getFileFromR2(filename);
       if (fileData && fileData.Body) {
         const sourceMime = String(fileData.ContentType || fallbackMime).toLowerCase();
         const canTransform =
-          !isPrivate &&
-          (requestedWidth || requestedWebp) &&
+          wantsTransform &&
           OPTIMIZABLE_RASTER_MIMES.has(sourceMime);
 
         if (canTransform) {
           const sharp = await getSharp();
           if (sharp) {
-            try {
-              const rawBuf = await streamToBuffer(fileData.Body);
-              let pipeline = sharp(rawBuf).rotate();
-              if (requestedWidth) {
-                pipeline = pipeline.resize({ width: requestedWidth, withoutEnlargement: true });
-              }
-              let outMime = sourceMime;
-              if (requestedWebp || sourceMime === "image/webp") {
-                pipeline = pipeline.webp({ quality: requestedQuality, effort: 4 });
-                outMime = "image/webp";
-              }
-              const outBuf = await pipeline.toBuffer();
-              setPublicMediaCacheHeaders(res, {
-                contentType: outMime,
-                etag: fileData.ETag ? `"${String(fileData.ETag).replace(/"/g, "")}-w${requestedWidth || 0}-${outMime}"` : undefined,
-                contentLength: outBuf.length,
+            const cleanBaseEtag = fileData.ETag ? String(fileData.ETag).replace(/"/g, "") : filename;
+            const outMimeExpected = requestedWebp || sourceMime === "image/webp" ? "image/webp" : sourceMime;
+            const computedEtag = `"${cleanBaseEtag}-w${requestedWidth || 0}-q${requestedQuality}-${outMimeExpected}"`;
+
+            if (req.headers["if-none-match"] === computedEtag) {
+              try { fileData.Body.destroy?.(); } catch (_) {}
+              setPublicMediaCacheHeaders(res, { etag: computedEtag });
+              return res.status(304).end();
+            }
+
+            const slotAcquired = await acquireSharpSlot();
+            if (slotAcquired) {
+              const workPromise = (async () => {
+                try {
+                  const rawBuf = await streamToBuffer(fileData.Body);
+                  let pipeline = sharp(rawBuf).rotate();
+                  if (requestedWidth) {
+                    pipeline = pipeline.resize({ width: requestedWidth, withoutEnlargement: true });
+                  }
+                  let outMime = sourceMime;
+                  if (requestedWebp || sourceMime === "image/webp") {
+                    pipeline = pipeline.webp({ quality: requestedQuality, effort: 2 });
+                    outMime = "image/webp";
+                  }
+                  const outBuf = await pipeline.toBuffer();
+                  const entry = {
+                    buf: outBuf,
+                    contentType: outMime,
+                    etag: computedEtag,
+                    bytes: outBuf.length,
+                  };
+                  setTransformCached(transformCacheKey, entry);
+                  return entry;
+                } catch (transformErr) {
+                  console.warn("Image transform fallback to original:", transformErr?.message);
+                  return null;
+                } finally {
+                  releaseSharpSlot();
+                }
+              })();
+
+              inFlightTransforms.set(transformCacheKey, workPromise);
+              const transformed = await workPromise.finally(() => {
+                inFlightTransforms.delete(transformCacheKey);
               });
-              return res.send(outBuf);
-            } catch (transformErr) {
-              console.warn("Image transform fallback to original:", transformErr?.message);
-              // Re-fetch stream cleanly for original fallback
+
+              if (transformed) {
+                setPublicMediaCacheHeaders(res, {
+                  contentType: transformed.contentType,
+                  etag: transformed.etag,
+                  contentLength: transformed.bytes,
+                });
+                res.setHeader("X-Media-Cache", "MISS-TRANSFORM");
+                if (req.method === "HEAD") return res.status(200).end();
+                return res.send(transformed.buf);
+              }
+
+              // Re-fetch stream cleanly for original fallback if sharp failed
               const origRetry = await getFileFromR2(filename);
               if (origRetry && origRetry.Body) {
                 setPublicMediaCacheHeaders(res, {
@@ -266,7 +442,11 @@ async function serveMediaInternal(req, res, { forcePrivate = false } = {}) {
                   etag: origRetry.ETag,
                   contentLength: origRetry.ContentLength,
                 });
-                return origRetry.Body.pipe(res);
+                if (req.method === "HEAD") {
+                  try { origRetry.Body.destroy?.(); } catch (_) {}
+                  return res.status(200).end();
+                }
+                return pipeStreamSafely(origRetry.Body, res);
               }
             }
           }
@@ -279,6 +459,7 @@ async function serveMediaInternal(req, res, { forcePrivate = false } = {}) {
           });
         } else {
           if (fileData.ETag && req.headers["if-none-match"] === fileData.ETag) {
+            try { fileData.Body.destroy?.(); } catch (_) {}
             setPublicMediaCacheHeaders(res, { etag: fileData.ETag });
             return res.status(304).end();
           }
@@ -289,7 +470,11 @@ async function serveMediaInternal(req, res, { forcePrivate = false } = {}) {
           });
         }
 
-        return fileData.Body.pipe(res);
+        if (req.method === "HEAD") {
+          try { fileData.Body.destroy?.(); } catch (_) {}
+          return res.status(200).end();
+        }
+        return pipeStreamSafely(fileData.Body, res);
       }
     }
 
