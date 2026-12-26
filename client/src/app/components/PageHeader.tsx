@@ -16,7 +16,7 @@ export function PageHeader({ title, subtitle, showSearch = true }: PageHeaderPro
 
   return (
     <div className="bg-card border-b border-border sticky top-[140px] md:top-[132px] z-40">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex-1">
             <h1 className="text-2xl md:text-3xl font-bold text-foreground">

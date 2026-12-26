@@ -100,7 +100,7 @@ export function ShippingInfoPage() {
     <div className="min-h-screen bg-muted dark:bg-transparent">
       {/* Header */}
       <div className="bg-background dark:bg-card/40 border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-12">
           <div className="flex items-center gap-3 mb-4">
             <div className="size-12 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg flex items-center justify-center shrink-0">
               <Truck className="size-6 text-white" />
@@ -119,7 +119,7 @@ export function ShippingInfoPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-12">
         {/* Editable Highlight Banner (CMS-managed) */}
         {(() => {
           const showBanner = cmsPage ? cmsPage.showBanner !== false : true;

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import ReactDOM from "react-dom";
 import { toast } from "sonner";
-import { cmsAPI, uploadAPI } from "../services/api";
+import { cmsAPI, uploadAPI, categoriesAPI } from "../services/api";
 
 
 import { Power, PowerOff } from "lucide-react";
@@ -207,7 +207,7 @@ const StatusBadge = ({ status = "active" }) => (
 );
 
 // ---- CONTEXT MENU ----
-const CtxMenu = ({ pos, onClose, onDelete }) => {
+const CtxMenu = ({ pos, onClose, onEdit, onDelete }) => {
   if (!pos) return null;
   return ReactDOM.createPortal(
     <div
@@ -225,6 +225,9 @@ const CtxMenu = ({ pos, onClose, onDelete }) => {
         border: '1px solid #f0f0f0',
       }}
     >
+      <button className="mc-ctx-item" onClick={onEdit}>
+        <span style={{ color: '#f97316' }}><EditIcon /></span> Edit
+      </button>
       <button className="mc-ctx-item danger" onClick={onDelete}>
         <span style={{ color: '#ef4444' }}><DeleteIcon /></span> Delete
       </button>
@@ -234,7 +237,7 @@ const CtxMenu = ({ pos, onClose, onDelete }) => {
 };
 
 // Dots button
-const DotsBtn = ({ adId, ctxAnchor, setCtxAnchor, onDelete, isTbl = false }) => {
+const DotsBtn = ({ adId, ctxAnchor, setCtxAnchor, onEdit, onDelete, isTbl = false }) => {
   const isOpen = ctxAnchor?.id === adId;
   const cls = isTbl ? 'mc-tbl-icon' : 'mc-btn-icon';
   const btnRef = useRef(null);
@@ -262,13 +265,20 @@ const DotsBtn = ({ adId, ctxAnchor, setCtxAnchor, onDelete, isTbl = false }) => 
       >
         <DotsIcon size={isTbl ? 15 : 16} />
       </button>
-      {isOpen && <CtxMenu pos={ctxAnchor?.pos} onClose={() => setCtxAnchor(null)} onDelete={() => { setCtxAnchor(null); onDelete(adId); }} />}
+      {isOpen && (
+        <CtxMenu
+          pos={ctxAnchor?.pos}
+          onClose={() => setCtxAnchor(null)}
+          onEdit={() => { setCtxAnchor(null); onEdit(adId); }}
+          onDelete={() => { setCtxAnchor(null); onDelete(adId); }}
+        />
+      )}
     </div>
   );
 };
 
 // Ad Card Grid
-const AdCard = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnchor, onDelete }) => (
+const AdCard = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnchor, onEdit, onDelete }) => (
   <div className="mc-ad-card">
     <div className="mc-ad-card-img">
       <img src={ad.img} alt={ad.title} onError={(e) => { e.target.style.background = '#e5e7eb'; e.target.src = ''; }} />
@@ -280,7 +290,10 @@ const AdCard = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnchor
     </div>
     <div className="mc-ad-card-body">
       <div className="mc-ad-card-title">{ad.title}</div>
-      <div className="mc-ad-card-product">{ad.product}</div>
+      <div className="mc-ad-card-product">
+        {ad.placementLabel}
+        {ad.deviceLabel ? ` • ${ad.deviceLabel}` : ""}
+      </div>
       <div className="mc-ad-card-desc">{ad.desc}</div>
       <div className="mc-ad-stats">
         <div><div className="mc-s-label">Impressions</div><div className="mc-s-val">{fmt(ad.impressions)}</div></div>
@@ -298,26 +311,26 @@ const AdCard = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnchor
         >
           {ad.status !== 'active' ? <PowerOff size={16} /> : <Power size={16} />}
         </button>
-        <DotsBtn adId={ad.id} ctxAnchor={ctxAnchor} setCtxAnchor={setCtxAnchor} onDelete={onDelete} />
+        <DotsBtn adId={ad.id} ctxAnchor={ctxAnchor} setCtxAnchor={setCtxAnchor} onEdit={onEdit} onDelete={onDelete} />
       </div>
     </div>
   </div>
 );
 
 // Table Row
-const TableRow = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnchor, onDelete }) => (
+const TableRow = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnchor, onEdit, onDelete }) => (
   <tr>
     <td>
       <div className="mc-td-product">
         <img className="mc-td-thumb" src={ad.img} alt={ad.title} onError={(e) => { e.target.style.background = '#e5e7eb'; e.target.src = ''; }} />
         <div>
           <div className="mc-td-name">{ad.title}</div>
-          <div className="mc-td-sub">{ad.product}</div>
+          <div className="mc-td-sub">{ad.deviceLabel || ad.product}</div>
         </div>
       </div>
     </td>
     <td><span className={`mc-badge ${ad.type}`}>{ad.type === 'card' ? 'Card' : 'Popup'}</span></td>
-    <td>{ad.placement}</td>
+    <td>{ad.placementLabel}</td>
     <td style={{ fontSize: 12, color: '#888' }}>{ad.durationLine1 || 'Ongoing'}</td>
     <td>{fmt(ad.impressions)}</td>
     <td className="mc-td-clicks">{fmt(ad.clicks)}</td>
@@ -332,7 +345,7 @@ const TableRow = ({ ad, onPreview, mutedIds, onToggleMute, ctxAnchor, setCtxAnch
         >
           {ad.status !== 'active' ? <PowerOff size={15} /> : <Power size={15} />}
         </button>
-        <DotsBtn adId={ad.id} ctxAnchor={ctxAnchor} setCtxAnchor={setCtxAnchor} onDelete={onDelete} isTbl={true} />
+        <DotsBtn adId={ad.id} ctxAnchor={ctxAnchor} setCtxAnchor={setCtxAnchor} onEdit={onEdit} onDelete={onDelete} isTbl={true} />
       </div>
     </td>
   </tr>
@@ -361,8 +374,8 @@ const PreviewModal = ({ ad, onClose }) => {
           </div>
         </div>
         <div className="mc-preview-meta">
-          <div><div className="mc-pm-label">Placement</div><div className="mc-pm-val">{ad.placement}</div></div>
-          <div><div className="mc-pm-label">Duration</div><div className="mc-pm-val" style={{ fontSize: 11 }}>{ad.durationLine1 || 'Active'}</div></div>
+          <div><div className="mc-pm-label">Placement</div><div className="mc-pm-val">{ad.placementLabel || ad.placement}</div></div>
+          <div><div className="mc-pm-label">Devices</div><div className="mc-pm-val" style={{ fontSize: 11 }}>{ad.deviceLabel || 'All Devices'}</div></div>
           <div><div className="mc-pm-label">CTR</div><div className="mc-pm-val orange">5.2%</div></div>
           <div><div className="mc-pm-label">Status</div><div className="mc-pm-val">{ad.status}</div></div>
         </div>
@@ -371,83 +384,282 @@ const PreviewModal = ({ ad, onClose }) => {
   );
 };
 
-// Create Campaign Modal
-const CreateModal = ({ onClose, onSuccess }) => {
-  const [adType, setAdType] = useState('card');
-  const [title, setTitle] = useState('');
-  const [desc, setDesc] = useState('');
-  const [cta, setCta] = useState('Shop Now');
-  const [link, setLink] = useState('');
-  const [placement, setPlacement] = useState('Homepage Hero');
-  const [image, setImage] = useState('');
+// Create / Edit Campaign Modal
+const CampaignModal = ({ initialAd = null, liveCategories = [], onClose, onSuccess }) => {
+  const isEditing = Boolean(initialAd);
+  const [adType, setAdType] = useState(initialAd?.type || 'card');
+  const [title, setTitle] = useState(initialAd?.title || '');
+  const [desc, setDesc] = useState(initialAd?.rawSubtitle || '');
+  const [cta, setCta] = useState(initialAd?.cta || 'Shop Now');
+  const [link, setLink] = useState(initialAd?.link || '');
+
+  const inferInitialTargetPage = () => {
+    if (initialAd?.targetPage) return initialAd.targetPage;
+    const pos = String(initialAd?.placement || "").toLowerCase();
+    if (pos.includes("category")) return "category";
+    if (pos.includes("product grid")) return "product_grid";
+    return "homepage";
+  };
+
+  const [targetPage, setTargetPage] = useState(inferInitialTargetPage);
+  const [targetCategoryId, setTargetCategoryId] = useState(
+    initialAd?.targetCategoryId || ""
+  );
+  const [popupTrigger, setPopupTrigger] = useState(
+    initialAd?.type === "popup" && initialAd?.placement
+      ? initialAd.placement
+      : "Homepage - Immediate / On Load"
+  );
+  const [image, setImage] = useState(initialAd?.desktopImage || '');
+  const [mobileImage, setMobileImage] = useState(initialAd?.mobileImage || '');
   const [uploading, setUploading] = useState(false);
+  const [uploadingMobile, setUploadingMobile] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const uploadBannerFile = async (file) => {
+    if (!file.type || !file.type.startsWith("image/")) {
+      throw new Error("Please select a valid image file (PNG, JPG, WebP)");
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error("Image size must be 5MB or less");
+    }
+    try {
+      const res = await uploadAPI.uploadFile(file);
+      if (res?.url) return res.url;
+    } catch {
+      // Fallback to base64 upload endpoint if multipart fails
+    }
+    const fallbackRes = await uploadAPI.uploadImage(file);
+    if (!fallbackRes?.url) {
+      throw new Error("Upload succeeded without an image URL");
+    }
+    return fallbackRes.url;
+  };
 
   const handleImageChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     try {
       setUploading(true);
-      const res = await uploadAPI.uploadImage(file);
-      setImage(res.url);
-      toast.success("Image uploaded successfully");
+      const url = await uploadBannerFile(file);
+      setImage(url);
+      toast.success("Desktop image uploaded successfully");
     } catch (err) {
-      toast.error("Image upload failed: " + err.message);
+      toast.error("Desktop image upload failed: " + err.message);
     } finally {
       setUploading(false);
     }
   };
 
+  const handleMobileImageChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      setUploadingMobile(true);
+      const url = await uploadBannerFile(file);
+      setMobileImage(url);
+      toast.success("Mobile image uploaded successfully");
+    } catch (err) {
+      toast.error("Mobile image upload failed: " + err.message);
+    } finally {
+      setUploadingMobile(false);
+    }
+  };
+
   const handleSubmit = async () => {
-    if (!title || !image) {
-      toast.error("Title and Image are required");
+    if (!title.trim()) {
+      toast.error("Ad Title is required");
       return;
     }
+    if (!image && !mobileImage) {
+      toast.error("Please upload at least one image (Desktop or Mobile)");
+      return;
+    }
+    if (uploading || uploadingMobile) {
+      toast.info("Please wait for the image upload to finish");
+      return;
+    }
+
+    const selectedCat = liveCategories.find(
+      (c) => String(c._id) === String(targetCategoryId)
+    );
+
+    const resolvedPosition =
+      adType === "popup"
+        ? popupTrigger
+        : targetPage === "category"
+        ? "Category Page"
+        : targetPage === "product_grid"
+        ? "Product Grid"
+        : "Homepage Hero";
+
+    const payload = {
+      title: title.trim(),
+      subtitle: desc,
+      image: image || "",
+      mobileImage: mobileImage || "",
+      ctaText: cta || "Shop Now",
+      linkText: cta || "Shop Now",
+      link: link || "/",
+      position: resolvedPosition,
+      targetPage,
+      targetCategory: targetPage === "category" ? (selectedCat?._id || null) : null,
+      targetCategoryName: targetPage === "category" ? (selectedCat?.name || "") : "",
+      type: adType,
+      isActive: isEditing ? initialAd.status === "active" : true,
+    };
+
     try {
-      await cmsAPI.createBanner({
-        title,
-        subtitle: desc,
-        image,
-        ctaText: cta,
-        link: link || "/",
-        position: placement,
-        type: adType,
-        isActive: true,
-      });
-      toast.success("Campaign created successfully");
+      setSubmitting(true);
+      if (isEditing) {
+        await cmsAPI.updateBanner(initialAd.id, payload);
+        toast.success("Campaign updated successfully");
+      } else {
+        await cmsAPI.createBanner(payload);
+        toast.success("Campaign created successfully");
+      }
       onSuccess();
     } catch (err) {
-      toast.error("Failed to create campaign: " + err.message);
+      toast.error(`Failed to ${isEditing ? "update" : "create"} campaign: ` + err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <div className="mc-modal-overlay" onClick={onClose}>
-      <div className="mc-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+      <div className="mc-modal" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
         <button className="mc-modal-close" onClick={onClose}>×</button>
-        <div className="mc-modal-title">Create Ad Campaign</div>
-        <div className="mc-modal-sub">Create a new product advertisement for cards or popups</div>
+        <div className="mc-modal-title">{isEditing ? "Edit Ad Campaign" : "Create Ad Campaign"}</div>
+        <div className="mc-modal-sub">
+          {isEditing
+            ? "Update placement, target category, and desktop/mobile creatives"
+            : "Create a new product advertisement for carousels or popups"}
+        </div>
+
         <div className="mc-form-section">
           <label className="mc-form-label">Ad Type</label>
           <div className="mc-ad-type-grid">
-            <button className={`mc-ad-type-btn${adType === 'card' ? ' selected' : ''}`} onClick={() => setAdType('card')}>
+            <button type="button" className={`mc-ad-type-btn${adType === 'card' ? ' selected' : ''}`} onClick={() => setAdType('card')}>
               <div className="mc-at-icon orange"><CardAdIcon /></div>
-              <div className="mc-at-title">Card Ad</div>
-              <div className="mc-at-desc">Display as product cards in various placements</div>
+              <div className="mc-at-title">Card / Carousel Ad</div>
+              <div className="mc-at-desc">Display in Homepage Hero, Category Page, or Product Grid</div>
             </button>
-            <button className={`mc-ad-type-btn${adType === 'popup' ? ' selected' : ''}`} onClick={() => setAdType('popup')}>
+            <button type="button" className={`mc-ad-type-btn${adType === 'popup' ? ' selected' : ''}`} onClick={() => setAdType('popup')}>
               <div className="mc-at-icon gray"><PopupAdIcon /></div>
               <div className="mc-at-title">Popup Ad</div>
-              <div className="mc-at-desc">Show as modal popups with trigger conditions</div>
+              <div className="mc-at-desc">Show as modal popup or corner float on selected page</div>
             </button>
           </div>
         </div>
 
+        {/* WHERE TO SHOW + LIVE CATEGORY TARGETING */}
         <div className="mc-form-section">
-          <label className="mc-form-label">Campaign Image *</label>
-          <input type="file" accept="image/*" onChange={handleImageChange} className="mc-form-input" />
-          {uploading && <span style={{ fontSize: 12, color: "#f97316" }}>Uploading image...</span>}
+          <label className="mc-form-label">Where to Show *</label>
+          <select
+            className="mc-form-select"
+            value={targetPage}
+            onChange={(e) => {
+              setTargetPage(e.target.value);
+              if (e.target.value !== "category") {
+                setTargetCategoryId("");
+              }
+            }}
+          >
+            <option value="homepage">
+              {adType === "card" ? "Homepage Hero Carousel" : "Homepage"}
+            </option>
+            <option value="category">Category Page (Choose Live Category)</option>
+            {adType === "card" && (
+              <option value="product_grid">Product Grid / All Categories Page</option>
+            )}
+          </select>
+        </div>
+
+        {targetPage === "category" && (
+          <div className="mc-form-section" style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: 12 }}>
+            <label className="mc-form-label" style={{ color: "#9a3412" }}>
+              Select Live Category Page *
+            </label>
+            <select
+              className="mc-form-select"
+              value={targetCategoryId}
+              onChange={(e) => setTargetCategoryId(e.target.value)}
+            >
+              <option value="">All Live Category Pages</option>
+              {liveCategories.map((cat) => (
+                <option key={cat._id} value={cat._id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+            <div style={{ fontSize: 11, color: "#9a3412", marginTop: 6 }}>
+              {liveCategories.length === 0
+                ? "No active live categories found yet."
+                : `Showing ${liveCategories.length} live active ${liveCategories.length === 1 ? "category" : "categories"} from your store.`}
+            </div>
+          </div>
+        )}
+
+        {adType === "popup" && (
+          <div className="mc-form-section">
+            <label className="mc-form-label">Popup Trigger Condition</label>
+            <select className="mc-form-select" value={popupTrigger} onChange={e => setPopupTrigger(e.target.value)}>
+              <option value="Homepage - Immediate / On Load">Immediate / On Load (after 2s)</option>
+              <option value="Homepage - Scroll 40% (Mid Page)">Scroll 40% (Mid Page)</option>
+              <option value="Homepage - Scroll 80% (Bottom Page)">Scroll 80% (Bottom Page)</option>
+              <option value="Bottom Corner Float">Bottom Corner Float (Non-blocking)</option>
+            </select>
+          </div>
+        )}
+
+        {/* DESKTOP IMAGE UPLOAD */}
+        <div className="mc-form-section">
+          <label className="mc-form-label">
+            Desktop / Default Image {mobileImage ? "(Optional — leave empty for Mobile-only)" : "*"}
+          </label>
+          <input type="file" accept="image/*" onChange={handleImageChange} className="mc-form-input" disabled={uploading} />
+          <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+            Shown on laptops &amp; desktops (and also on mobile if no Mobile Image is uploaded). Max 5MB.
+          </div>
+          {uploading && <span style={{ fontSize: 12, color: "#f97316", fontWeight: 600 }}>Uploading desktop image...</span>}
           {image && (
-            <img src={image} alt="Preview" style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: 8, marginTop: 8 }} />
+            <div style={{ position: "relative", marginTop: 8 }}>
+              <img src={image} alt="Desktop Preview" style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: 8 }} />
+              <button
+                type="button"
+                onClick={() => setImage("")}
+                style={{ position: "absolute", top: 6, right: 6, background: "rgba(0,0,0,0.7)", color: "#fff", border: "none", borderRadius: 6, padding: "2px 8px", fontSize: 11, cursor: "pointer" }}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* MOBILE IMAGE UPLOAD */}
+        <div className="mc-form-section">
+          <label className="mc-form-label">
+            Mobile Banner Image {image ? "(Optional — overrides Desktop image on phones)" : "*"}
+          </label>
+          <input type="file" accept="image/*" onChange={handleMobileImageChange} className="mc-form-input" disabled={uploadingMobile} />
+          <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+            Upload a vertical/square image (800×1000 or 1080×1080) for mobile phones. Leave Desktop empty to show ONLY on mobile. Max 5MB.
+          </div>
+          {uploadingMobile && <span style={{ fontSize: 12, color: "#f97316", fontWeight: 600 }}>Uploading mobile image...</span>}
+          {mobileImage && (
+            <div style={{ position: "relative", marginTop: 8 }}>
+              <img src={mobileImage} alt="Mobile Preview" style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: 8 }} />
+              <button
+                type="button"
+                onClick={() => setMobileImage("")}
+                style={{ position: "absolute", top: 6, right: 6, background: "rgba(0,0,0,0.7)", color: "#fff", border: "none", borderRadius: 6, padding: "2px 8px", fontSize: 11, cursor: "pointer" }}
+              >
+                Remove
+              </button>
+            </div>
           )}
         </div>
 
@@ -469,29 +681,24 @@ const CreateModal = ({ onClose, onSuccess }) => {
           <label className="mc-form-label">CTA Link</label>
           <input className="mc-form-input" value={link} onChange={e => setLink(e.target.value)} placeholder="/products/..." />
         </div>
-        <div className="mc-form-section">
-          <label className="mc-form-label">Placement & Trigger</label>
-          <select className="mc-form-select" value={placement} onChange={e => setPlacement(e.target.value)}>
-            {adType === "popup" ? (
-              <>
-                <option value="Homepage - Immediate / On Load">Homepage - Immediate / On Load (after 2s)</option>
-                <option value="Homepage - Scroll 40% (Mid Page)">Homepage - Scroll 40% (Mid Page)</option>
-                <option value="Homepage - Scroll 80% (Bottom Page)">Homepage - Scroll 80% (Bottom Page)</option>
-                <option value="Homepage - Exit Intent">Homepage - Exit Intent</option>
-                <option value="Bottom Corner Float">Bottom Corner Float (Non-blocking)</option>
-              </>
-            ) : (
-              <>
-                <option>Homepage Hero</option>
-                <option>Category Page</option>
-                <option>Product Grid</option>
-              </>
-            )}
-          </select>
-        </div>
+
         <div className="mc-form-actions">
-          <button className="mc-btn-cancel" onClick={onClose}>Cancel</button>
-          <button className="mc-btn-submit" onClick={handleSubmit}>Create Campaign</button>
+          <button type="button" className="mc-btn-cancel" onClick={onClose}>Cancel</button>
+          <button
+            type="button"
+            className="mc-btn-submit"
+            onClick={handleSubmit}
+            disabled={uploading || uploadingMobile || submitting}
+            style={{ opacity: (uploading || uploadingMobile || submitting) ? 0.6 : 1 }}
+          >
+            {uploading || uploadingMobile
+              ? "Uploading Image..."
+              : submitting
+              ? "Saving..."
+              : isEditing
+              ? "Save Changes"
+              : "Create Campaign"}
+          </button>
         </div>
       </div>
     </div>
@@ -501,11 +708,13 @@ const CreateModal = ({ onClose, onSuccess }) => {
 // MAIN COMPONENT
 export default function MarketingCampaigns() {
   const [adsData, setAdsData] = useState([]);
+  const [liveCategories, setLiveCategories] = useState([]);
   const [view, setView] = useState('grid');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [previewId, setPreviewId] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingAd, setEditingAd] = useState(null);
   const [mutedIds, setMutedIds] = useState([]);
   const [ctxAnchor, setCtxAnchor] = useState(null);
 
@@ -513,28 +722,78 @@ export default function MarketingCampaigns() {
     cmsAPI.getBanners()
       .then((res) => {
         const banners = Array.isArray(res) ? res : (res.banners || []);
-        const mapped = banners.map((b) => ({
-          id: b._id,
-          title: b.title || "Ad Campaign",
-          desc: b.subtitle || "Promotional Banner",
-          img: b.image || "/placeholder.jpg",
-          type: b.type || "card",
-          status: b.isActive ? "active" : "paused",
-          placement: b.position || "Homepage Hero",
-          product: b.linkText || b.ctaText || "Shop Now",
-          impressions: b.impressions || 0,
-          clicks: b.clicks || 0,
-          conv: Math.round((b.clicks || 0) * 0.08),
-          durationLine1: "Ongoing",
-          cta: b.linkText || b.ctaText || "Shop Now",
-        }));
+        const mapped = banners.map((b) => {
+          const resolvedCatName = b.targetCategory?.name || b.targetCategoryName || "";
+          const resolvedCatId = b.targetCategory?._id || (typeof b.targetCategory === "string" ? b.targetCategory : "");
+          const resolvedTargetPage = b.targetPage || (
+            String(b.position || "").toLowerCase().includes("category")
+              ? "category"
+              : String(b.position || "").toLowerCase().includes("product grid")
+              ? "product_grid"
+              : "homepage"
+          );
+
+          const placementLabel =
+            resolvedTargetPage === "category"
+              ? `Category Page${resolvedCatName ? ` (${resolvedCatName})` : " (All)"}`
+              : resolvedTargetPage === "product_grid"
+              ? "Product Grid"
+              : b.position || "Homepage Hero";
+
+          const deviceLabel =
+            b.image && b.mobileImage
+              ? "Desktop + Mobile"
+              : b.mobileImage && !b.image
+              ? "Mobile Only"
+              : "All Devices";
+
+          return {
+            id: b._id,
+            title: b.title || "Ad Campaign",
+            desc: b.subtitle || "Promotional Banner",
+            rawSubtitle: b.subtitle || "",
+            img: b.image || b.mobileImage || "/placeholder.jpg",
+            desktopImage: b.image || "",
+            mobileImage: b.mobileImage || "",
+            link: b.link || "/",
+            type: b.type || "card",
+            status: b.isActive ? "active" : "paused",
+            placement: b.position || "Homepage Hero",
+            placementLabel,
+            deviceLabel,
+            targetPage: resolvedTargetPage,
+            targetCategoryId: resolvedCatId,
+            targetCategoryName: resolvedCatName,
+            product: b.linkText || b.ctaText || "Shop Now",
+            impressions: b.impressions || 0,
+            clicks: b.clicks || 0,
+            conv: Math.round((b.clicks || 0) * 0.08),
+            durationLine1: "Ongoing",
+            cta: b.linkText || b.ctaText || "Shop Now",
+          };
+        });
         setAdsData(mapped);
       })
       .catch((err) => console.error("Error loading marketing banners:", err));
   };
 
+  const loadLiveCategories = () => {
+    categoriesAPI
+      .getAll()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+        setLiveCategories(
+          list.filter(
+            (c) => c && c.isActive !== false && c.status !== "disabled" && c.status !== "inactive"
+          )
+        );
+      })
+      .catch((err) => console.error("Error loading live categories:", err));
+  };
+
   useEffect(() => {
     loadAds();
+    loadLiveCategories();
   }, []);
 
   const totalImpressions = adsData.reduce((s, a) => s + (a.impressions || 0), 0);
@@ -588,7 +847,7 @@ export default function MarketingCampaigns() {
             <h1>Marketing Campaigns</h1>
             <p>Create and manage product ads - cards and popups</p>
           </div>
-          <button className="mc-btn-create" onClick={() => setShowCreate(true)}>
+          <button className="mc-btn-create" onClick={() => { loadLiveCategories(); setShowCreate(true); }}>
             <PlusIcon /> Create Ad Campaign
           </button>
         </div>
@@ -685,6 +944,7 @@ export default function MarketingCampaigns() {
                 onToggleMute={toggleMute}
                 ctxAnchor={ctxAnchor}
                 setCtxAnchor={setCtxAnchor}
+                onEdit={(id) => setEditingAd(adsData.find((a) => a.id === id) || null)}
                 onDelete={handleDelete}
               />
             ))}
@@ -723,6 +983,7 @@ export default function MarketingCampaigns() {
                       onToggleMute={toggleMute}
                       ctxAnchor={ctxAnchor}
                       setCtxAnchor={setCtxAnchor}
+                      onEdit={(id) => setEditingAd(adsData.find((a) => a.id === id) || null)}
                       onDelete={handleDelete}
                     />
                   ))}
@@ -739,9 +1000,18 @@ export default function MarketingCampaigns() {
       {/* MODALS */}
       {previewId && <PreviewModal ad={previewAd} onClose={() => setPreviewId(null)} />}
       {showCreate && (
-        <CreateModal
+        <CampaignModal
+          liveCategories={liveCategories}
           onClose={() => setShowCreate(false)}
           onSuccess={() => { setShowCreate(false); loadAds(); }}
+        />
+      )}
+      {editingAd && (
+        <CampaignModal
+          initialAd={editingAd}
+          liveCategories={liveCategories}
+          onClose={() => setEditingAd(null)}
+          onSuccess={() => { setEditingAd(null); loadAds(); }}
         />
       )}
     </div>

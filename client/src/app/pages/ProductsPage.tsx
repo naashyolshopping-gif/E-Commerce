@@ -16,6 +16,7 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { StarRating, formatRating } from "../components/StarRating";
+import { Pagination } from "../components/Pagination";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
@@ -54,13 +55,19 @@ export function ProductsPage() {
   const [dbCategories, setDbCategories] = useState<any[]>([]);
   const [gridBanners, setGridBanners] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchPage, setSearchPage] = useState(1);
+  const SEARCH_ITEMS_PER_PAGE = 20;
   const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
 
   useEffect(() => {
+    setSearchPage(1);
+  }, [searchParam]);
+
+  useEffect(() => {
     setLoading(true);
     Promise.all([
-      productsApi.list({ limit: 100 }).catch(() => ({ products: [] })),
+      productsApi.list({ limit: 500 }).catch(() => ({ products: [] })),
       categoriesApi.list(true).catch(() => []),
       bannersApi.list().catch(() => []),
     ])
@@ -86,7 +93,10 @@ export function ProductsPage() {
             bannersRes.filter(
               (b: any) =>
                 b.isActive !== false &&
-                (b.position === "Product Grid" || b.placement === "Product Grid")
+                b.type !== "popup" &&
+                (b.targetPage === "product_grid" ||
+                  b.position === "Product Grid" ||
+                  b.placement === "Product Grid")
             )
           );
         }
@@ -197,41 +207,41 @@ export function ProductsPage() {
           />
         </Link>
 
-        <div className="p-3">
+        <div className="p-3 sm:p-4">
           {product.category && !product.category.match(/^[0-9a-fA-F]{24}$/) && (
-            <Badge variant="outline" className="mb-1 text-[9px] text-muted-foreground border-border">
+            <Badge variant="outline" className="mb-1.5 text-xs text-muted-foreground border-border">
               {product.category}
             </Badge>
           )}
-          <h3 className="font-semibold text-xs text-foreground mb-1.5 line-clamp-2 leading-tight">
+          <h3 className="font-semibold text-sm sm:text-base text-foreground mb-1.5 line-clamp-2 leading-snug min-h-[2.4rem]">
             <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
               {product.name}
             </Link>
           </h3>
-          <div className="flex items-center gap-1 mb-2">
-            <StarRating rating={product.rating} starClassName="size-2.5 sm:size-3" />
-            <span className="text-[10px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 mb-2">
+            <StarRating rating={product.rating} starClassName="size-3.5" />
+            <span className="text-xs sm:text-sm text-muted-foreground">
               {formatRating(product.rating)} ({product.reviewsCount || 0})
             </span>
           </div>
           <div className="flex flex-wrap items-baseline gap-1.5 mb-2">
             {product.originalPrice && product.originalPrice > product.price && (
-              <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+              <span className="text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                 ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
               </span>
             )}
             {product.originalPrice && product.originalPrice > product.price && (
-              <span className="text-[11px] text-muted-foreground line-through">AED {product.originalPrice}</span>
+              <span className="text-xs sm:text-sm text-muted-foreground line-through">AED {product.originalPrice}</span>
             )}
-            <span className="text-sm font-extrabold text-foreground">AED {product.price}</span>
+            <span className="text-base sm:text-lg font-extrabold text-foreground">AED {product.price}</span>
           </div>
         </div>
       </div>
 
-      <div className="p-3 pt-0">
+      <div className="p-3 sm:p-4 pt-0">
         <div className="grid grid-cols-2 gap-1.5">
           <Button
-            className="w-full bg-[var(--primary-color)] hover:bg-orange-600 h-7 text-[11px] border-0 text-white font-semibold px-1 truncate"
+            className="w-full bg-[var(--primary-color)] hover:bg-orange-600 h-8 sm:h-9 text-xs sm:text-sm border-0 text-white font-semibold px-1.5 truncate rounded-lg"
             disabled={!product.inStock}
             onClick={async (e) => {
               e.preventDefault();
@@ -255,7 +265,7 @@ export function ProductsPage() {
             {product.inStock ? "Add to Cart" : "Out of Stock"}
           </Button>
           <Button
-            className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 text-[11px] font-bold border-0 px-2 shadow-sm inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
+            className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-8 sm:h-9 text-xs sm:text-sm font-bold border-0 px-2 shadow-sm inline-flex items-center justify-center text-center leading-none whitespace-nowrap rounded-lg"
             disabled={!product.inStock}
             onClick={async (e) => {
               e.preventDefault();
@@ -292,7 +302,7 @@ export function ProductsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-background dark:bg-transparent relative overflow-hidden">
+    <div className="min-h-screen bg-background dark:bg-transparent relative w-full">
       {/* Ambient background gradients */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         <div className="absolute -top-40 -left-40 w-96 h-96 bg-gradient-to-br from-orange-500/25 via-red-500/15 to-pink-500/10 rounded-full blur-3xl"></div>
@@ -303,18 +313,26 @@ export function ProductsPage() {
       <div className="relative z-10">
         {/* Header Bar */}
         <div className="glass-navbar border-b border-border/60">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-foreground tracking-tight mb-2">
-              All Categories
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground">
-              Explore all available categories, subcategories, and top-rated customer favorites
-            </p>
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-foreground tracking-tight mb-2">
+                All Categories
+              </h1>
+              <p className="text-sm sm:text-base text-muted-foreground">
+                Explore all available categories, subcategories, and top-rated customer favorites
+              </p>
+            </div>
+            <Link href="/all-products">
+              <Button className="bg-[var(--primary-color)] hover:bg-orange-600 text-white rounded-full px-6 h-10 text-sm font-bold border-0 shadow-md">
+                View All Products
+                <ArrowRight className="size-4 ml-1.5" />
+              </Button>
+            </Link>
           </div>
         </div>
 
         {/* Content Container */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12">
           {loading ? (
             <div className="space-y-12 animate-pulse">
               {[1, 2, 3].map((i) => (
@@ -370,9 +388,23 @@ export function ProductsPage() {
                   </Link>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-                  {searchResults.map((product, idx) => renderProductCard(product, idx))}
-                </div>
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
+                    {searchResults
+                      .slice(
+                        (searchPage - 1) * SEARCH_ITEMS_PER_PAGE,
+                        searchPage * SEARCH_ITEMS_PER_PAGE
+                      )
+                      .map((product, idx) => renderProductCard(product, idx))}
+                  </div>
+                  <Pagination
+                    currentPage={searchPage}
+                    totalItems={searchResults.length}
+                    itemsPerPage={SEARCH_ITEMS_PER_PAGE}
+                    onPageChange={setSearchPage}
+                    itemLabel="results"
+                  />
+                </>
               )}
             </div>
           ) : (
@@ -383,7 +415,7 @@ export function ProductsPage() {
                 <div className="mb-8 rounded-3xl overflow-hidden border border-border shadow-md bg-card">
                   <div className="relative aspect-[21/9] sm:aspect-[4/1] w-full overflow-hidden">
                     <ImageWithFallback
-                      src={gridBanners[0].image}
+                      src={gridBanners[0].image || gridBanners[0].mobileImage}
                       alt={gridBanners[0].title || "Special Promotion"}
                       className="w-full h-full object-cover"
                     />

@@ -1,6 +1,7 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { vendorsAPI, productsAPI, ordersAPI, categoriesAPI, warehousesAPI, inventoryAPI, uploadAPI } from "../services/api";
+import { resolvePrivateDocUrl } from "../utils/mediaUrl";
 import { useRealtimeVendor } from "../context/SocketContext";
 import { toast } from "sonner";
 import { downloadCSV } from "../utils/exportCSV";
@@ -1494,7 +1495,10 @@ export default function VendorDetail({ initialTab }) {
     }
     setUploadingDoc(true);
     try {
-      const uploadRes = await uploadAPI.uploadFile(uploadFile);
+      const uploadRes = await uploadAPI.uploadFile(uploadFile, {
+        isPrivate: true,
+        folder: "vendor-docs",
+      });
       const fileUrl = uploadRes?.url;
       if (!fileUrl) {
         throw new Error("Upload did not return a file URL");
@@ -1526,15 +1530,7 @@ export default function VendorDetail({ initialTab }) {
     }
   };
 
-  const resolveDocUrl = (url) => {
-    if (!url) return "";
-    const backendBase = (import.meta.env.VITE_BACKEND_URL || import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
-    if (url.includes("localhost:5000") || url.includes("127.0.0.1:5000")) {
-      return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
-    }
-    if (url.startsWith("/")) return `${backendBase}${url}`;
-    return url;
-  };
+  const resolveDocUrl = (url) => resolvePrivateDocUrl(url);
 
   const handleDownloadDoc = async (doc) => {
     const fileUrl = resolveDocUrl(doc?.url);

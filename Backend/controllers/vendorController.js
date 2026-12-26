@@ -30,7 +30,12 @@ import {
 
 // Helper to compute live sales from orders and product count
 const enrichVendorsWithSalesAndProducts = async (vendors) => {
-  const orders = await Order.find({ orderStatus: { $ne: "cancelled" } }).select("items").lean();
+  const [orders, products, inventories] = await Promise.all([
+    Order.find({ orderStatus: { $ne: "cancelled" } }).select("items").lean(),
+    Product.find().select("variants vendor brand inventory").lean(),
+    Inventory.find().select("brand vendor product isAddedToProducts sku").lean().catch(() => []),
+  ]);
+
   const salesMap = {};
   for (const order of orders) {
     for (const item of (order.items || [])) {
@@ -54,13 +59,6 @@ const enrichVendorsWithSalesAndProducts = async (vendors) => {
       }
     }
   }
-
-  const products = await Product.find().select("variants vendor brand inventory").lean();
-  let inventories = [];
-  try {
-    const InventoryModel = (await import("../models/Inventory.js")).default;
-    inventories = await InventoryModel.find().select("brand vendor product isAddedToProducts sku").lean();
-  } catch (_) {}
 
   const productCountMap = {};
   for (const p of products) {
@@ -157,6 +155,7 @@ export const registerVendor = async (req, res) => {
       address,
     });
 
+    cacheService.invalidateVendor(vendor._id);
     res.status(201).json({ message: "Vendor registered successfully.", vendor });
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });
@@ -223,13 +222,22 @@ export const updateMyVendorProfile = async (req, res) => {
  */
 export const getAllApprovedVendors = async (req, res) => {
   try {
-    const { status } = req.query;
-    const filter = status ? { approvalStatus: status } : {};
-    const vendors = await Vendor.find(filter)
-      .populate("owner", "name email")
-      .sort({ createdAt: -1 });
+    const statusKey = req.query.status ? String(req.query.status).trim().toLowerCase() : "all";
+    const { value: enriched, cacheStatus } = await cacheService.getOrSet(
+      "vendor_list",
+      `approved:${statusKey}`,
+      async () => {
+        const filter = req.query.status ? { approvalStatus: req.query.status } : {};
+        const vendors = await Vendor.find(filter)
+          .populate("owner", "name email")
+          .sort({ createdAt: -1 })
+          .lean();
+        return enrichVendorsWithSalesAndProducts(vendors);
+      },
+      45000
+    );
 
-    const enriched = await enrichVendorsWithSalesAndProducts(vendors);
+    res.setHeader("X-Cache", cacheStatus);
     res.status(200).json(enriched);
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });
@@ -243,17 +251,23 @@ export const getAllApprovedVendors = async (req, res) => {
  */
 export const getVendorDropdown = async (req, res) => {
   try {
-    const { status } = req.query;
-    const filter = status ? { approvalStatus: status } : { approvalStatus: "approved" };
+    const statusKey = req.query.status ? String(req.query.status).trim().toLowerCase() : "approved";
+    const { value: payload, cacheStatus } = await cacheService.getOrSet(
+      "vendor_list",
+      `dropdown:${statusKey}`,
+      async () => {
+        const filter = req.query.status ? { approvalStatus: req.query.status } : { approvalStatus: "approved" };
+        const vendors = await Vendor.find(filter)
+          .select("_id storeName email phone approvalStatus")
+          .sort({ storeName: 1 })
+          .lean();
+        return { count: vendors.length, vendors };
+      },
+      60000
+    );
 
-    const vendors = await Vendor.find(filter)
-      .select("_id storeName email phone approvalStatus")
-      .sort({ storeName: 1 });
-
-    res.status(200).json({
-      count: vendors.length,
-      vendors,
-    });
+    res.setHeader("X-Cache", cacheStatus);
+    res.status(200).json(payload);
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });
   }
@@ -325,6 +339,7 @@ export const adminCreateVendor = async (req, res) => {
       approvalStatus: "approved",
     });
 
+    cacheService.invalidateVendor(vendor._id);
     res.status(201).json({ message: "Vendor created successfully.", vendor });
   } catch (error) {
     console.error("Admin create vendor error:", error);
@@ -405,6 +420,7 @@ export const adminUpdateVendor = async (req, res) => {
       });
     }
 
+    cacheService.invalidateVendor(vendor._id);
     res.status(200).json({ message: "Vendor updated successfully.", vendor });
   } catch (error) {
     console.error("Admin update vendor error:", error);
@@ -442,13 +458,23 @@ export const getVendorById = async (req, res) => {
 export const adminGetAllVendors = async (req, res) => {
   try {
     const { status } = req.query; // optional filter: ?status=pending
-    const filter = status ? { approvalStatus: status } : {};
+    const statusKey = status ? String(status).trim().toLowerCase() : "all";
 
-    const vendors = await Vendor.find(filter)
-      .populate("owner", "name email")
-      .sort({ createdAt: -1 });
+    const { value: enriched, cacheStatus } = await cacheService.getOrSet(
+      "vendor_list",
+      `admin_all:${statusKey}`,
+      async () => {
+        const filter = status ? { approvalStatus: status } : {};
+        const vendors = await Vendor.find(filter)
+          .populate("owner", "name email")
+          .sort({ createdAt: -1 })
+          .lean();
+        return enrichVendorsWithSalesAndProducts(vendors);
+      },
+      45000
+    );
 
-    const enriched = await enrichVendorsWithSalesAndProducts(vendors);
+    res.setHeader("X-Cache", cacheStatus);
     res.status(200).json(enriched);
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });
@@ -483,6 +509,7 @@ export const adminUpdateApprovalStatus = async (req, res) => {
       return res.status(404).json({ message: "Vendor not found." });
     }
 
+    cacheService.invalidateVendor(vendor._id);
     res.status(200).json({ message: `Vendor ${status}.`, vendor });
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });
@@ -501,6 +528,7 @@ export const adminDeleteVendor = async (req, res) => {
       return res.status(404).json({ message: "Vendor not found." });
     }
 
+    cacheService.invalidateVendor(vendor._id);
     res.status(200).json({ message: "Vendor deleted successfully." });
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });
@@ -530,6 +558,7 @@ export const adminUpdateRevenue = async (req, res) => {
       return res.status(404).json({ message: "Vendor not found." });
     }
 
+    cacheService.invalidateVendor(vendor._id);
     res.status(200).json({ message: "Revenue updated.", vendor });
   } catch (error) {
     res.status(500).json({ message: "Server error.", error: error.message });

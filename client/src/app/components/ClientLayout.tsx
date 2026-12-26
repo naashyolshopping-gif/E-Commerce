@@ -91,13 +91,13 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-clip">
+    <div className="min-h-screen flex flex-col w-full">
       <Suspense fallback={null}>
         <ReferralParamCapture />
       </Suspense>
       {/* Header - always visible */}
       <Header />
-      <main className="flex-1 pb-20 md:pb-0">
+      <main className="flex-1 pb-24 md:pb-0">
         {children}
       </main>
       {/* Footer - On mobile (<md), only displayed on /account page per specification */}
@@ -116,7 +116,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
           href={`https://wa.me/${whatsappNumber}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="fixed bottom-[84px] md:bottom-6 right-4 md:right-6 z-40 bg-[#25D366] hover:bg-[#1ebe5d] text-white size-13 md:size-14 rounded-full shadow-lg shadow-[#25D366]/30 hover:shadow-2xl transition-all duration-300 hover:scale-110 flex items-center justify-center group active:scale-95"
+          className="fixed bottom-[98px] md:bottom-6 right-4 md:right-6 z-40 bg-[#25D366] hover:bg-[#1ebe5d] text-white size-13 md:size-14 rounded-full shadow-lg shadow-[#25D366]/30 hover:shadow-2xl transition-all duration-300 hover:scale-110 flex items-center justify-center group active:scale-95"
           aria-label="Contact us on WhatsApp"
           title="Chat with us on WhatsApp"
         >

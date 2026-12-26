@@ -2,6 +2,7 @@ import asyncHandler from "express-async-handler";
 import crypto from "crypto";
 import User from "../models/User.js";
 import Referral from "../models/Referral.js";
+import { rewritePublicMediaUrl } from "../utils/mediaUrl.js";
 import Coupon from "../models/Coupon.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
@@ -468,13 +469,9 @@ export const getReferralStats = asyncHandler(async (req, res) => {
     (r) => r.type !== "product" || r.rewardGranted !== false
   );
 
-  const backendBase = (process.env.BACKEND_URL || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
   const normalizeProductImg = (img) => {
     if (!img || typeof img !== "string") return "";
-    if (img.includes("localhost:5000") || img.includes("127.0.0.1:5000")) {
-      return img.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
-    }
-    return img;
+    return rewritePublicMediaUrl(img);
   };
 
   res.json({

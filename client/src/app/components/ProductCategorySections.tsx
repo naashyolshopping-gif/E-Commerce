@@ -123,7 +123,7 @@ export function ProductCategorySections() {
     <>
       {/* Electronics Products */}
       <section className="py-12 bg-background">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-3xl font-bold text-foreground">
               Electronics Products
@@ -158,7 +158,7 @@ export function ProductCategorySections() {
 
       {/* Fashion Products */}
       <section className="py-12 bg-gradient-to-b from-pink-50 to-white dark:from-gray-900 dark:to-gray-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-3xl font-bold text-foreground">
               Fashion Products
@@ -193,7 +193,7 @@ export function ProductCategorySections() {
 
       {/* Home & Garden Products */}
       <section className="py-12 bg-background">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-3xl font-bold text-foreground">
               Home & Garden
@@ -228,7 +228,7 @@ export function ProductCategorySections() {
 
       {/* Sports Products */}
       <section className="py-12 bg-gradient-to-b from-orange-50 to-white dark:from-gray-900 dark:to-gray-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-3xl font-bold text-foreground">
               Sports Products
@@ -263,7 +263,7 @@ export function ProductCategorySections() {
 
       {/* Beauty Products */}
       <section className="py-12 bg-background">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-3xl font-bold text-foreground">
               Beauty Products
@@ -298,7 +298,7 @@ export function ProductCategorySections() {
 
       {/* Books */}
       <section className="py-12 bg-gradient-to-b from-amber-50 to-white dark:from-gray-900 dark:to-gray-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-3xl font-bold text-foreground">
               Books

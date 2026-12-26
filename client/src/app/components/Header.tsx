@@ -28,6 +28,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { CartDrawer } from "./CartDrawer";
 import { useTheme } from "../contexts/ThemeContext";
 import { categoriesApi, homePageApi } from "@/services/api";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 const logoImage = "/logo.png";
 
@@ -43,8 +44,19 @@ export function Header() {
   const [hoveredCatSlug, setHoveredCatSlug] = useState<string | null>(null);
   const [mobileExpandedCat, setMobileExpandedCat] = useState<string | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const exploreRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 12);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   useEffect(() => {
     const el = headerRef.current;
@@ -154,106 +166,140 @@ export function Header() {
   const isCheckoutPage = pathname?.startsWith("/checkout") ?? false;
 
   return (
-    <header ref={headerRef} className="sticky top-0 z-50 w-full border-b glass-navbar shadow-lg">
-      {/* Top Bar (hidden on mobile checkout to keep checkout header compact) */}
+    <header ref={headerRef} className="sticky top-0 z-50 w-full transition-shadow duration-200">
+      {/* Top Promo Bar (hidden on mobile checkout to keep checkout header compact) */}
       {isTopBarActive && topBarOffers.length > 0 && (
         <div
           className={`bg-gradient-to-r from-[var(--primary-color)] via-orange-500 to-orange-600 text-white overflow-hidden ${
             isCheckoutPage ? "hidden md:block" : ""
           }`}
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-8 sm:h-9 md:h-10 text-xs sm:text-sm font-medium">
-
-              <div className="flex-1 overflow-hidden pr-2">
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-10">
+            <div className="flex items-center justify-between gap-3 sm:gap-6 h-9 sm:h-10 text-xs sm:text-sm font-medium">
+              {/* Left Promo Message */}
+              <div className="min-w-0 flex-1 overflow-hidden">
                 <p
                   key={currentPromoIndex}
-                  className="animate-[slideIn_0.5s_ease-in-out] truncate text-[11px] sm:text-xs md:text-sm"
+                  className="animate-[slideIn_0.5s_ease-in-out] truncate text-xs sm:text-sm font-semibold tracking-wide"
                 >
                   {topBarOffers[currentPromoIndex] || topBarOffers[0]}
                 </p>
               </div>
 
-              <p className="shrink-0 text-white/90 text-[11px] sm:text-xs md:text-sm">
-                {supportText}
-              </p>
-
+              {/* Right Promo / Support Text with Smooth Scroll Movement */}
+              {supportText && (
+                <div className="promo-marquee-container shrink-0 w-[44%] sm:w-[42%] md:w-[40%] max-w-[460px]">
+                  <div className="promo-marquee-track text-white/95 text-xs sm:text-sm font-semibold">
+                    <span className="inline-flex items-center pr-10">
+                      {supportText}
+                    </span>
+                    <span className="inline-flex items-center pr-10" aria-hidden="true">
+                      {supportText}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Main Header */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-14 sm:h-16 md:h-20 gap-2 sm:gap-4">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2 flex-shrink-0">
-            <img
-              src={logoImage}
-              alt="NAASHYOL"
-              className="h-7 xs:h-8 sm:h-10 md:h-12 w-auto object-contain dark:brightness-0 dark:invert"
-            />
-          </Link>
-
-          {/* Search Bar - Desktop */}
-          <div className="flex-1 max-w-2xl hidden md:block">
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-5 text-muted-foreground pointer-events-none" />
-              <Input
-                type="search"
-                placeholder="Search products, brands, and categories..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-11 pr-4 h-12 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground"
+      {/* Main Header — Solid non-transparent bar on desktop and mobile */}
+      <div className="w-full bg-white dark:bg-[#0b0f17] border-b border-border/80 shadow-xs">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-10">
+          <div className="flex items-center justify-between h-14 sm:h-16 md:h-[74px] gap-2 sm:gap-4 lg:gap-6">
+            {/* Logo */}
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <img
+                src={logoImage}
+                alt="NAASHYOL"
+                className="h-9 sm:h-10 md:h-12 w-auto object-contain dark:brightness-0 dark:invert"
               />
-            </form>
-          </div>
+            </Link>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-1 sm:gap-1.5">
-            {/* Theme Toggle - Visible on BOTH Desktop and Mobile */}
-            <div className="flex items-center">
-              <ThemeToggle />
+            {/* Mobile Inline Search Bar — Single row beside Logo & Theme Toggle, compact & fully rounded */}
+            {!isCheckoutPage && (
+              <div className="flex-1 min-w-0 max-w-[175px] sm:max-w-[250px] ml-auto md:hidden">
+                <form onSubmit={handleSearchSubmit} className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+                  <Input
+                    type="search"
+                    placeholder="Search..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-9 pr-3 h-9 bg-muted/60 border-border/80 text-foreground placeholder:text-muted-foreground rounded-full text-[16px] leading-none focus-visible:ring-1 focus-visible:ring-[var(--primary-color)]"
+                    style={{
+                      fontSize: "16px",
+                      WebkitUserSelect: "text",
+                      userSelect: "text",
+                      touchAction: "manipulation",
+                    }}
+                    autoComplete="off"
+                  />
+                </form>
+              </div>
+            )}
+
+            {/* Search Bar - Desktop (Compact & Fully Rounded to keep focus on Logo) */}
+            <div className="w-full max-w-[300px] lg:max-w-[360px] hidden md:block">
+              <form onSubmit={handleSearchSubmit} className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+                <Input
+                  type="search"
+                  placeholder="Search products..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10 pr-4 h-10 bg-muted/55 border-border/80 text-foreground placeholder:text-muted-foreground rounded-full text-sm focus-visible:ring-2 focus-visible:ring-[var(--primary-color)]/40 focus-visible:border-[var(--primary-color)]"
+                />
+              </form>
             </div>
 
-            {/* Wishlist - Hidden on mobile */}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="relative hover:bg-muted text-foreground hidden md:flex"
-              asChild
-            >
-              <Link href="/wishlist">
-                <Heart className="size-5 text-muted-foreground hover:text-foreground" />
-                {wishlistCount > 0 && (
+            {/* Action Buttons */}
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              {/* Theme Toggle - Properly aligned on BOTH Desktop and Mobile */}
+              <div className="flex items-center justify-center">
+                <ThemeToggle />
+              </div>
+
+              {/* Wishlist - Hidden on mobile */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative hover:bg-muted text-foreground hidden md:flex rounded-full"
+                asChild
+              >
+                <Link href="/wishlist" aria-label="Wishlist">
+                  <Heart className="size-5 text-foreground/80 hover:text-foreground" />
+                  {wishlistCount > 0 && (
+                    <Badge
+                      className="absolute -top-1 -right-1 size-5 flex items-center justify-center p-0 bg-[var(--primary-color)] hover:bg-[var(--primary-color)] text-inverse text-xs font-bold"
+                    >
+                      {wishlistCount}
+                    </Badge>
+                  )}
+                </Link>
+              </Button>
+
+              {/* Cart - Hidden on mobile */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative hover:bg-muted text-foreground hidden md:flex rounded-full"
+                onClick={openDrawer}
+                aria-label="Shopping Cart"
+              >
+                <ShoppingCart className="size-5 text-foreground/80 hover:text-foreground transition-colors" />
+                {cartItemsCount > 0 && (
                   <Badge
                     className="absolute -top-1 -right-1 size-5 flex items-center justify-center p-0 bg-[var(--primary-color)] hover:bg-[var(--primary-color)] text-inverse text-xs font-bold"
                   >
-                    {wishlistCount}
+                    {cartItemsCount}
                   </Badge>
                 )}
-              </Link>
-            </Button>
+              </Button>
 
-            {/* Cart - Hidden on mobile */}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="relative hover:bg-muted text-foreground hidden md:flex"
-              onClick={openDrawer}
-            >
-              <ShoppingCart className="size-5 text-muted-foreground hover:text-foreground transition-colors" />
-              {cartItemsCount > 0 && (
-                <Badge
-                  className="absolute -top-1 -right-1 size-5 flex items-center justify-center p-0 bg-[var(--primary-color)] hover:bg-[var(--primary-color)] text-inverse text-xs font-bold"
-                >
-                  {cartItemsCount}
-                </Badge>
-              )}
-            </Button>
-
-            {/* User Menu - Hidden on mobile */}
-            <div className="hidden md:block">
+              {/* User Menu - Hidden on mobile */}
+              <div className="hidden md:block">
               {user ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -315,7 +361,7 @@ export function Header() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : (
-                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground font-medium" asChild>
+                <Button variant="ghost" size="sm" className="text-foreground hover:text-[var(--primary-color)] font-semibold text-sm px-3 rounded-full" asChild>
                   <Link href="/login">Login</Link>
                 </Button>
               )}
@@ -579,39 +625,39 @@ export function Header() {
               </SheetContent>
             </Sheet>
             )}
+            </div>
           </div>
         </div>
-
-        {/* Mobile Search Bar - Below logo on mobile only (hidden on checkout for focused UX) */}
-        {!isCheckoutPage && (
-          <div className="md:hidden pb-3 pt-1">
-            <form onSubmit={handleSearchSubmit} className="relative mb-2">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-5 text-muted-foreground pointer-events-none" />
-              <Input
-                type="search"
-                placeholder="Search products, brands..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-11 pr-4 h-10 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground rounded-full touch-manipulation text-xs"
-                style={{
-                  WebkitUserSelect: 'text',
-                  userSelect: 'text',
-                  touchAction: 'manipulation',
-                }}
-                autoComplete="off"
-              />
-            </form>
-          </div>
-        )}
       </div>
 
-      {/* Categories Navigation */}
-      <div className="border-t border-border bg-background/95 backdrop-blur hidden md:block relative z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex items-center gap-3 lg:gap-5 xl:gap-6 h-12 overflow-visible">
+      {/* Categories Navigation — Translucent glass when scrolled */}
+      <div
+        className={`hidden md:block relative z-40 border-b transition-all duration-300 ${
+          isScrolled
+            ? "bg-white/65 dark:bg-[#0b0f17]/65 backdrop-blur-md border-border/50 shadow-sm"
+            : "bg-white/95 dark:bg-[#0b0f17]/95 border-border/80"
+        }`}
+      >
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
+          <nav className="flex items-center gap-4 lg:gap-6 xl:gap-7 h-12 overflow-visible">
+            <Link
+              href="/all-products"
+              className={`text-[15px] font-bold transition-colors py-3 whitespace-nowrap shrink-0 ${
+                pathname === "/all-products"
+                  ? "text-[var(--primary-color)]"
+                  : "text-foreground hover:text-[var(--primary-color)]"
+              }`}
+            >
+              All Products
+            </Link>
+
             <Link
               href="/products"
-              className="text-sm font-semibold text-foreground hover:text-[var(--primary-color)] transition-colors py-3 whitespace-nowrap shrink-0"
+              className={`text-[15px] font-semibold transition-colors py-3 whitespace-nowrap shrink-0 ${
+                pathname === "/products"
+                  ? "text-[var(--primary-color)]"
+                  : "text-foreground/85 hover:text-[var(--primary-color)]"
+              }`}
             >
               All Categories
             </Link>
@@ -638,12 +684,14 @@ export function Header() {
                 >
                   <Link
                     href={catTarget}
-                    className="flex items-center gap-1.5 text-sm font-medium text-foreground/85 hover:text-[var(--primary-color)] transition-colors whitespace-nowrap"
+                    className="flex items-center gap-1.5 text-[15px] font-medium text-foreground/90 hover:text-[var(--primary-color)] transition-colors whitespace-nowrap"
                   >
                     {cat.image ? (
                       <img
-                        src={cat.image}
+                        src={resolveMediaUrl(cat.image)}
                         alt={cat.name}
+                        loading="lazy"
+                        decoding="async"
                         className="size-5 rounded-md object-cover shrink-0 border border-border/60"
                       />
                     ) : (
@@ -736,10 +784,10 @@ export function Header() {
               <button
                 type="button"
                 onClick={() => setExploreOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-bold transition-all cursor-pointer ${
                   exploreOpen
                     ? "bg-[var(--primary-color)] text-white shadow-md shadow-orange-500/25"
-                    : "text-[var(--primary-color)] hover:bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/40 hover:border-[var(--primary-color)]"
+                    : "text-[var(--primary-color)] hover:bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/45 hover:border-[var(--primary-color)]"
                 }`}
                 aria-expanded={exploreOpen}
                 aria-label="Explore Categories"

@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Button } from "./ui/button";
 import { bannersApi } from "@/services/api";
+import { resolveMediaUrl, buildResponsiveMediaSrcSet } from "@/utils/mediaUrl";
 
 export interface HeroSlide {
   id: string;
@@ -49,8 +50,16 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
 
   if (!slides || slides.length === 0) return null;
 
+  const activeSlideHasMobileImage = Boolean(slides[currentSlide]?.mobileImage);
+
   return (
-    <div className="relative w-full h-[260px] xs:h-[320px] sm:h-[400px] md:h-[480px] lg:h-[560px] xl:h-[600px] overflow-hidden group select-none">
+    <div
+      className={`relative w-full overflow-hidden group select-none ${
+        activeSlideHasMobileImage
+          ? "aspect-[4/5] sm:aspect-auto sm:h-[420px] md:h-[520px] lg:h-[600px] xl:h-[660px]"
+          : "h-[230px] xs:h-[270px] sm:h-[420px] md:h-[520px] lg:h-[600px] xl:h-[660px]"
+      }`}
+    >
       {/* Slides */}
       <div className="relative w-full h-full">
         {slides.map((slide, index) => (
@@ -66,9 +75,15 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
           >
             {slide.mobileImage ? (
               <picture className="w-full h-full">
-                <source media="(max-width: 640px)" srcSet={slide.mobileImage} />
+                <source
+                  media="(max-width: 640px)"
+                  srcSet={buildResponsiveMediaSrcSet(resolveMediaUrl(slide.mobileImage)) || resolveMediaUrl(slide.mobileImage)}
+                  sizes="100vw"
+                />
                 <img
-                  src={slide.image}
+                  src={resolveMediaUrl(slide.image)}
+                  srcSet={buildResponsiveMediaSrcSet(resolveMediaUrl(slide.image))}
+                  sizes="100vw"
                   alt={slide.title || `Slide ${index + 1}`}
                   className="w-full h-full object-cover object-center"
                   loading={index === 0 ? "eager" : "lazy"}
@@ -77,7 +92,9 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
               </picture>
             ) : (
               <img
-                src={slide.image}
+                src={resolveMediaUrl(slide.image)}
+                srcSet={buildResponsiveMediaSrcSet(resolveMediaUrl(slide.image))}
+                sizes="100vw"
                 alt={slide.title || `Slide ${index + 1}`}
                 className="w-full h-full object-cover object-center"
                 loading={index === 0 ? "eager" : "lazy"}
@@ -105,13 +122,13 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
                   }`}
                 >
                   {slide.title && (
-                    <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-5xl lg:text-6xl font-extrabold text-white mb-1.5 sm:mb-2 md:mb-4 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] leading-tight line-clamp-2 sm:line-clamp-3">
+                    <h2 className="text-2xl xs:text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-white mb-2 sm:mb-3 md:mb-4 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] leading-tight line-clamp-2 sm:line-clamp-3">
                       {slide.title}
                     </h2>
                   )}
                   {slide.description && (
                     <p
-                      className={`text-xs xs:text-sm sm:text-base md:text-lg lg:text-xl text-white/95 font-medium mb-3 sm:mb-4 md:mb-6 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] line-clamp-2 sm:line-clamp-3 max-w-lg ${
+                      className={`text-sm sm:text-base md:text-lg lg:text-xl text-white/95 font-medium mb-3.5 sm:mb-5 md:mb-6 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] line-clamp-2 sm:line-clamp-3 max-w-xl ${
                         slide.textPosition === "center" || !slide.textPosition ? "mx-auto" : ""
                       }`}
                     >
@@ -121,7 +138,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000 }: HeroCarouselPr
                   {slide.buttonText && slide.buttonLink && (
                     <Button
                       size="sm"
-                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-xs sm:text-sm md:text-base font-bold h-8 sm:h-10 md:h-12 lg:h-14 px-3.5 sm:px-5 md:px-7 rounded-xl shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
+                      className="bg-gradient-to-r from-[var(--primary-color)] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-sm sm:text-base md:text-lg font-bold h-10 sm:h-11 md:h-12 lg:h-14 px-5 sm:px-6 md:px-8 rounded-full shadow-xl hover:shadow-2xl transition-all hover:scale-105 active:scale-95 touch-manipulation"
                       style={{
                         WebkitTapHighlightColor: 'transparent',
                         touchAction: 'manipulation',

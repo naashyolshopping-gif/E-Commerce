@@ -1,3 +1,5 @@
+import { adminQueryClient } from "../lib/queryClient";
+
 const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL.replace(/\/$/, "")}/api` : "https://naashyol-backend.onrender.com/api";
 
 /** Retrieve stored JWT */
@@ -10,39 +12,23 @@ export const setToken = (token) => {
   localStorage.removeItem("adminLoggedOut");
 };
 
-/** Remove JWT (logout) */
+/** Remove JWT (logout) and isolate cached admin data */
 export const clearToken = () => {
   localStorage.removeItem("token");
   localStorage.removeItem("adminToken");
   localStorage.setItem("adminLoggedOut", "true");
+  clearAdminApiCache();
+  try {
+    adminQueryClient.clear();
+  } catch {
+    /* ignore */
+  }
 };
 
-/** Auto-authenticate admin if no token is found in localStorage */
-let authPromise = null;
+/** Return currently stored admin token without hardcoded fallback credentials */
 export const ensureAdminToken = async () => {
   if (localStorage.getItem("adminLoggedOut") === "true") return null;
-  const existing = getToken();
-  if (existing) return existing;
-  if (!authPromise) {
-    authPromise = fetch(`${BASE_URL}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "admin@naashyol.com", password: "admin123password" }),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.token) {
-          setToken(data.token);
-          return data.token;
-        }
-        return null;
-      })
-      .catch(() => null)
-      .finally(() => {
-        authPromise = null;
-      });
-  }
-  return authPromise;
+  return getToken();
 };
 
 /** Build headers, injecting Authorization when a token exists */
@@ -53,33 +39,175 @@ const buildHeaders = (extra = {}) => {
   return headers;
 };
 
-// Short-TTL GET cache + in-flight deduplication (cleared immediately on any mutation)
+// Stale-While-Revalidate (SWR) GET cache + universal in-flight deduplication + targeted invalidation
+const MAX_ADMIN_CACHE_ENTRIES = 200;
 const adminGetCache = new Map();
 const adminInFlightGets = new Map();
 
-const getAdminCacheTtl = (path) => {
+/**
+ * Returns { freshMs, staleMs } for safe read-heavy admin GET endpoints,
+ * or null for sensitive/transactional endpoints (orders, payments, customers, auth, shipping, vendor financial ledgers).
+ * Note: ALL GET endpoints still benefit from simultaneous in-flight deduplication (prevents React StrictMode double-fetches).
+ */
+const getAdminCachePolicy = (path) => {
+  const cleanPath = String(path || "").split("?")[0];
+
+  // Never cache sensitive/transactional/live-financial endpoints
   if (
-    path.startsWith("/categories") ||
-    path.startsWith("/settings") ||
-    path.startsWith("/warehouses") ||
-    path.startsWith("/banners")
+    cleanPath.startsWith("/auth") ||
+    cleanPath.startsWith("/orders") ||
+    cleanPath.startsWith("/payments") ||
+    cleanPath.startsWith("/transactions") ||
+    cleanPath.startsWith("/users") ||
+    cleanPath.startsWith("/returns") ||
+    cleanPath.startsWith("/support-tickets") ||
+    cleanPath.startsWith("/admin/shipping") ||
+    cleanPath.startsWith("/cache") ||
+    /^\/vendor\/[^/]+\/(payments|reconciliation|purchase-history)/.test(cleanPath)
   ) {
-    return 15_000;
+    return null;
   }
+
+  // Semi-static catalog, config, CMS & lookup endpoints
   if (
-    path.startsWith("/dashboard/admin") ||
-    path.startsWith("/notifications/admin") ||
-    path.startsWith("/products") ||
-    path.startsWith("/inventory") ||
-    path.startsWith("/vendor/admin/all")
+    cleanPath.startsWith("/categories") ||
+    cleanPath.startsWith("/attributes") ||
+    cleanPath.startsWith("/settings") ||
+    cleanPath.startsWith("/warehouses") ||
+    cleanPath.startsWith("/banners") ||
+    cleanPath.startsWith("/cms") ||
+    cleanPath.startsWith("/coupons") ||
+    cleanPath.startsWith("/reviews") ||
+    cleanPath === "/referrals/settings" ||
+    cleanPath === "/vendor/dropdown"
   ) {
-    return 8_000;
+    return { freshMs: 60_000, staleMs: 5 * 60_000 };
   }
-  return 0;
+
+  // Dynamic admin listings & dashboard summaries (fast SWR)
+  if (
+    cleanPath.startsWith("/dashboard/admin") ||
+    cleanPath.startsWith("/products") ||
+    cleanPath.startsWith("/inventory") ||
+    cleanPath === "/vendor" ||
+    cleanPath === "/vendor/admin/all" ||
+    cleanPath.startsWith("/referrals") ||
+    cleanPath.startsWith("/notifications/admin")
+  ) {
+    return { freshMs: 25_000, staleMs: 2 * 60_000 };
+  }
+
+  return null;
 };
 
-export const clearAdminApiCache = () => {
+const setAdminCacheEntry = (path, data, policy) => {
+  if (!policy) return;
+  if (adminGetCache.has(path)) {
+    adminGetCache.delete(path);
+  } else if (adminGetCache.size >= MAX_ADMIN_CACHE_ENTRIES) {
+    const oldestKey = adminGetCache.keys().next().value;
+    if (oldestKey !== undefined) adminGetCache.delete(oldestKey);
+  }
+  const now = Date.now();
+  adminGetCache.set(path, {
+    data,
+    freshUntil: now + policy.freshMs,
+    staleUntil: now + policy.staleMs,
+  });
+};
+
+export const invalidateAdminCachePrefixes = (prefixes = []) => {
+  if (!Array.isArray(prefixes) || prefixes.length === 0) {
+    adminGetCache.clear();
+    return;
+  }
+  for (const key of adminGetCache.keys()) {
+    if (prefixes.some((prefix) => key.startsWith(prefix))) {
+      adminGetCache.delete(key);
+    }
+  }
+};
+
+const invalidateAdminCacheForMutation = (path) => {
+  const clean = String(path || "").split("?")[0];
+  if (clean.startsWith("/notifications")) {
+    invalidateAdminCachePrefixes(["/notifications"]);
+    return;
+  }
+  if (clean.startsWith("/cms")) {
+    invalidateAdminCachePrefixes(["/cms", "/banners"]);
+    return;
+  }
+  if (clean.startsWith("/banners")) {
+    invalidateAdminCachePrefixes(["/banners", "/cms"]);
+    return;
+  }
+  if (clean.startsWith("/categories") || clean.startsWith("/attributes")) {
+    invalidateAdminCachePrefixes(["/categories", "/attributes", "/products", "/cms"]);
+    return;
+  }
+  if (clean.startsWith("/settings")) {
+    invalidateAdminCachePrefixes(["/settings", "/referrals/settings"]);
+    return;
+  }
+  if (clean.startsWith("/coupons")) {
+    invalidateAdminCachePrefixes(["/coupons"]);
+    return;
+  }
+  if (clean.startsWith("/reviews")) {
+    invalidateAdminCachePrefixes(["/reviews", "/products"]);
+    return;
+  }
+  if (clean.startsWith("/referrals")) {
+    invalidateAdminCachePrefixes(["/referrals", "/coupons"]);
+    return;
+  }
+  if (clean.startsWith("/warehouses")) {
+    invalidateAdminCachePrefixes(["/warehouses", "/inventory", "/dashboard"]);
+    return;
+  }
+  if (clean.startsWith("/vendor")) {
+    invalidateAdminCachePrefixes(["/vendor", "/inventory", "/products", "/dashboard"]);
+    return;
+  }
+  if (clean.startsWith("/inventory") || clean.startsWith("/vendor-stock")) {
+    invalidateAdminCachePrefixes(["/inventory", "/products", "/vendor", "/warehouses", "/dashboard"]);
+    return;
+  }
+  if (clean.startsWith("/products")) {
+    invalidateAdminCachePrefixes(["/products", "/inventory", "/vendor", "/categories", "/dashboard", "/cms"]);
+    return;
+  }
+  if (clean.startsWith("/orders") || clean.startsWith("/returns") || clean.startsWith("/payments")) {
+    invalidateAdminCachePrefixes(["/dashboard", "/inventory", "/products", "/notifications"]);
+    return;
+  }
   adminGetCache.clear();
+};
+
+export const clearAdminApiCache = (eventName) => {
+  if (!eventName || typeof eventName !== "string") {
+    adminGetCache.clear();
+    return;
+  }
+  const ev = eventName.toLowerCase();
+  if (ev.includes("notification")) {
+    invalidateAdminCachePrefixes(["/notifications"]);
+  } else if (ev.includes("product")) {
+    invalidateAdminCachePrefixes(["/products", "/inventory", "/dashboard", "/categories"]);
+  } else if (ev.includes("inventory") || ev.includes("warehouse")) {
+    invalidateAdminCachePrefixes(["/inventory", "/warehouses", "/products", "/vendor", "/dashboard"]);
+  } else if (ev.includes("vendor")) {
+    invalidateAdminCachePrefixes(["/vendor", "/inventory", "/dashboard"]);
+  } else if (ev.includes("review")) {
+    invalidateAdminCachePrefixes(["/reviews", "/products"]);
+  } else if (ev.includes("order") || ev.includes("return")) {
+    invalidateAdminCachePrefixes(["/dashboard", "/inventory", "/products", "/notifications"]);
+  } else if (ev.includes("customer")) {
+    invalidateAdminCachePrefixes(["/dashboard", "/referrals"]);
+  } else {
+    adminGetCache.clear();
+  }
 };
 
 const isGhostAdminSession = () => {
@@ -123,20 +251,7 @@ const request = async (method, path, body = undefined, isRetry = false) => {
     throw error;
   }
 
-  const ttlMs = upperMethod === "GET" ? getAdminCacheTtl(path) : 0;
-
-  if (upperMethod === "GET" && ttlMs > 0) {
-    const cached = adminGetCache.get(path);
-    if (cached && Date.now() < cached.expiresAt) {
-      return cached.data;
-    }
-    const inflight = adminInFlightGets.get(path);
-    if (inflight) {
-      return inflight;
-    }
-  } else if (upperMethod !== "GET" && upperMethod !== "HEAD") {
-    adminGetCache.clear();
-  }
+  const policy = upperMethod === "GET" ? getAdminCachePolicy(path) : null;
 
   const execRequest = async () => {
     if (!getToken() && !path.startsWith("/auth/")) {
@@ -169,21 +284,48 @@ const request = async (method, path, body = undefined, isRetry = false) => {
       throw error;
     }
 
+    // Invalidate only the affected cache domains after a successful mutation
+    if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+      invalidateAdminCacheForMutation(path);
+    }
+
     // 204 No Content
     if (res.status === 204) return null;
     const data = await res.json();
-    if (upperMethod === "GET" && ttlMs > 0) {
-      adminGetCache.set(path, { data, expiresAt: Date.now() + ttlMs });
+    if (upperMethod === "GET" && policy) {
+      setAdminCacheEntry(path, data, policy);
     }
     return data;
   };
 
-  if (upperMethod === "GET" && ttlMs > 0) {
+  const runDeduplicatedGet = () => {
+    const inflight = adminInFlightGets.get(path);
+    if (inflight) return inflight;
     const promise = execRequest().finally(() => {
       adminInFlightGets.delete(path);
     });
     adminInFlightGets.set(path, promise);
     return promise;
+  };
+
+  if (upperMethod === "GET") {
+    if (policy) {
+      const cached = adminGetCache.get(path);
+      if (cached) {
+        const now = Date.now();
+        if (now < cached.freshUntil) {
+          return cached.data;
+        }
+        if (now < cached.staleUntil) {
+          // Stale-While-Revalidate: return instantly and refresh quietly in background
+          runDeduplicatedGet().catch(() => {});
+          return cached.data;
+        }
+        adminGetCache.delete(path);
+      }
+    }
+    // Always deduplicate simultaneous identical GETs (eliminates React StrictMode double-fetches)
+    return runDeduplicatedGet();
   }
 
   return execRequest();
@@ -387,11 +529,11 @@ const assertImageSizeWithinLimit = (fileOrBase64) => {
 };
 
 export const uploadAPI = {
-  upload: async (image) => {
+  upload: async (image, options = {}) => {
     assertImageSizeWithinLimit(image);
-    return request("POST", "/upload", { image });
+    return request("POST", "/upload", { image, ...options });
   },
-  uploadImage: async (fileOrBase64) => {
+  uploadImage: async (fileOrBase64, options = {}) => {
     assertImageSizeWithinLimit(fileOrBase64);
     let base64 = fileOrBase64;
     if (fileOrBase64 instanceof File) {
@@ -402,15 +544,17 @@ export const uploadAPI = {
         reader.readAsDataURL(fileOrBase64);
       });
     }
-    return request("POST", "/upload", { image: base64 });
+    return request("POST", "/upload", { image: base64, ...options });
   },
-  uploadFile: async (file) => {
+  uploadFile: async (file, options = {}) => {
     if (file instanceof File && file.type && file.type.startsWith("image/") && file.size > MAX_IMAGE_UPLOAD_BYTES) {
       const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
       throw new Error(`Image "${file.name}" (${sizeMb}MB) exceeds the ${MAX_IMAGE_UPLOAD_MB}MB limit. Please upload an image of ${MAX_IMAGE_UPLOAD_MB}MB or less.`);
     }
     const formData = new FormData();
     formData.append("image", file);
+    if (options?.folder) formData.append("folder", options.folder);
+    if (options?.isPrivate) formData.append("isPrivate", "true");
     const token = getToken();
     const res = await fetch(`${BASE_URL}/upload`, {
       method: "POST",
@@ -430,6 +574,14 @@ export const blogCategoriesAPI = {
   getAll: () => request("GET", "/cms/blog-categories"),
   create: (name) => request("POST", "/cms/blog-categories", { name }),
   delete: (id) => request("DELETE", `/cms/blog-categories/${id}`),
+};
+
+// ─────────────────────────────────────────────
+//  Cache Health & Targeted Invalidation (Admin Only)
+// ─────────────────────────────────────────────
+export const cacheAPI = {
+  getHealth: () => request("GET", "/cache/health"),
+  invalidate: (payload) => request("POST", "/cache/invalidate", payload),
 };
 
 // ─────────────────────────────────────────────
@@ -630,6 +782,75 @@ export const shippingAPI = {
     const fallbackExt = mime.includes("png") ? "png" : mime.includes("pdf") ? "pdf" : mime.includes("html") ? "html" : "png";
     return { blob, filename: match ? match[1] : `skynet-label-${id}.${fallbackExt}` };
   },
+};
+
+// ─────────────────────────────────────────────
+//  Lightweight Background & Sidebar Hover Prefetching
+//  (Only safe, non-sensitive catalog/config/CMS/dashboard reads)
+// ─────────────────────────────────────────────
+export const prefetchAdminRoute = (routePath) => {
+  if (!getToken()) return;
+  const safe = (p) => Promise.resolve(p).catch(() => {});
+  switch (routePath) {
+    case "/dashboard":
+      safe(dashboardAPI.getAdminStats());
+      break;
+    case "/products":
+      safe(productsAPI.getAll({ page: 1, limit: 20, sort: "-createdAt", includeInactive: "true" }));
+      safe(categoriesAPI.getAll());
+      break;
+    case "/inventory":
+      safe(inventoryAPI.getAll());
+      safe(warehousesAPI.getAll());
+      safe(categoriesAPI.getAll());
+      break;
+    case "/vendors":
+      safe(vendorsAPI.getAll());
+      break;
+    case "/warehouses":
+      safe(warehousesAPI.getAll());
+      break;
+    case "/categories":
+      safe(categoriesAPI.getAll());
+      break;
+    case "/cms":
+      safe(cmsAPI.getHomePageSections());
+      safe(cmsAPI.getPages());
+      safe(cmsAPI.getBlogs());
+      safe(cmsAPI.getFaqs());
+      safe(blogCategoriesAPI.getAll());
+      break;
+    case "/marketing":
+      safe(cmsAPI.getBanners());
+      safe(categoriesAPI.getAll());
+      break;
+    case "/coupons":
+      safe(couponsAPI.getAll());
+      safe(categoriesAPI.getAll());
+      break;
+    case "/reviews":
+      safe(reviewsAPI.getAll());
+      break;
+    case "/settings":
+      safe(settingsAPI.get());
+      break;
+    case "/referrals":
+      safe(referralsAPI.getSettings());
+      safe(referralsAPI.getAll());
+      break;
+    default:
+      break;
+  }
+};
+
+export const prefetchCoreAdminData = () => {
+  if (!getToken()) return;
+  const safe = (p) => Promise.resolve(p).catch(() => {});
+  safe(dashboardAPI.getAdminStats());
+  safe(categoriesAPI.getAll());
+  safe(warehousesAPI.getAll());
+  safe(vendorsAPI.getAll());
+  safe(settingsAPI.get());
 };
 
 

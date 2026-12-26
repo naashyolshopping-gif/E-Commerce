@@ -156,7 +156,7 @@ export function PromoCarousel() {
 
   return (
     <div className="promo-carousel-container flash-deals-carousel w-full overflow-hidden px-4 sm:px-6 lg:px-8 py-3 sm:py-6 md:py-8">
-      <div className="max-w-7xl mx-auto">
+      <div className="max-w-[1600px] mx-auto">
         {/* Mobile View: Touch-friendly horizontal swipeable snap cards */}
         <div className="md:hidden">
           <div className="flex gap-3 overflow-x-auto scroll-smooth pb-3 snap-x snap-mandatory no-scrollbar -mx-4 px-4">

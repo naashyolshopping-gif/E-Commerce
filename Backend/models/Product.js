@@ -405,10 +405,13 @@ const productSchema = new mongoose.Schema(
 );
 
 // ── Search & Query Performance Indexes ──
-productSchema.index({ title: "text", description: "text" });
+productSchema.index({ title: "text", description: "text", brand: "text" });
+productSchema.index({ slug: 1 }, { sparse: true });
 productSchema.index({ isActive: 1, createdAt: -1 });
 productSchema.index({ category: 1, isActive: 1, createdAt: -1 });
+productSchema.index({ brand: 1, isActive: 1, createdAt: -1 });
 productSchema.index({ featured: 1, isActive: 1, createdAt: -1 });
+productSchema.index({ isActive: 1, offerPrice: 1 });
 productSchema.index({ "variants.sku": 1 });
 
 export default mongoose.model("Product", productSchema);

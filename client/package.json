@@ -39,6 +39,7 @@
     "@reduxjs/toolkit": "^2.11.2",
     "@stripe/react-stripe-js": "^7.0.0",
     "@stripe/stripe-js": "^10.0.0",
+    "@tanstack/react-query": "^5.108.10",
     "axios": "^1.13.5",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",

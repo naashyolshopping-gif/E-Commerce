@@ -3,6 +3,9 @@ import Page from "../models/Page.js";
 import Faq from "../models/Faq.js";
 import Blog from "../models/Blog.js";
 import BlogCategory from "../models/BlogCategory.js";
+import cacheService, { CACHE_TTLS, normalizeCacheKey } from "../services/cacheService.js";
+
+let defaultPagesEnsured = false;
 
 const DEFAULT_CMS_PAGES = [
   {
@@ -175,6 +178,7 @@ These Terms & Conditions are governed by the laws of the **United Arab Emirates*
 ];
 
 const ensureDefaultPages = async () => {
+  if (defaultPagesEnsured) return;
   try {
     for (const defaultPage of DEFAULT_CMS_PAGES) {
       const existingLean = await Page.findOne({ slug: defaultPage.slug }).lean();
@@ -202,6 +206,7 @@ const ensureDefaultPages = async () => {
         }
       }
     }
+    defaultPagesEnsured = true;
   } catch (err) {
     console.warn("[CMS] ensureDefaultPages notice:", err.message);
   }
@@ -209,21 +214,38 @@ const ensureDefaultPages = async () => {
 
 // --- PAGES ---
 export const getPages = asyncHandler(async (req, res) => {
-  await ensureDefaultPages();
-  const pages = await Page.find().sort({ createdAt: 1 });
+  const { value: pages, cacheStatus } = await cacheService.getOrSet(
+    "cms",
+    "pages_all",
+    async () => {
+      await ensureDefaultPages();
+      return Page.find().sort({ createdAt: 1 }).lean();
+    },
+    CACHE_TTLS.homepage
+  );
+  res.setHeader("X-Cache", cacheStatus);
   res.json(pages);
 });
 
 export const getPageBySlug = asyncHandler(async (req, res) => {
   const slug = String(req.params.slug || "").trim().toLowerCase();
-  if (DEFAULT_CMS_PAGES.some((p) => p.slug === slug)) {
-    await ensureDefaultPages();
-  }
-  const page = await Page.findOne({ slug });
+  const { value: page, cacheStatus } = await cacheService.getOrSet(
+    "cms",
+    `page:${slug}`,
+    async () => {
+      if (DEFAULT_CMS_PAGES.some((p) => p.slug === slug)) {
+        await ensureDefaultPages();
+      }
+      return Page.findOne({ slug }).lean();
+    },
+    CACHE_TTLS.homepage
+  );
   if (!page) {
     res.status(404);
     throw new Error("Page not found");
   }
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
   res.json(page);
 });
 
@@ -245,6 +267,7 @@ export const createPage = asyncHandler(async (req, res) => {
     metaTitle,
     metaDescription,
   });
+  cacheService.invalidateNamespace("cms");
   res.status(201).json(page);
 });
 
@@ -270,6 +293,7 @@ export const updatePage = asyncHandler(async (req, res) => {
     page.markModified("faqs");
   }
   await page.save();
+  cacheService.invalidateNamespace("cms");
   res.json(page);
 });
 
@@ -280,25 +304,46 @@ export const deletePage = asyncHandler(async (req, res) => {
     throw new Error("Page not found");
   }
   await page.deleteOne();
+  cacheService.invalidateNamespace("cms");
   res.json({ message: "Page removed" });
 });
 
 // --- FAQS ---
 export const getFaqs = asyncHandler(async (req, res) => {
-  const query = {};
-  if (req.query.category && req.query.category !== "All") {
-    query.category = { $regex: new RegExp(`^${req.query.category.trim()}$`, "i") };
-  }
-  if (req.query.subcategory && req.query.subcategory !== "All") {
-    query.subcategory = { $regex: new RegExp(`^${req.query.subcategory.trim()}$`, "i") };
-  }
+  const isAdmin =
+    req.query.admin === "true" ||
+    (req.user && (req.user.role === "admin" || req.user.role === "superadmin" || req.user.role === "ghost_admin"));
 
-  const faqs = await Faq.find(query).sort({ createdAt: -1 });
+  const cacheKey = normalizeCacheKey({
+    kind: "faqs",
+    admin: isAdmin ? "1" : "0",
+    category: req.query.category || "",
+    subcategory: req.query.subcategory || "",
+  });
 
-  const isAdmin = req.query.admin === "true" || (req.user && (req.user.role === "admin" || req.user.role === "superadmin" || req.user.role === "ghost_admin"));
+  const { value: faqs, cacheStatus } = await cacheService.getOrSet(
+    "cms",
+    cacheKey,
+    async () => {
+      const query = {};
+      if (req.query.category && req.query.category !== "All") {
+        query.category = { $regex: new RegExp(`^${req.query.category.trim()}$`, "i") };
+      }
+      if (req.query.subcategory && req.query.subcategory !== "All") {
+        query.subcategory = { $regex: new RegExp(`^${req.query.subcategory.trim()}$`, "i") };
+      }
+      const list = await Faq.find(query).sort({ createdAt: -1 }).lean();
+      if (!isAdmin) {
+        return list.filter((f) => String(f.status || "Active").toLowerCase() === "active");
+      }
+      return list;
+    },
+    CACHE_TTLS.homepage
+  );
+
+  res.setHeader("X-Cache", cacheStatus);
   if (!isAdmin) {
-    const activeFaqs = faqs.filter((f) => String(f.status || "Active").toLowerCase() === "active");
-    return res.json(activeFaqs);
+    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
   }
   res.json(faqs);
 });
@@ -315,6 +360,7 @@ export const createFaq = asyncHandler(async (req, res) => {
     subcategory: (subcategory || "").trim(),
     status: status || "Active",
   });
+  cacheService.invalidateNamespace("cms");
   res.status(201).json(faq);
 });
 
@@ -335,6 +381,7 @@ export const updateFaq = asyncHandler(async (req, res) => {
     faq.status = isActive ? "Active" : "Inactive";
   }
   await faq.save();
+  cacheService.invalidateNamespace("cms");
   res.json(faq);
 });
 
@@ -345,12 +392,19 @@ export const deleteFaq = asyncHandler(async (req, res) => {
     throw new Error("FAQ not found");
   }
   await faq.deleteOne();
+  cacheService.invalidateNamespace("cms");
   res.json({ message: "FAQ removed" });
 });
 
 // --- BLOG CATEGORIES ---
 export const getBlogCategories = asyncHandler(async (req, res) => {
-  const categories = await BlogCategory.find().sort({ name: 1 });
+  const { value: categories, cacheStatus } = await cacheService.getOrSet(
+    "cms",
+    "blog_categories",
+    async () => BlogCategory.find().sort({ name: 1 }).lean(),
+    CACHE_TTLS.categories
+  );
+  res.setHeader("X-Cache", cacheStatus);
   res.json(categories);
 });
 
@@ -367,6 +421,7 @@ export const createBlogCategory = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Blog category already exists" });
   }
   const category = await BlogCategory.create({ name: name.trim(), slug });
+  cacheService.invalidateNamespace("cms");
   res.status(201).json(category);
 });
 
@@ -377,21 +432,37 @@ export const deleteBlogCategory = asyncHandler(async (req, res) => {
     throw new Error("Category not found");
   }
   await category.deleteOne();
+  cacheService.invalidateNamespace("cms");
   res.json({ message: "Category deleted" });
 });
 
 // --- BLOGS ---
 export const getBlogs = asyncHandler(async (req, res) => {
-  const blogs = await Blog.find().sort({ createdAt: -1 });
+  const { value: blogs, cacheStatus } = await cacheService.getOrSet(
+    "cms",
+    "blogs_all",
+    async () => Blog.find().sort({ createdAt: -1 }).lean(),
+    CACHE_TTLS.homepage
+  );
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
   res.json(blogs);
 });
 
 export const getBlogBySlug = asyncHandler(async (req, res) => {
-  const blog = await Blog.findOne({ slug: req.params.slug });
+  const slug = String(req.params.slug || "").trim();
+  const { value: blog, cacheStatus } = await cacheService.getOrSet(
+    "cms",
+    `blog:${slug}`,
+    async () => Blog.findOne({ slug }).lean(),
+    CACHE_TTLS.homepage
+  );
   if (!blog) {
     res.status(404);
     throw new Error("Blog post not found");
   }
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
   res.json(blog);
 });
 
@@ -408,6 +479,7 @@ export const createBlog = asyncHandler(async (req, res) => {
     category,
     status: status || "Published",
   });
+  cacheService.invalidateNamespace("cms");
   res.status(201).json(blog);
 });
 
@@ -419,6 +491,7 @@ export const updateBlog = asyncHandler(async (req, res) => {
   }
   Object.assign(blog, req.body);
   await blog.save();
+  cacheService.invalidateNamespace("cms");
   res.json(blog);
 });
 
@@ -429,5 +502,6 @@ export const deleteBlog = asyncHandler(async (req, res) => {
     throw new Error("Blog post not found");
   }
   await blog.deleteOne();
+  cacheService.invalidateNamespace("cms");
   res.json({ message: "Blog post removed" });
 });

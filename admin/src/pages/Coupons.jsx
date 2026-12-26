@@ -2,20 +2,9 @@ import { useState, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { Package, Plus, X, Trash2, Search, Check, ChevronDown } from "lucide-react";
 import { couponsAPI, productsAPI, categoriesAPI } from "../services/api";
+import { resolvePublicMediaUrl } from "../utils/mediaUrl";
 
-const getImageUrl = (img) => {
-  if (!img) return "https://placehold.co/100x100?text=No+Image";
-  const backendBase = (
-    import.meta.env.VITE_BACKEND_URL ||
-    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
-    "https://naashyol-backend.onrender.com"
-  ).replace(/\/+$/, "");
-  if (img.includes("localhost:5000") || img.includes("127.0.0.1:5000")) {
-    return img.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
-  }
-  if (img.startsWith("http://") || img.startsWith("https://") || img.startsWith("data:")) return img;
-  return `${backendBase}${img.startsWith("/") ? "" : "/"}${img}`;
-};
+const getImageUrl = (img) => resolvePublicMediaUrl(img) || "https://placehold.co/100x100?text=No+Image";
 
 const initialCoupons = [];
 

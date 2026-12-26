@@ -2,7 +2,7 @@ import asyncHandler from "express-async-handler";
 import jwt from "jsonwebtoken";
 import Setting from "../models/Setting.js";
 import User from "../models/User.js";
-import cacheService from "../services/cacheService.js";
+import cacheService, { CACHE_TTLS } from "../services/cacheService.js";
 
 const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
 
@@ -35,14 +35,15 @@ const isAdminRequest = async (req) => {
 export const getSettings = asyncHandler(async (req, res) => {
   const adminView = await isAdminRequest(req);
   const cacheKey = adminView ? "all_admin" : "all_public";
-  const cached = cacheService.get("settings", cacheKey);
-  if (cached) {
+  const cached = await cacheService.getAsync("settings", cacheKey);
+  if (cached.hit) {
+    res.setHeader("X-Cache", `HIT-${cached.layer.toUpperCase()}`);
     if (!adminView) {
-      res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=180");
     } else {
-      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     }
-    return res.json(cached);
+    return res.json(cached.value);
   }
 
   const settingsList = await Setting.find().lean();
@@ -75,16 +76,17 @@ export const getSettings = asyncHandler(async (req, res) => {
   if (adminView) {
     settingsMap.customerShippingPercentage = customerShippingPct;
     settingsMap.shippingCharge = rawShippingCharge;
-    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
   } else {
     // Public/Customer view: silently apply percentage to fallback shippingCharge and NEVER expose the percentage setting
     delete settingsMap.customerShippingPercentage;
     delete settingsMap.deliveryLocations;
     settingsMap.shippingCharge = roundMoney((rawShippingCharge * customerShippingPct) / 100);
-    res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=180");
   }
 
-  cacheService.set("settings", cacheKey, settingsMap, 30000);
+  await cacheService.setAsync("settings", cacheKey, settingsMap, CACHE_TTLS.settings);
+  res.setHeader("X-Cache", "MISS");
   res.json(settingsMap);
 });
 

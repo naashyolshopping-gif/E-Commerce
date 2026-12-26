@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { useState, useEffect } from "react";
 
 import { homePageApi, settingsApi, supportTicketsApi } from "@/services/api";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -53,7 +54,7 @@ export function Footer() {
     showQuickLinks: true,
     quickLinksTitle: "Quick Links",
     quickLinks: [
-      { id: "ql-1", label: "Shop All Products", url: "/products", show: true },
+      { id: "ql-1", label: "Shop All Products", url: "/all-products", show: true },
       { id: "ql-2", label: "My Account", url: "/account", show: true },
       { id: "ql-3", label: "Track Order", url: "/orders", show: true },
       { id: "ql-4", label: "Wishlist", url: "/wishlist", show: true },
@@ -244,7 +245,7 @@ export function Footer() {
       {footerSettings.showNewsletter && (
         <div className="gradient-bg-orange relative overflow-hidden">
           <div className="absolute inset-0 bg-inverse/10" />
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 relative z-10">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12 relative z-10">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 md:gap-8 items-center">
               <div>
                 <h3 className="text-xl sm:text-2xl font-bold text-inverse mb-1 sm:mb-2">
@@ -282,7 +283,7 @@ export function Footer() {
 
       {/* Main Footer Content */}
       {activeColsCount > 0 && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12">
           <div
             className={`grid grid-cols-1 ${
               activeColsCount === 1
@@ -301,8 +302,10 @@ export function Footer() {
                   <Link href="/" className="flex items-center mb-3 sm:mb-4">
                     {footerSettings.logo ? (
                       <img
-                        src={footerSettings.logo}
+                        src={resolveMediaUrl(footerSettings.logo)}
                         alt="NAASHYOL"
+                        loading="lazy"
+                        decoding="async"
                         className="h-8 sm:h-10 w-auto object-contain dark:brightness-0 dark:invert"
                         onError={(e) => {
                           e.currentTarget.style.display = "none";
@@ -455,7 +458,7 @@ export function Footer() {
       {footerSettings.showBottomBar && (
         <>
           <Separator className="bg-border" />
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-6">
             <div className="flex flex-col md:flex-row items-center justify-between gap-3 sm:gap-4 text-xs sm:text-sm text-muted-foreground text-center md:text-left">
               <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2">
                 {footerSettings.showCopyright && (

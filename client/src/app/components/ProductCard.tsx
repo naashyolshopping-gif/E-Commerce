@@ -295,37 +295,37 @@ export function ProductCard({
           {/* Product Info */}
           <div className="flex-1 flex flex-col space-y-1.5 sm:space-y-2.5">
             {/* Category */}
-            <span className="text-[10px] sm:text-xs text-[var(--primary-color)] font-semibold uppercase tracking-wide truncate">
+            <span className="text-xs sm:text-sm text-[var(--primary-color)] font-semibold uppercase tracking-wide truncate">
               {product.category}
             </span>
 
             {/* Product Name */}
-            <h3 className="text-xs sm:text-base font-semibold text-foreground line-clamp-2 min-h-[2rem] sm:min-h-[3rem] leading-snug">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2 min-h-[2.4rem] sm:min-h-[3rem] leading-snug">
               {product.name}
             </h3>
 
             {/* Rating */}
-            <div className="flex items-center gap-1 sm:gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               {renderStars()}
-              <span className="text-[10px] sm:text-xs text-muted-foreground font-medium">
+              <span className="text-xs sm:text-sm text-muted-foreground font-medium">
                 {formatRating(product.rating)} ({product.reviews || 0})
               </span>
             </div>
 
             {/* Price Section (Flipkart-style: ↓X% OriginalPrice SellingPrice) */}
-            <div className="flex flex-col justify-start gap-1 pt-1 sm:pt-2 mt-auto min-h-[44px] sm:min-h-[58px]">
-              <div className="flex flex-wrap items-baseline gap-1 sm:gap-2">
+            <div className="flex flex-col justify-start gap-1 pt-1 sm:pt-2 mt-auto min-h-[48px] sm:min-h-[60px]">
+              <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2">
                 {hasDiscount && discountPercentage > 0 && (
-                  <span className="text-[11px] sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                     ↓{discountPercentage}%
                   </span>
                 )}
                 {hasDiscount && (
-                  <span className="text-[11px] sm:text-sm text-muted-foreground line-through font-medium">
+                  <span className="text-xs sm:text-sm text-muted-foreground line-through font-medium">
                     AED {origPriceNum.toFixed(origPriceNum % 1 === 0 ? 0 : 2)}
                   </span>
                 )}
-                <span className="text-sm sm:text-xl font-extrabold text-foreground">
+                <span className="text-base sm:text-xl font-extrabold text-foreground">
                   AED {priceNum.toFixed(priceNum % 1 === 0 ? 0 : 2)}
                 </span>
               </div>

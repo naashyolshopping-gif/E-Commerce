@@ -119,7 +119,7 @@ export function WishlistPage({ hideHero = false }: WishlistPageProps = {}) {
           <div className="absolute inset-0 bg-gradient-to-r from-pink-500 to-pink-600 dark:from-pink-600 dark:to-pink-800"></div>
           <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxwYXRoIGQ9Ik0zNiAxOGMzLjMxNCAwIDYgMi42ODYgNiA2cy0yLjY4NiA2LTYgNi02LTIuNjg2LTYtNiAyLjY4Ni02IDYtNnptLTEyIDEyYzMuMzE0IDAgNiAyLjY4NiA2IDZzLTIuNjg2IDYtNiA2LTYtMi42ODYtNi02IDIuNjg2LTYgNi02eiIgZmlsbD0iI2ZmZiIgZmlsbC1vcGFjaXR5PSIuMDUiLz48L2c+PC9zdmc+')] opacity-30"></div>
           
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+          <div className="relative max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8 md:py-12">
             <div className="flex items-center gap-4">
               <div className="p-4 bg-background/20 backdrop-blur-sm rounded-2xl">
                 <Heart className="size-8 md:size-10 text-inverse" />
@@ -135,7 +135,7 @@ export function WishlistPage({ hideHero = false }: WishlistPageProps = {}) {
         </div>
       )}
 
-      <div className={hideHero ? "w-full" : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8"}>
+      <div className={hideHero ? "w-full" : "max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8"}>
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 md:gap-6">
           {wishlist.map((product, index) => {
             const productId = product.id || (product as any)._id || `wishlist-item-${index}`;

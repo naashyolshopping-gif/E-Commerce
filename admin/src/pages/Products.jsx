@@ -15,6 +15,7 @@ import {
 import { useProducts, useProduct, useProductMutations } from "../hooks/useProducts";
 import { useRealtimeProducts, useRealtimeInventory } from "../context/SocketContext";
 import { productsAPI, uploadAPI, categoriesAPI, vendorsAPI, inventoryAPI, warehousesAPI } from "../services/api";
+import { resolvePublicMediaUrl } from "../utils/mediaUrl";
 import { computeDropdownMenuStyle } from "../utils/dropdownPosition";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
 
@@ -94,19 +95,7 @@ const escapeCSV = (value) => {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-const getImageUrl = (img) => {
-  if (!img) return "https://placehold.co/300x300?text=No+Image";
-  const backendBase = (
-    import.meta.env.VITE_BACKEND_URL ||
-    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
-    "https://naashyol-backend.onrender.com"
-  ).replace(/\/+$/, "");
-  if (img.includes("localhost:5000") || img.includes("127.0.0.1:5000")) {
-    return img.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
-  }
-  if (img.startsWith("http://") || img.startsWith("https://") || img.startsWith("data:")) return img;
-  return `${backendBase}${img.startsWith("/") ? "" : "/"}${img}`;
-};
+const getImageUrl = (img) => resolvePublicMediaUrl(img) || "https://placehold.co/300x300?text=No+Image";
 
 /** Normalise backend product shape → UI-friendly shape */
 const normalise = (p) => {

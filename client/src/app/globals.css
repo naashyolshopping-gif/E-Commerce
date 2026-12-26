@@ -71,12 +71,50 @@
   }
 }
 
+/* Prevent iOS Safari automatic zoom-in when focusing search/form inputs on mobile */
+@media (max-width: 768px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* Smooth horizontal marquee for top promotional offer bar */
+@keyframes promo-marquee-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.promo-marquee-container {
+  overflow: hidden;
+  position: relative;
+  mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+}
+
+.promo-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  will-change: transform;
+  animation: promo-marquee-scroll 20s linear infinite;
+}
+
+.promo-marquee-track:hover {
+  animation-play-state: paused;
+}
+
 /* Flipkart-style Sticky Product Gallery on Desktop */
 @media (min-width: 1024px) {
   .product-gallery-sticky {
     position: sticky;
     top: calc(var(--site-header-height, 168px) + 12px);
-    max-width: min(100%, 38rem, calc(100vh - var(--site-header-height, 168px) - 24px));
+    max-width: min(100%, 46rem, calc(100vh - var(--site-header-height, 168px) - 24px));
   }
 }
 

@@ -1,5 +1,7 @@
 import { Component, lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { adminQueryClient } from "./lib/queryClient";
 import { AdminLayout } from "./layout/AdminLayout";
 import Login from "./pages/Login";
 import { SocketProvider } from "./context/SocketContext";
@@ -78,9 +80,10 @@ function PageLoader() {
 
 function App() {
   return (
-    <BrowserRouter>
-      <Toaster position="top-right" richColors />
-      <SocketProvider>
+    <QueryClientProvider client={adminQueryClient}>
+      <BrowserRouter>
+        <Toaster position="top-right" richColors />
+        <SocketProvider>
         <RouteErrorBoundary>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -121,7 +124,8 @@ function App() {
         </Routes>
         </RouteErrorBoundary>
       </SocketProvider>
-    </BrowserRouter>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
 

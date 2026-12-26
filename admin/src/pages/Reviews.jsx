@@ -7,22 +7,12 @@ import {
 } from "lucide-react";
 import { reviewsAPI } from "../services/api";
 import { useRealtimeReviews } from "../context/SocketContext";
+import { resolvePublicMediaUrl } from "../utils/mediaUrl";
 
 const resolveReviewImageUrl = (raw) => {
   if (!raw) return "";
   const url = typeof raw === "string" ? raw.trim() : String(raw?.url || raw?.src || "").trim();
-  if (!url) return "";
-  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
-  const backendBase = (
-    import.meta.env.VITE_BACKEND_URL ||
-    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
-    "https://naashyol-backend.onrender.com"
-  ).replace(/\/+$/, "");
-  if (url.includes("localhost:5000") || url.includes("127.0.0.1:5000")) {
-    return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
-  }
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  return `${backendBase}${url.startsWith("/") ? "" : "/"}${url}`;
+  return resolvePublicMediaUrl(url);
 };
 
 /* ─── Small reusable components ─────────────────────────────────────── */

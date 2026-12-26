@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { cmsAPI, categoriesAPI, uploadAPI, productsAPI } from "../services/api";
+import { resolvePublicMediaUrl } from "../utils/mediaUrl";
 import {
   Truck,
   RotateCcw,
@@ -24,19 +25,7 @@ import {
   Package,
 } from "lucide-react";
 
-const getImageUrl = (img) => {
-  if (!img) return "";
-  const backendBase = (
-    import.meta.env.VITE_BACKEND_URL ||
-    import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, "") ||
-    "https://naashyol-backend.onrender.com"
-  ).replace(/\/+$/, "");
-  if (img.includes("localhost:5000") || img.includes("127.0.0.1:5000")) {
-    return img.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, backendBase);
-  }
-  if (img.startsWith("http://") || img.startsWith("https://")) return img;
-  return `${backendBase}/${img.replace(/^\/+/, "")}`;
-};
+const getImageUrl = (img) => resolvePublicMediaUrl(img);
 
 export const INBUILT_SERVICE_ICONS = [
   { key: "Truck", label: "Fast Delivery", icon: Truck },
@@ -62,6 +51,7 @@ const SECTION_TYPES = [
   { value: "quick_categories", label: "Quick Category Icons Grid" },
   { value: "loved_ones", label: "Shop for Loved Ones" },
   { value: "promotional_cards", label: "Promotional / Festival Specials" },
+  { value: "three_card_showcase", label: "3-Card Full-Screen Showcase (Multiple Allowed)" },
   { value: "clearance_offers", label: "Clearance Offers" },
   { value: "shop_by_category", label: "Shop by Category Cards" },
   { value: "special_offers", label: "Special Offers & Promotions (Ad Banner)" },
@@ -788,7 +778,22 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
                   </label>
                   <select
                     value={sectionType}
-                    onChange={(e) => setSectionType(e.target.value)}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      setSectionType(nextType);
+                      if (!isEditing && nextType === "three_card_showcase") {
+                        if (!sectionKey.trim() || sectionKey.startsWith("three_card_showcase")) {
+                          setSectionKey(`three_card_showcase_${Date.now().toString(36)}`);
+                        }
+                        if (items.length === 0) {
+                          setItems([
+                            { name: "Card 1", title: "Card 1", subtitle: "", description: "", image: "", link: "/all-products", buttonLink: "/all-products", buttonText: "Shop Now", badge: "", isActive: true, displayOrder: 1 },
+                            { name: "Card 2", title: "Card 2", subtitle: "", description: "", image: "", link: "/all-products", buttonLink: "/all-products", buttonText: "Shop Now", badge: "", isActive: true, displayOrder: 2 },
+                            { name: "Card 3", title: "Card 3", subtitle: "", description: "", image: "", link: "/all-products", buttonLink: "/all-products", buttonText: "Shop Now", badge: "", isActive: true, displayOrder: 3 },
+                          ]);
+                        }
+                      }
+                    }}
                     className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-300 bg-white"
                   >
                     {SECTION_TYPES.map((t) => (
@@ -1035,6 +1040,16 @@ function SectionFormModal({ section, categories = [], onClose, onSuccess }) {
                   <p className="mt-1 text-xs text-blue-700 leading-relaxed">
                     Hero slides are managed dynamically in the <strong>Banners</strong> tab of Content Management.
                     This section controls where the Hero Banner appears on the Home Page and its active visibility.
+                  </p>
+                </div>
+              )}
+
+              {/* 3-Card Full-Screen Showcase Notice */}
+              {sectionType === "three_card_showcase" && (
+                <div className="p-4 bg-orange-50 border border-orange-200 rounded-xl text-sm text-orange-900 space-y-2">
+                  <p className="font-semibold">🖼️ 3-Card Full-Screen Showcase (Multiple Sections Supported)</p>
+                  <p className="text-xs text-orange-800 leading-relaxed">
+                    Displays 3 full-bleed cards edge-to-edge covering the full website screen across phones, laptops, and large desktop monitors. Add your 3 cards (image, title, subtitle, button text &amp; link) in <strong>Tab 3 (Cards / Items)</strong>. You can create as many 3-Card Showcase sections as you need and reorder them freely!
                   </p>
                 </div>
               )}

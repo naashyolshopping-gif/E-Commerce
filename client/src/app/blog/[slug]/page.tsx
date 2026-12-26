@@ -84,7 +84,7 @@ export default function BlogDetailPage() {
   return (
     <div className="min-h-screen bg-muted/20 pb-20">
       {/* Breadcrumb Navigation */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-4">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 pb-4">
         <div className="flex items-center justify-between">
           <Link
             href="/blog"
@@ -105,7 +105,7 @@ export default function BlogDetailPage() {
       </div>
 
       {/* Main Article Container */}
-      <article className="max-w-4xl mx-auto px-4 sm:px-6">
+      <article className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
         <div className="bg-card border border-border rounded-3xl overflow-hidden shadow-sm">
           {/* Cover Image */}
           {blog.image && (

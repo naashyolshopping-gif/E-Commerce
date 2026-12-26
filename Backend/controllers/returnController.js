@@ -18,99 +18,6 @@ const RETURN_SHIPMENT_POPULATE = {
     "_id shipmentType internalReference awbNumber skynetReference serviceCode serviceName bookingStatus shipmentStatus collection.status collection.scheduledDate collection.referenceNumber lastTrackedAt deliveredAt trackingHistory",
 };
 
-// Helper to auto-seed returns from real orders if collection is empty
-const seedDefaultReturnsIfEmpty = async () => {
-  try {
-    const count = await Return.countDocuments();
-    if (count > 0) return;
-
-    // Find real orders with products and users
-    const orders = await Order.find({ "items.0": { $exists: true } })
-      .populate("user")
-      .populate("items.productId")
-      .limit(6);
-
-    if (!orders || orders.length === 0) return;
-
-    const sampleStatuses = [
-      {
-        status: "pending",
-        deliveryStatus: "Pickup Pending",
-        reason: "Wrong color received - requested replacement or refund",
-        condition: "new",
-        refundMethod: "Original Payment Method",
-        tracking: "TRK-RET-89211",
-        adminNotes: "",
-      },
-      {
-        status: "approved",
-        deliveryStatus: "In Transit",
-        reason: "Audio balance issue on right ear cup",
-        condition: "used",
-        refundMethod: "Original Payment Method",
-        tracking: "TRK-RET-44023",
-        adminNotes: "Approved for warehouse inspection.",
-      },
-      {
-        status: "refunded",
-        deliveryStatus: "Delivered to Warehouse",
-        reason: "Unopened box - changed mind within 30 days",
-        condition: "new",
-        refundMethod: "Original Payment Method",
-        tracking: "TRK-RET-10928",
-        adminNotes: "Item inspected at warehouse in pristine condition. Refund issued.",
-      },
-      {
-        status: "rejected",
-        deliveryStatus: "N/A",
-        reason: "Item shows signs of unauthorized modification / physical damage",
-        condition: "damaged",
-        refundMethod: "Original Payment Method",
-        tracking: "",
-        adminNotes: "Return rejected per warranty terms regarding physical damage.",
-      },
-    ];
-
-    const seedDocs = [];
-
-    for (let i = 0; i < orders.length; i++) {
-      const order = orders[i];
-      const template = sampleStatuses[i % sampleStatuses.length];
-      const firstItem = order.items?.[0];
-      if (!firstItem || !firstItem.productId) continue;
-
-      const refundAmt = (firstItem.price || 0) * (firstItem.quantity || 1);
-
-      seedDocs.push({
-        orderId: order._id,
-        userId: order.user?._id || order.user,
-        items: [
-          {
-            productId: firstItem.productId?._id || firstItem.productId,
-            quantity: firstItem.quantity || 1,
-            reason: template.reason,
-            condition: template.condition,
-          },
-        ],
-        status: template.status,
-        refundAmount: refundAmt,
-        refundMethod: template.refundMethod,
-        deliveryStatus: template.deliveryStatus,
-        tracking: template.tracking,
-        adminNotes: template.adminNotes,
-        reason: template.reason,
-      });
-    }
-
-    if (seedDocs.length > 0) {
-      await Return.insertMany(seedDocs);
-      console.log(`[Return Seeder] Successfully seeded ${seedDocs.length} returns from real orders.`);
-    }
-  } catch (err) {
-    console.error("[Return Seeder Error]:", err.message);
-  }
-};
-
 // @desc    Create a return request
 // @route   POST /api/returns
 // @access  Private
@@ -335,8 +242,6 @@ export const createReturn = asyncHandler(async (req, res) => {
 // @route   GET /api/returns/my
 // @access  Private
 export const getMyReturns = asyncHandler(async (req, res) => {
-  await seedDefaultReturnsIfEmpty();
-
   const returns = await Return.find({ userId: req.user._id })
     .populate("orderId")
     .populate("items.productId", "title images price SKU")
@@ -350,8 +255,6 @@ export const getMyReturns = asyncHandler(async (req, res) => {
 // @route   GET /api/returns/admin
 // @access  Private/Admin
 export const getAllReturns = asyncHandler(async (req, res) => {
-  await seedDefaultReturnsIfEmpty();
-
   const returns = await Return.find()
     .populate("userId", "name email phone")
     .populate("orderId")
@@ -504,8 +407,6 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
 // @route   GET /api/returns/track/:query
 // @access  Public
 export const trackReturn = asyncHandler(async (req, res) => {
-  await seedDefaultReturnsIfEmpty();
-
   const rawQuery = (req.params.query || req.query.query || req.query.q || req.query.track || "").trim();
   if (!rawQuery) {
     res.status(400);

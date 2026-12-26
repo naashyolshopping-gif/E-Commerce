@@ -86,7 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const data = await authApi.login({ email, password });
-    if (typeof window !== "undefined") localStorage.setItem(TOKEN_KEY, data.token);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      window.dispatchEvent(new Event("auth:changed"));
+    }
     setTokenState(data.token);
     setUser({ _id: data._id, name: data.name, email: data.email, phone: (data as any).phone, avatar: (data as any).avatar, role: data.role });
   }, []);
@@ -94,7 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginWithPhone = useCallback(async (phone: string, password: string) => {
     const data = await authApi.phoneLogin({ phone, password });
     const userObj = data.user || data;
-    if (typeof window !== "undefined") localStorage.setItem(TOKEN_KEY, data.token);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      window.dispatchEvent(new Event("auth:changed"));
+    }
     setTokenState(data.token);
     setUser({
       _id: userObj._id,
@@ -167,6 +173,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     setToken(null);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("auth:logout"));
+    }
   }, [setToken]);
 
   return (

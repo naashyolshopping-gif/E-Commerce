@@ -373,7 +373,7 @@ export function TrackOrderPage() {
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:bg-transparent dark:from-transparent dark:via-transparent dark:to-transparent">
       {/* Header */}
       <div className="bg-gradient-to-r from-blue-600 to-blue-700 dark:from-blue-900 dark:to-blue-950 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-12">
           <Button
             variant="ghost"
             onClick={() => router.back()}
@@ -396,7 +396,7 @@ export function TrackOrderPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8">
         {/* Search Section */}
         <Card className="p-6 mb-8 bg-card">
           <Label htmlFor="orderNumber" className="text-lg font-semibold mb-4 block">

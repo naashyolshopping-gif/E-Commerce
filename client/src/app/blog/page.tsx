@@ -44,9 +44,9 @@ export default function BlogListPage() {
   return (
     <div className="min-h-screen bg-muted/20 pb-20">
       {/* Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse py-16 px-4 sm:px-6 lg:px-8">
+      <div className="relative overflow-hidden bg-gradient-to-r from-[var(--primary-color)] to-orange-600 text-inverse py-16 px-4 sm:px-6 lg:px-10">
         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxwYXRoIGQ9Ik0zNiAxOGMzLjMxNCAwIDYgMi42ODYgNiA2cy0yLjY4NiA2LTYgNi02LTIuNjg2LTYtNiAyLjY4Ni02gNi02eiIgZmlsbD0iI2ZmZiIgZmlsbC1vcGFjaXR5PSIuMDUiLz48L2c+PC9zdmc+')] opacity-25" />
-        <div className="relative max-w-4xl mx-auto text-center space-y-4">
+        <div className="relative max-w-[1600px] mx-auto text-center space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-semibold uppercase tracking-wider">
             <BookOpen className="size-4" />
             <span>Articles & Insights</span>
@@ -74,7 +74,7 @@ export default function BlogListPage() {
         </div>
       </div>
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+      <div className="relative z-10 max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 pt-6">
         {/* Category Pills */}
         <div className="flex items-center gap-2.5 overflow-x-auto pb-3 pt-1">
           {categories.map((cat) => (

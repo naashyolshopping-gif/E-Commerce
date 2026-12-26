@@ -30,6 +30,7 @@ import {
   notifyInventoryUpdated,
 } from "../services/realtimeService.js";
 import { enqueueShipmentBookingForOrder } from "../modules/shipping/skynet/queue/shipmentQueue.js";
+import cacheService from "../services/cacheService.js";
 import { cancelShipmentsForOrder } from "../modules/shipping/skynet/services/shipment.service.js";
 import {
   resolveIsoCountryCode,
@@ -687,6 +688,11 @@ export const createOrder = asyncHandler(async (req, res) => {
     }).catch(() => {});
   }
 
+  // Invalidate affected product, inventory, homepage, and dashboard caches after order commit
+  cacheService.invalidateOrders(
+    Array.isArray(order.items) ? order.items.map((it) => it.productId).filter(Boolean) : []
+  );
+
   // Return customer-safe order payload without internal shipping subsidy/percentage details
   const customerOrderObj = order.toObject ? order.toObject() : { ...order };
   delete customerOrderObj.actualShippingCharge;
@@ -773,6 +779,10 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   try {
     notifyOrderStatusChanged(order);
   } catch (_) {}
+
+  cacheService.invalidateOrders(
+    Array.isArray(order.items) ? order.items.map((it) => it.productId).filter(Boolean) : []
+  );
 
   // Non-blocking SkyNet international shipping enqueue when COD order is confirmed/accepted (or paid order confirmed)
   if (["confirmed", "processing"].includes(normalizedStatus)) {
@@ -1136,6 +1146,11 @@ export const cancelOrder = asyncHandler(async (req, res) => {
     order,
     reason,
     (req.user?.role === "admin" || req.user?.role === "superadmin") ? "admin" : "user"
+  );
+
+  // Invalidate affected product stock, inventory, homepage, and dashboard caches
+  cacheService.invalidateOrders(
+    Array.isArray(order.items) ? order.items.map((it) => it.productId).filter(Boolean) : []
   );
 
   res.json({

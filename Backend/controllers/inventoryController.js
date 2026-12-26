@@ -151,9 +151,10 @@ export const syncOrphanedInventoryItems = async (force = false) => {
 export const getInventory = asyncHandler(async (req, res) => {
   try {
     const cacheKey = req.originalUrl || JSON.stringify(req.query || {});
-    const cached = cacheService.get("inventory_list", cacheKey);
-    if (cached) {
-      return res.status(200).json(cached);
+    const cached = await cacheService.getAsync("inventory_list", cacheKey);
+    if (cached.hit) {
+      res.setHeader("X-Cache", `HIT-${cached.layer.toUpperCase()}`);
+      return res.status(200).json(cached.value);
     }
 
     let count = await Inventory.countDocuments();
@@ -318,7 +319,8 @@ export const getInventory = asyncHandler(async (req, res) => {
       items: enrichedInventory,
       data: enrichedInventory,
     };
-    cacheService.set("inventory_list", cacheKey, payload, 15000);
+    await cacheService.setAsync("inventory_list", cacheKey, payload, 30000);
+    res.setHeader("X-Cache", "MISS");
     res.status(200).json(payload);
   } catch (error) {
     console.error("Get inventory error:", error);

@@ -13,7 +13,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { NotificationDropdown } from "../components/NotificationDropdown";
 import { AdminSearchBar } from "../components/AdminSearchBar";
-import { getToken, clearToken, authAPI } from "../services/api";
+import { getToken, clearToken, authAPI, prefetchAdminRoute, prefetchCoreAdminData } from "../services/api";
 import { toast } from "sonner";
 
 const ALLOWED_ADMIN_ROLES = new Set(["admin", "superadmin", "ghost_admin"]);
@@ -40,6 +40,7 @@ export function AdminLayout() {
 
   useEffect(() => {
     if (!token) return;
+    let prefetchTimer = null;
     authAPI.getMe()
       .then((res) => {
         const u = res?.user || res?.data || res;
@@ -55,6 +56,10 @@ export function AdminLayout() {
           setCurrentUser(u);
           localStorage.setItem("adminUser", JSON.stringify(u));
         }
+        // Gently warm core shared admin lookups in the background after initial paint
+        prefetchTimer = setTimeout(() => {
+          prefetchCoreAdminData();
+        }, 400);
       })
       .catch((err) => {
         if (err?.status === 401 || err?.status === 403) {
@@ -64,6 +69,9 @@ export function AdminLayout() {
           navigate("/login", { replace: true });
         }
       });
+    return () => {
+      if (prefetchTimer) clearTimeout(prefetchTimer);
+    };
   }, [token, navigate]);
 
   if (!token || (currentUser && !isAuthorizedAdminUser(currentUser))) {
@@ -137,6 +145,8 @@ export function AdminLayout() {
               <Link
                 key={item.path}
                 to={item.path}
+                onMouseEnter={() => prefetchAdminRoute(item.path)}
+                onFocus={() => prefetchAdminRoute(item.path)}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition ${isActive
                     ? "bg-[#F7931A]"
                     : "text-gray-300 hover:bg-[#1F2937]"

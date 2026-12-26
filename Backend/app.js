@@ -34,7 +34,13 @@ import homePageRoutes from "./routes/homePageRoutes.js";
 import warehouseRoutes from "./routes/warehouseRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
 import { adminShippingRouter, customerShippingRouter } from "./routes/shippingRoutes.js";
+import cacheRoutes from "./routes/cacheRoutes.js";
 import { enforceGhostAdminGuard } from "./middlewares/authMiddleware.js";
+import { cacheSecurityAndTimingMiddleware } from "./middlewares/cacheControlMiddleware.js";
+import redisService from "./services/redisService.js";
+
+// Initialize managed Redis connection non-blockingly (graceful L1 fallback if unavailable)
+redisService.init();
 
 const app = express();
 
@@ -79,15 +85,35 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(morgan("dev"));
 
 import { serveFile } from "./controllers/uploadController.js";
+import { rewriteMediaUrlsDeep } from "./utils/mediaUrl.js";
 
 // Static uploads directory with Cloudflare R2 fallback stream
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 app.get("/uploads/:filename", serveFile);
+// Dedicated public media alias (mirrors /api/upload/file/:filename with CDN Cache-Control)
+app.get("/api/media/file/:filename", serveFile);
+
+// Rewrite legacy public media URLs in API JSON responses to https://media.naashyol.com/api/upload/file/
+// while preserving exact filenames and excluding private documents from CDN routing.
+app.use("/api", (req, res, next) => {
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      return originalJson(rewriteMediaUrlsDeep(body));
+    } catch {
+      return originalJson(body);
+    }
+  };
+  next();
+});
 
 // Test route
 app.get("/", (req, res) => {
   res.json({ message: "Backend Running Successfully 🚀" });
 });
+
+// Enforce strict HTTP Cache-Control security headers on sensitive routes & track response duration
+app.use(cacheSecurityAndTimingMiddleware);
 
 // Enforce Ghost Admin read-only + admin-account-creation-only permissions across ALL API routes
 app.use("/api", enforceGhostAdminGuard);
@@ -124,6 +150,7 @@ app.use("/api/warehouses", warehouseRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/admin/shipping", adminShippingRouter);
 app.use("/api/shipping", customerShippingRouter);
+app.use("/api/cache", cacheRoutes);
 
 // Global Error Handling Middleware
 app.use((err, req, res, next) => {

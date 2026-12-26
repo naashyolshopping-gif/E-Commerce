@@ -146,7 +146,7 @@ export function FashionAdCarousel() {
               </div>
 
               {/* Content */}
-              <div className="relative h-full max-w-7xl mx-auto px-6 sm:px-8 lg:px-12 flex items-center">
+              <div className="relative h-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 flex items-center">
                 <div className="max-w-2xl space-y-4 md:space-y-6">
                   {/* Badge */}
                   {ad.badge && (

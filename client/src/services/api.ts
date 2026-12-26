@@ -161,7 +161,7 @@ export const uploadApi = {
 
 // Banners
 export const bannersApi = {
-  list: () => request<{ _id?: string; image: string; title?: string; subtitle?: string; link?: string; linkText?: string; type?: string; position?: string; isActive?: boolean; clicks?: number }[]>("/api/banners"),
+  list: () => request<{ _id?: string; image?: string; mobileImage?: string; title?: string; subtitle?: string; link?: string; linkText?: string; type?: string; position?: string; targetPage?: string; targetCategory?: { _id?: string; name?: string; slug?: string } | string | null; targetCategoryName?: string; isActive?: boolean; clicks?: number }[]>("/api/banners"),
   click: (id: string) => request<{ clicks: number }>(`/api/banners/${id}/click`, { method: "POST" }),
 };
 
@@ -203,6 +203,12 @@ export const productsApi = {
     request<any[]>(`/api/products/featured${limit != null ? `?limit=${limit}` : ""}`),
   offers: (limit?: number) =>
     request<any[]>(`/api/products/offers${limit != null ? `?limit=${limit}` : ""}`),
+  brands: () =>
+    request<{ success: boolean; count: number; data: Array<{ name: string; productCount: number; image?: string }> }>("/api/products/brands"),
+  searchSuggestions: (q: string, limit = 8) =>
+    request<{ success: boolean; suggestions: Array<{ id: string; title: string; slug: string; brand: string; category: string; price: number; image: string }> }>(
+      `/api/products/search/suggestions?q=${encodeURIComponent(q)}&limit=${limit}`
+    ),
 };
 
 // Cart

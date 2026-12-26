@@ -1242,7 +1242,9 @@ function CreateBannerModal({ onClose, onSuccess }) {
   const [title, setTitle] = useState("");
   const [link, setLink] = useState("");
   const [image, setImage] = useState("");
+  const [mobileImage, setMobileImage] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadingMobile, setUploadingMobile] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isActive, setIsActive] = useState(true);
 
@@ -1253,11 +1255,26 @@ function CreateBannerModal({ onClose, onSuccess }) {
     try {
       const res = await uploadAPI.uploadImage(file);
       if (res?.url) setImage(res.url);
-      toast.success("Image uploaded successfully");
+      toast.success("Desktop image uploaded successfully");
     } catch (err) {
       toast.error("Failed to upload image: " + err.message);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleMobileFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingMobile(true);
+    try {
+      const res = await uploadAPI.uploadImage(file);
+      if (res?.url) setMobileImage(res.url);
+      toast.success("Mobile banner image uploaded successfully");
+    } catch (err) {
+      toast.error("Failed to upload mobile image: " + err.message);
+    } finally {
+      setUploadingMobile(false);
     }
   };
 
@@ -1268,7 +1285,7 @@ function CreateBannerModal({ onClose, onSuccess }) {
     }
     setLoading(true);
     try {
-      await cmsAPI.createBanner({ title, link: link || "/", image, isActive });
+      await cmsAPI.createBanner({ title, link: link || "/", image, mobileImage: mobileImage || "", isActive });
       toast.success("Banner created successfully");
       onSuccess();
     } catch (err) {
@@ -1292,14 +1309,34 @@ function CreateBannerModal({ onClose, onSuccess }) {
         </div>
 
         <div className="mb-4">
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Banner Image <span className="text-red-400">*</span></label>
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Desktop Banner Image <span className="text-red-400">*</span></label>
           <label className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white flex items-center gap-2 cursor-pointer hover:border-gray-300">
-            <span>{uploading ? "Uploading..." : "Choose Image File"}</span>
+            <span>{uploading ? "Uploading..." : "Choose Desktop Image File"}</span>
             <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} disabled={uploading} />
           </label>
           {image && (
             <div className="mt-2 relative w-full h-32 rounded-lg overflow-hidden border border-gray-200">
               <img src={image} alt="Preview" className="w-full h-full object-cover" />
+            </div>
+          )}
+        </div>
+
+        <div className="mb-4">
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Mobile Banner Image <span className="text-xs font-normal text-gray-400">(Optional — portrait/square for mobile)</span></label>
+          <label className="w-full border border-dashed border-orange-300 rounded-lg px-4 py-2.5 text-sm text-gray-600 bg-orange-50/30 flex items-center justify-between cursor-pointer hover:border-orange-400">
+            <span>{uploadingMobile ? "Uploading mobile image..." : "Choose Mobile Image File"}</span>
+            <input type="file" accept="image/*" className="hidden" onChange={handleMobileFileChange} disabled={uploadingMobile} />
+          </label>
+          {mobileImage && (
+            <div className="mt-2 relative w-full h-32 rounded-lg overflow-hidden border border-gray-200">
+              <img src={mobileImage} alt="Mobile Preview" className="w-full h-full object-cover" />
+              <button
+                type="button"
+                onClick={() => setMobileImage("")}
+                className="absolute top-2 right-2 bg-black/65 text-white text-xs px-2 py-0.5 rounded"
+              >
+                Remove
+              </button>
             </div>
           )}
         </div>
@@ -1344,7 +1381,9 @@ function EditBannerModal({ banner, onClose, onSuccess }) {
   const [title, setTitle] = useState(banner.title || "");
   const [link, setLink] = useState(banner.link || "");
   const [image, setImage] = useState(banner.image || "");
+  const [mobileImage, setMobileImage] = useState(banner.mobileImage || "");
   const [uploading, setUploading] = useState(false);
+  const [uploadingMobile, setUploadingMobile] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isActive, setIsActive] = useState(banner.isActive !== false);
 
@@ -1355,7 +1394,7 @@ function EditBannerModal({ banner, onClose, onSuccess }) {
     try {
       const res = await uploadAPI.uploadImage(file);
       if (res?.url) setImage(res.url);
-      toast.success("Image uploaded successfully");
+      toast.success("Desktop image uploaded successfully");
     } catch (err) {
       toast.error("Failed to upload image: " + err.message);
     } finally {
@@ -1363,10 +1402,25 @@ function EditBannerModal({ banner, onClose, onSuccess }) {
     }
   };
 
+  const handleMobileFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingMobile(true);
+    try {
+      const res = await uploadAPI.uploadImage(file);
+      if (res?.url) setMobileImage(res.url);
+      toast.success("Mobile banner image uploaded successfully");
+    } catch (err) {
+      toast.error("Failed to upload mobile image: " + err.message);
+    } finally {
+      setUploadingMobile(false);
+    }
+  };
+
   const handleSubmit = async () => {
     setLoading(true);
     try {
-      await cmsAPI.updateBanner(banner._id, { title, link, image, isActive });
+      await cmsAPI.updateBanner(banner._id, { title, link, image, mobileImage: mobileImage || "", isActive });
       toast.success("Banner updated successfully");
       onSuccess();
     } catch (err) {
@@ -1390,14 +1444,34 @@ function EditBannerModal({ banner, onClose, onSuccess }) {
         </div>
 
         <div className="mb-4">
-          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Banner Image</label>
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Desktop Banner Image</label>
           <label className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-base text-gray-600 bg-white flex items-center gap-2 cursor-pointer hover:border-gray-300">
-            <span>{uploading ? "Uploading..." : "Change Image File"}</span>
+            <span>{uploading ? "Uploading..." : "Change Desktop Image File"}</span>
             <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} disabled={uploading} />
           </label>
           {image && (
             <div className="mt-2 relative w-full h-32 rounded-lg overflow-hidden border border-gray-200">
               <img src={image} alt="Preview" className="w-full h-full object-cover" />
+            </div>
+          )}
+        </div>
+
+        <div className="mb-4">
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Mobile Banner Image <span className="text-xs font-normal text-gray-400">(Optional — portrait/square for mobile)</span></label>
+          <label className="w-full border border-dashed border-orange-300 rounded-lg px-4 py-2.5 text-sm text-gray-600 bg-orange-50/30 flex items-center justify-between cursor-pointer hover:border-orange-400">
+            <span>{uploadingMobile ? "Uploading mobile image..." : mobileImage ? "Change Mobile Image File" : "Choose Mobile Image File"}</span>
+            <input type="file" accept="image/*" className="hidden" onChange={handleMobileFileChange} disabled={uploadingMobile} />
+          </label>
+          {mobileImage && (
+            <div className="mt-2 relative w-full h-32 rounded-lg overflow-hidden border border-gray-200">
+              <img src={mobileImage} alt="Mobile Preview" className="w-full h-full object-cover" />
+              <button
+                type="button"
+                onClick={() => setMobileImage("")}
+                className="absolute top-2 right-2 bg-black/65 text-white text-xs px-2 py-0.5 rounded"
+              >
+                Remove
+              </button>
             </div>
           )}
         </div>

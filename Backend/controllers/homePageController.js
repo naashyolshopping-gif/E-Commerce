@@ -5,7 +5,7 @@ import Category from "../models/Category.js";
 import Newsletter from "../models/Newsletter.js";
 import User from "../models/User.js";
 import { calculateModeRating } from "./productController.js";
-import cacheService from "../services/cacheService.js";
+import cacheService, { CACHE_TTLS } from "../services/cacheService.js";
 
 // Helper: Seed default home page sections matching current design and content 1:1
 export const getInitialSectionsData = async () => {
@@ -563,10 +563,11 @@ export const getInitialSectionsData = async () => {
 
 // ── GET PUBLIC HOME PAGE ──
 export const getPublicHomePage = asyncHandler(async (req, res) => {
-  const cached = cacheService.get("homepage", "public");
-  if (cached) {
-    res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
-    return res.json(cached);
+  const cached = await cacheService.getAsync("homepage", "public");
+  if (cached.hit) {
+    res.setHeader("X-Cache", `HIT-${cached.layer.toUpperCase()}`);
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    return res.json(cached.value);
   }
 
   const query = {
@@ -583,7 +584,9 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
 
   if (!sections || sections.length === 0) {
     const emptyPayload = { success: true, sections: [] };
-    cacheService.set("homepage", "public", emptyPayload, 20000);
+    await cacheService.setAsync("homepage", "public", emptyPayload, CACHE_TTLS.homepage);
+    res.setHeader("X-Cache", "MISS");
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
     return res.json(emptyPayload);
   }
 
@@ -907,22 +910,31 @@ export const getPublicHomePage = asyncHandler(async (req, res) => {
     success: true,
     sections: finalSections,
   };
-  cacheService.set("homepage", "public", payload, 20000);
-  res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  await cacheService.setAsync("homepage", "public", payload, CACHE_TTLS.homepage);
+  res.setHeader("X-Cache", "MISS");
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   res.json(payload);
 });
 
 // ── GET ADMIN SECTIONS (ALL) ──
 export const getAdminSections = asyncHandler(async (req, res) => {
-  const query = {
-    sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
-  };
+  const { value: sections, cacheStatus } = await cacheService.getOrSet(
+    "homepage",
+    "admin_sections",
+    async () => {
+      const query = {
+        sectionKey: { $nin: ["top_bar_offers", "rewards", "newsletter"] },
+      };
+      return HomePageSection.find(query)
+        .sort({ displayOrder: 1 })
+        .populate("settings.category", "name slug")
+        .populate("settings.products", "title images variants")
+        .lean();
+    },
+    60000
+  );
 
-  const sections = await HomePageSection.find(query)
-    .sort({ displayOrder: 1 })
-    .populate("settings.category", "name slug")
-    .populate("settings.products", "title images variants");
-
+  res.setHeader("X-Cache", cacheStatus);
   res.json(sections || []);
 });
 
@@ -955,15 +967,24 @@ export const createSection = asyncHandler(async (req, res) => {
     items = [],
   } = req.body;
 
-  if (!sectionKey || !sectionType) {
+  if (!sectionType) {
     res.status(400);
-    throw new Error("sectionKey and sectionType are required");
+    throw new Error("sectionType is required");
   }
 
-  const existing = await HomePageSection.findOne({ sectionKey });
+  let resolvedKey = (sectionKey || "").trim();
+  if (!resolvedKey) {
+    resolvedKey = `${sectionType}_${Date.now().toString(36)}`;
+  }
+
+  const existing = await HomePageSection.findOne({ sectionKey: resolvedKey });
   if (existing) {
-    res.status(400);
-    throw new Error(`Section with key '${sectionKey}' already exists`);
+    if (sectionType === "three_card_showcase" || sectionType === "custom") {
+      resolvedKey = `${resolvedKey}_${Date.now().toString(36)}`;
+    } else {
+      res.status(400);
+      throw new Error(`Section with key '${resolvedKey}' already exists`);
+    }
   }
 
   let finalOrder = displayOrder;
@@ -973,7 +994,7 @@ export const createSection = asyncHandler(async (req, res) => {
   }
 
   const section = await HomePageSection.create({
-    sectionKey,
+    sectionKey: resolvedKey,
     sectionType,
     title: title || "",
     subtitle: subtitle || "",

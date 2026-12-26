@@ -57,8 +57,8 @@ export const SocketProvider = ({ children }) => {
             seenEventIdsRef.current.delete(first);
           }
         }
-        // Invalidate short-TTL GET cache before handler refetches live data
-        clearAdminApiCache();
+        // Invalidate only the relevant short-TTL GET cache domain before handler refetches live data
+        clearAdminApiCache(eventName);
         // Unwrap payload if it adheres to standard envelope { eventId, entityId, eventType, data }
         const unwrapped = payload && typeof payload === "object" && "data" in payload && "eventType" in payload
           ? payload.data

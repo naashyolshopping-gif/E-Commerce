@@ -959,7 +959,7 @@ export function ProductDetailPage() {
 
   return (
     <div className="min-h-screen bg-background dark:bg-transparent pt-4 sm:pt-8 pb-28 sm:pb-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
         {/* Breadcrumb */}
         <nav className="flex mb-4 sm:mb-6 text-xs sm:text-sm font-medium text-muted-foreground">
           <Link href="/" className="hover:text-primary transition-colors">Home</Link>

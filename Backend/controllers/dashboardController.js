@@ -9,15 +9,16 @@ import Inventory from "../models/Inventory.js";
 import VendorPayment from "../models/VendorPayment.js";
 import { computeItemValuation, computeInventorySummary } from "../services/valuationService.js";
 import { toFils, fromFils, isValidPaymentTransaction } from "../services/vendorFinancialService.js";
-import cacheService from "../services/cacheService.js";
+import cacheService, { CACHE_TTLS } from "../services/cacheService.js";
 
 // @desc    Get admin dashboard stats
 // @route   GET /api/dashboard/admin
 // @access  Private/Admin
 export const getAdminStats = asyncHandler(async (req, res) => {
-  const cached = cacheService.get("dashboard", "admin_stats");
-  if (cached) {
-    return res.json(cached);
+  const cached = await cacheService.getAsync("dashboard", "admin_stats");
+  if (cached.hit) {
+    res.setHeader("X-Cache", `HIT-${cached.layer.toUpperCase()}`);
+    return res.json(cached.value);
   }
 
   // Run all independent dashboard queries in parallel for minimal latency
@@ -176,7 +177,8 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     leaderboard,
   };
 
-  cacheService.set("dashboard", "admin_stats", payload, 15000);
+  await cacheService.setAsync("dashboard", "admin_stats", payload, CACHE_TTLS.dashboard);
+  res.setHeader("X-Cache", "MISS");
   res.json(payload);
 });
 

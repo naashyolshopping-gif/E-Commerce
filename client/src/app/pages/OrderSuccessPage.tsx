@@ -213,7 +213,7 @@ export function OrderSuccessPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-orange-50/30 to-gray-50 dark:bg-transparent dark:from-transparent dark:via-transparent dark:to-transparent">
       {/* Header with Celebrate Button */}
-      <div className="container mx-auto px-4 py-6">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-6">
         <div className="flex items-center justify-end mb-6">
           <Button
             variant="outline"
@@ -227,7 +227,7 @@ export function OrderSuccessPage() {
       </div>
 
       {/* Order Success Card */}
-      <div className="container mx-auto">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
         {loading ? (
           <div className="p-12 text-center text-muted-foreground animate-pulse">Loading order confirmation...</div>
         ) : orderData ? (
@@ -245,8 +245,8 @@ export function OrderSuccessPage() {
       </div>
 
       {/* Additional Info */}
-      <div className="container mx-auto px-4 py-8">
-        <div className="max-w-4xl mx-auto">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8">
+        <div className="w-full">
           <div className="p-6 bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-200 dark:border-emerald-900 rounded-[20px] backdrop-blur-sm">
             <p className="text-center text-emerald-900 dark:text-emerald-300">
               💬 A WhatsApp order confirmation message has been sent to your

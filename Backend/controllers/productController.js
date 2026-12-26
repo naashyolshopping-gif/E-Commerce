@@ -8,7 +8,7 @@ import Inventory from "../models/Inventory.js";
 import Vendor from "../models/Vendor.js";
 import Warehouse from "../models/Warehouse.js";
 import { calculateStatus, syncFaqsToCms } from "./inventoryController.js";
-import cacheService from "../services/cacheService.js";
+import cacheService, { CACHE_TTLS, normalizeCacheKey } from "../services/cacheService.js";
 import { getAllocatableStockCap, assertValidVariantAllocation } from "../services/stockService.js";
 import { computeItemValuation, computeAuthoritativePaymentsMap } from "../services/valuationService.js";
 import {
@@ -400,13 +400,33 @@ export const generateVariantsFromAttributes = ({
 
 // ── Get All Products ──
 export const getProducts = asyncHandler(async (req, res) => {
-  const cacheKey = req.originalUrl || JSON.stringify(req.query || {});
-  const cachedResp = cacheService.get("product_list", cacheKey);
-  if (cachedResp) {
-    if (req.query.includeInactive !== "true") {
-      res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  const isAdminIncludeInactive = req.query.includeInactive === "true";
+  const isSearchQuery = Boolean(req.query.search && String(req.query.search).trim());
+  const cacheNamespace = isSearchQuery ? "search" : "product_list";
+  const cacheKey = normalizeCacheKey({
+    ...req.query,
+    scope: isAdminIncludeInactive ? "admin" : "public",
+  });
+  const ttlMs = isAdminIncludeInactive
+    ? 30000
+    : isSearchQuery
+    ? CACHE_TTLS.search
+    : CACHE_TTLS.products;
+
+  const cachedResp = await cacheService.getAsync(cacheNamespace, cacheKey);
+  if (cachedResp.hit) {
+    res.setHeader("X-Cache", `HIT-${cachedResp.layer.toUpperCase()}`);
+    if (!isAdminIncludeInactive) {
+      res.setHeader(
+        "Cache-Control",
+        isSearchQuery
+          ? "public, max-age=30, stale-while-revalidate=90"
+          : "public, max-age=60, stale-while-revalidate=300"
+      );
+    } else {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     }
-    return res.json(cachedResp);
+    return res.json(cachedResp.value);
   }
 
   const {
@@ -579,7 +599,8 @@ export const getProducts = asyncHandler(async (req, res) => {
 
   if (products.length === 0) {
     const emptyPayload = { products: [], total, page: Number(page), limit: Number(limit) };
-    cacheService.set("product_list", cacheKey, emptyPayload, 15000);
+    await cacheService.setAsync(cacheNamespace, cacheKey, emptyPayload, Math.min(ttlMs, 30000));
+    res.setHeader("X-Cache", "MISS");
     return res.json(emptyPayload);
   }
 
@@ -708,9 +729,17 @@ export const getProducts = asyncHandler(async (req, res) => {
     page: Number(page),
     limit: Number(limit),
   };
-  cacheService.set("product_list", cacheKey, payload, 15000);
-  if (req.query.includeInactive !== "true") {
-    res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  await cacheService.setAsync(cacheNamespace, cacheKey, payload, ttlMs);
+  res.setHeader("X-Cache", "MISS");
+  if (!isAdminIncludeInactive) {
+    res.setHeader(
+      "Cache-Control",
+      isSearchQuery
+        ? "public, max-age=30, stale-while-revalidate=90"
+        : "public, max-age=60, stale-while-revalidate=300"
+    );
+  } else {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
   }
   res.json(payload);
 
@@ -726,42 +755,47 @@ export const getProductById = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "Product not found" });
   }
 
-  const isObjectId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(rawId);
-  const query = isObjectId ? { _id: rawId } : { slug: rawId };
+  const productCacheKey = normalizeCacheKey({ id: rawId });
+  const { value: cachedProduct, cacheStatus } = await cacheService.getOrSet(
+    "product",
+    productCacheKey,
+    async () => {
+      const isObjectId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(rawId);
+      const query = isObjectId ? { _id: rawId } : { slug: rawId };
 
-  const product = await Product.findOne(query)
-    .populate("category", "name parentCategory")
-    .populate("variants.currentVendor", "storeName");
+      const product = await Product.findOne(query)
+        .populate("category", "name parentCategory")
+        .populate("variants.currentVendor", "storeName");
 
-  if (!product) {
-    return res.status(404).json({ message: "Product not found" });
-  }
+      if (!product) {
+        return null;
+      }
 
-  const Review = (await import("../models/Review.js")).default;
-  const dbReviews = await Review.find({
-    product: product._id,
-    isApproved: { $ne: false },
-    status: { $ne: "disabled" },
-  }).select("product rating").lean();
+      const Review = (await import("../models/Review.js")).default;
+      const dbReviews = await Review.find({
+        product: product._id,
+        isApproved: { $ne: false },
+        status: { $ne: "disabled" },
+      }).select("product rating").lean();
 
-  const { rating, count } = calculateAverageRating(dbReviews);
+      const { rating, count } = calculateAverageRating(dbReviews);
 
-  const pObj = product.toObject ? product.toObject() : { ...product };
-  pObj.rating = rating;
-  pObj.averageRating = rating;
-  pObj.numReviews = count;
-  pObj.reviewsCount = count;
+      const pObj = product.toObject ? product.toObject() : { ...product };
+      pObj.rating = rating;
+      pObj.averageRating = rating;
+      pObj.numReviews = count;
+      pObj.reviewsCount = count;
 
-  const Order = (await import("../models/Order.js")).default;
-  const prodIdStr = product._id.toString();
-  let prodObjId;
-  try {
-    prodObjId = new mongoose.Types.ObjectId(prodIdStr);
-  } catch (_) {
-    prodObjId = product._id;
-  }
+      const Order = (await import("../models/Order.js")).default;
+      const prodIdStr = product._id.toString();
+      let prodObjId;
+      try {
+        prodObjId = new mongoose.Types.ObjectId(prodIdStr);
+      } catch (_) {
+        prodObjId = product._id;
+      }
 
-  const productOrders = await Order.find({
+      const productOrders = await Order.find({
     $and: [
       {
         $or: [
@@ -929,7 +963,18 @@ export const getProductById = asyncHandler(async (req, res) => {
     pObj.warehouse = linkedInvSingle?.warehouse || pObj.variants?.[0]?.warehouse || "";
   }
 
-  res.json(pObj);
+      return pObj;
+    },
+    CACHE_TTLS.product
+  );
+
+  if (!cachedProduct) {
+    return res.status(404).json({ message: "Product not found" });
+  }
+
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+  res.json(cachedProduct);
 });
 
 
@@ -964,34 +1009,133 @@ const attachRatingsToProducts = async (products = []) => {
 
 // ── Featured Products ──
 export const getFeaturedProducts = asyncHandler(async (req, res) => {
-  const products = await Product.find({
-    isActive: true,
-    featured: true,
-  })
-    .populate("category", "name")
-    .limit(12)
-    .lean();
+  const limit = Math.min(48, Math.max(1, Number(req.query.limit) || 12));
+  const { value: enriched, cacheStatus } = await cacheService.getOrSet(
+    "product_list",
+    normalizeCacheKey({ kind: "featured", limit }),
+    async () => {
+      const products = await Product.find({
+        isActive: true,
+        featured: true,
+      })
+        .populate("category", "name")
+        .sort("-createdAt")
+        .limit(limit)
+        .lean();
+      return attachRatingsToProducts(products);
+    },
+    CACHE_TTLS.products
+  );
 
-  const enriched = await attachRatingsToProducts(products);
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   res.json(enriched);
 });
 
 
 // ── Offer Products ──
 export const getOffers = asyncHandler(async (req, res) => {
-  const products = await Product.find({
-    isActive: true,
-    $or: [
-      { offerPrice: { $gt: 0 } },
-      { "variants.compareAtPrice": { $gt: 0 } },
-    ],
-  })
-    .populate("category", "name")
-    .limit(12)
-    .lean();
+  const limit = Math.min(48, Math.max(1, Number(req.query.limit) || 12));
+  const { value: enriched, cacheStatus } = await cacheService.getOrSet(
+    "product_list",
+    normalizeCacheKey({ kind: "offers", limit }),
+    async () => {
+      const products = await Product.find({
+        isActive: true,
+        $or: [
+          { offerPrice: { $gt: 0 } },
+          { "variants.compareAtPrice": { $gt: 0 } },
+        ],
+      })
+        .populate("category", "name")
+        .sort("-createdAt")
+        .limit(limit)
+        .lean();
+      return attachRatingsToProducts(products);
+    },
+    CACHE_TTLS.products
+  );
 
-  const enriched = await attachRatingsToProducts(products);
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   res.json(enriched);
+});
+
+
+// ── Active Brands Listing (Public, 30m TTL) ──
+export const getBrands = asyncHandler(async (req, res) => {
+  const { value: brands, cacheStatus } = await cacheService.getOrSet(
+    "brands",
+    "active_list",
+    async () => {
+      const grouped = await Product.aggregate([
+        { $match: { isActive: true, brand: { $exists: true, $ne: "" } } },
+        {
+          $group: {
+            _id: { $trim: { input: "$brand" } },
+            productCount: { $sum: 1 },
+            sampleImage: { $first: { $arrayElemAt: ["$images", 0] } },
+          },
+        },
+        { $match: { _id: { $ne: "" } } },
+        { $sort: { productCount: -1, _id: 1 } },
+        { $project: { _id: 0, name: "$_id", productCount: 1, image: "$sampleImage" } },
+      ]);
+      return grouped;
+    },
+    CACHE_TTLS.brands
+  );
+
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=1800");
+  res.json({ success: true, count: brands.length, data: brands });
+});
+
+
+// ── Search Suggestions / Autocomplete (Public, 1m TTL) ──
+export const getSearchSuggestions = asyncHandler(async (req, res) => {
+  const q = String(req.query.q || req.query.search || "").trim();
+  const limit = Math.min(15, Math.max(1, Number(req.query.limit) || 8));
+
+  if (q.length < 2) {
+    return res.json({ success: true, suggestions: [] });
+  }
+
+  const cacheKey = normalizeCacheKey({ q, limit });
+  const { value: suggestions, cacheStatus } = await cacheService.getOrSet(
+    "search_suggestions",
+    cacheKey,
+    async () => {
+      const regex = new RegExp(escapeRegex(q), "i");
+      const matches = await Product.find({
+        isActive: true,
+        $or: [{ title: regex }, { brand: regex }, { subCategory: regex }],
+      })
+        .select("_id title slug brand images category variants.sellingPrice offerPrice price")
+        .populate("category", "name")
+        .sort("-createdAt")
+        .limit(limit)
+        .lean();
+
+      return matches.map((p) => {
+        const v = p.variants?.[0] || {};
+        return {
+          id: p._id,
+          title: p.title,
+          slug: p.slug || p._id,
+          brand: p.brand || "",
+          category: p.category?.name || "",
+          price: Number(v.sellingPrice || p.offerPrice || p.price || 0),
+          image: p.images?.[0] || "",
+        };
+      });
+    },
+    CACHE_TTLS.search_suggestions
+  );
+
+  res.setHeader("X-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+  res.json({ success: true, suggestions });
 });
 
 

@@ -2,7 +2,7 @@ import asyncHandler from "express-async-handler";
 import mongoose from "mongoose";
 import Category from "../models/Category.js";
 import Product from "../models/Product.js";
-import cacheService from "../services/cacheService.js";
+import cacheService, { CACHE_TTLS } from "../services/cacheService.js";
 
 const escapeRegex = (s) => (s ? String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "");
 
@@ -123,12 +123,15 @@ export const getCategories = asyncHandler(async (req, res) => {
   const query = {};
   const includeDisabled = req.query.all === "true" || req.query.includeDisabled === "true";
   const cacheKey = includeDisabled ? "all" : "active";
-  const cached = cacheService.get("categories", cacheKey);
-  if (cached) {
+  const cached = await cacheService.getAsync("categories", cacheKey);
+  if (cached.hit) {
+    res.setHeader("X-Cache", `HIT-${cached.layer.toUpperCase()}`);
     if (!includeDisabled) {
-      res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+      res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+    } else {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     }
-    return res.json(cached);
+    return res.json(cached.value);
   }
   if (!includeDisabled) {
     query.isActive = { $ne: false };
@@ -219,9 +222,17 @@ export const getCategories = asyncHandler(async (req, res) => {
     count: enrichedCategories.length,
     data: enrichedCategories,
   };
-  cacheService.set("categories", cacheKey, payload, 25000);
+  await cacheService.setAsync(
+    "categories",
+    cacheKey,
+    payload,
+    includeDisabled ? 60000 : CACHE_TTLS.categories
+  );
+  res.setHeader("X-Cache", "MISS");
   if (!includeDisabled) {
-    res.setHeader("Cache-Control", "public, max-age=20, stale-while-revalidate=60");
+    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+  } else {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
   }
   res.json(payload);
 });

@@ -1,17 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Home, ShoppingCart, User, LayoutGrid, Gift } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Home, ShoppingCart, User, LayoutGrid, ShoppingBag } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { useCart } from "../contexts/CartContext";
 
 export function BottomNav() {
   const { items } = useCart();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const navigate = useRouter();
-  const currentTab = searchParams?.get("tab");
   
   // Product detail page and checkout page have their own dedicated fixed bottom action bars
   if (pathname.startsWith("/products/") || pathname.startsWith("/checkout")) {
@@ -32,9 +29,9 @@ export function BottomNav() {
       path: "/products",
     },
     {
-      label: "Coupons",
-      icon: Gift,
-      path: "/account?tab=rewards",
+      label: "All Products",
+      icon: ShoppingBag,
+      path: "/all-products",
     },
     {
       label: "Cart",
@@ -53,11 +50,11 @@ export function BottomNav() {
     if (path === "/") {
       return pathname === "/";
     }
-    if (path.includes("?tab=rewards") || path === "/coupons") {
-      return pathname === "/coupons" || (pathname === "/account" && currentTab === "rewards");
+    if (path === "/all-products") {
+      return pathname === "/all-products";
     }
-    if (path === "/account") {
-      return pathname === "/account" && currentTab !== "rewards";
+    if (path === "/products") {
+      return pathname === "/products" || pathname === "/category";
     }
     return pathname.startsWith(path);
   };
@@ -68,49 +65,57 @@ export function BottomNav() {
   };
 
   return (
-    <nav className="md:hidden fixed -bottom-[2px] left-0 right-0 z-[9999] bg-background dark:bg-card rounded-t-2xl border-t border-border/80 shadow-[0_-6px_24px_rgba(0,0,0,0.14)] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.5)] pb-[calc(env(safe-area-inset-bottom,0px)+2px)]">
-      <div className="grid grid-cols-5 px-2 py-1.5 max-w-screen-sm mx-auto min-h-[64px] items-center">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item.path);
+    <div className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] left-3 right-3 z-[9999] pointer-events-none flex justify-center">
+      <nav
+        aria-label="Mobile navigation"
+        className="pointer-events-auto w-full max-w-md rounded-full bg-white/55 dark:bg-[#0f172a]/55 backdrop-blur-2xl backdrop-saturate-200 border border-white/65 dark:border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.16),inset_0_1px_1px_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.15)] px-2.5 py-1.5"
+        style={{
+          WebkitBackdropFilter: "blur(28px) saturate(200%)",
+        }}
+      >
+        <div className="grid grid-cols-5 items-center min-h-[58px]">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.path);
 
-          return (
-            <div
-              key={item.label}
-              onClick={() => handleClick(item.path)}
-              className="flex flex-col items-center justify-center gap-1 py-0.5 px-0.5 rounded-xl transition-all relative cursor-pointer select-none"
-              style={{
-                WebkitTapHighlightColor: 'transparent',
-                touchAction: 'manipulation',
-              }}
-            >
-              <div className={`relative flex items-center justify-center w-9 h-9 rounded-full transition-all duration-200 ${
-                active 
-                  ? "bg-[var(--primary-color)] text-white shadow-md shadow-[var(--primary-color)]/30" 
-                  : "bg-muted/70 text-muted-foreground"
-              }`}>
-                <Icon 
-                  className={`size-5 transition-all pointer-events-none ${active ? "scale-105" : ""}`}
-                  strokeWidth={2.2}
-                />
-                {item.badge !== undefined && item.badge > 0 && (
-                  <Badge className="absolute -top-1 -right-1 min-w-[16px] h-[16px] flex items-center justify-center px-1 bg-red-500 hover:bg-red-500 text-white text-[9px] font-bold border border-white dark:border-gray-900 rounded-full shadow pointer-events-none">
-                    {item.badge > 99 ? '99+' : item.badge}
-                  </Badge>
-                )}
+            return (
+              <div
+                key={item.label}
+                onClick={() => handleClick(item.path)}
+                className="flex flex-col items-center justify-center gap-0.5 py-0.5 px-0.5 rounded-full transition-all relative cursor-pointer select-none"
+                style={{
+                  WebkitTapHighlightColor: 'transparent',
+                  touchAction: 'manipulation',
+                }}
+              >
+                <div className={`relative flex items-center justify-center w-9 h-9 rounded-full transition-all duration-200 ${
+                  active 
+                    ? "bg-[var(--primary-color)] text-white shadow-md shadow-[var(--primary-color)]/40 scale-105" 
+                    : "bg-black/5 dark:bg-white/10 text-slate-800 dark:text-white/85"
+                }`}>
+                  <Icon 
+                    className="size-[18px] transition-all pointer-events-none"
+                    strokeWidth={2.2}
+                  />
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <Badge className="absolute -top-1 -right-1 min-w-[16px] h-[16px] flex items-center justify-center px-1 bg-red-500 hover:bg-red-500 text-white text-[9px] font-bold border border-white dark:border-gray-900 rounded-full shadow pointer-events-none">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </Badge>
+                  )}
+                </div>
+                <span className={`text-[10px] leading-tight whitespace-nowrap font-semibold transition-colors pointer-events-none ${
+                  active 
+                    ? "text-[var(--primary-color)] font-bold" 
+                    : "text-slate-800/90 dark:text-white/85"
+                }`}>
+                  {item.label}
+                </span>
               </div>
-              <span className={`text-[10px] leading-tight font-semibold transition-colors pointer-events-none ${
-                active 
-                  ? "text-[var(--primary-color)] font-bold" 
-                  : "text-muted-foreground"
-              }`}>
-                {item.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </nav>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
   );
 }
 

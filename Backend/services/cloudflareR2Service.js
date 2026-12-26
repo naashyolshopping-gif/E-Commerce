@@ -1,4 +1,9 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  buildPublicMediaUrl,
+  buildPrivateDocumentUrl,
+  isPrivateDocumentFilename,
+} from "../utils/mediaUrl.js";
 
 let r2Client = null;
 
@@ -53,34 +58,35 @@ export const isR2Configured = () => {
   return true;
 };
 
-export const uploadToR2 = async (buffer, filename, mimeType) => {
+export const uploadToR2 = async (buffer, filename, mimeType, options = {}) => {
   const client = getR2Client();
   if (!client) {
     throw new Error("Cloudflare R2 is not configured in environment variables");
   }
 
   const bucketName = getEnv("R2_BUCKET_NAME", "CLOUDFLARE_R2_BUCKET_NAME");
+  const isPrivate = Boolean(options.isPrivate) || isPrivateDocumentFilename(filename);
 
   const command = new PutObjectCommand({
     Bucket: bucketName,
     Key: filename,
     Body: buffer,
-    ContentType: mimeType || "image/jpeg",
+    ContentType: mimeType || "image/webp",
+    CacheControl: isPrivate
+      ? "private, no-store, no-cache, must-revalidate"
+      : "public, max-age=31536000, immutable",
   });
 
   await client.send(command);
 
-  let publicUrl = getEnv("R2_PUBLIC_URL", "CLOUDFLARE_R2_PUBLIC_URL");
-  if (publicUrl.endsWith("/")) {
-    publicUrl = publicUrl.slice(0, -1);
+  // Private documents always stay on the backend origin private route (excluded from CDN)
+  if (isPrivate) {
+    return buildPrivateDocumentUrl(filename);
   }
 
-  if (publicUrl) {
-    return `${publicUrl}/${filename}`;
-  }
-
-  const backendUrl = process.env.BACKEND_URL || "https://naashyol-backend.onrender.com";
-  return `${backendUrl}/api/upload/file/${filename}`;
+  // Public media always resolves through the dedicated Cloudflare CDN subdomain
+  // Default: https://media.naashyol.com/api/upload/file/<filename>
+  return buildPublicMediaUrl(filename);
 };
 
 export const getFileFromR2 = async (filename) => {

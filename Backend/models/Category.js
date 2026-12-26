@@ -124,4 +124,7 @@ const categorySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+categorySchema.index({ isActive: 1, order: 1 });
+categorySchema.index({ parentCategory: 1, isActive: 1 });
+
 export default mongoose.model("Category", categorySchema);

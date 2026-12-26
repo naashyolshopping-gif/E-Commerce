@@ -85,23 +85,28 @@ export const calculateWarehouseOccupancy = async (warehouse) => {
 // @route   GET /api/warehouses
 export const getWarehouses = async (req, res) => {
   try {
-    const filter = {};
-    if (req.query.status) {
-      filter.status = req.query.status.toLowerCase().trim();
-    }
-    const warehouses = await Warehouse.find(filter).sort({ createdAt: -1 });
+    const statusKey = req.query.status ? req.query.status.toLowerCase().trim() : "all";
+    const { value: payload, cacheStatus } = await cacheService.getOrSet(
+      "warehouse_list",
+      `list:${statusKey}`,
+      async () => {
+        const filter = statusKey !== "all" ? { status: statusKey } : {};
+        const warehouses = await Warehouse.find(filter).sort({ createdAt: -1 }).lean();
 
-    // Compute live stock occupancy for all returned warehouses dynamically
-    const warehousesWithLiveOccupancy = await Promise.all(
-      warehouses.map(async (w) => {
-        const liveOccupancy = await calculateWarehouseOccupancy(w);
-        const wObj = w.toObject ? w.toObject() : { ...w };
-        wObj.currentOccupancy = liveOccupancy;
-        return wObj;
-      })
+        const warehousesWithLiveOccupancy = await Promise.all(
+          warehouses.map(async (w) => {
+            const liveOccupancy = await calculateWarehouseOccupancy(w);
+            return { ...w, currentOccupancy: liveOccupancy };
+          })
+        );
+
+        return { success: true, warehouses: warehousesWithLiveOccupancy };
+      },
+      60000
     );
 
-    res.status(200).json({ success: true, warehouses: warehousesWithLiveOccupancy });
+    res.setHeader("X-Cache", cacheStatus);
+    res.status(200).json(payload);
   } catch (error) {
     console.error("Error fetching warehouses:", error);
     res.status(500).json({ success: false, message: error.message });

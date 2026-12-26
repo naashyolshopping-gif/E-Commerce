@@ -448,7 +448,7 @@ export function AccountPage() {
         <div className="absolute inset-0 bg-gradient-to-r from-[var(--primary-color)] to-orange-600 dark:from-orange-600 dark:to-orange-800"></div>
         <div className="absolute inset-0 bg-[url('data:image/svg+xml,%3Csvg%20width=%2260%22%20height=%2260%22%20viewBox=%220%200%2060%2060%22%20xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cpath%20d=%22M36%2018c3.314%200%206%202.686%206%206s-2.686%206-6%206-6-2.686-6-6%202.686-6%206-6z%22%20fill=%22%23fff%22%20fill-opacity=%220.05%22/%3E%3C/svg%3E')] opacity-30"></div>
         
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+        <div className="relative max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-8 md:py-12">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4 md:gap-6">
               {/* Avatar with Camera Upload & First Letter Fallback */}
@@ -531,7 +531,7 @@ export function AccountPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-8">
         <Tabs value={activeTab} onValueChange={handleTabChange}>
           {/* Glassmorphic Tabs */}
           <TabsList className="glass-card grid w-full grid-cols-3 md:grid-cols-6 mb-6 md:mb-8 h-auto p-1.5 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-xl">

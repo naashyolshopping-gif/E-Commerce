@@ -395,7 +395,7 @@ export function ReturnsRefundsPage() {
     <div className="min-h-screen bg-muted dark:bg-transparent">
       {/* Header */}
       <div className="bg-background dark:bg-card/40 border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-12">
           <div className="flex items-center gap-3 mb-4">
             <div className="size-12 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-lg flex items-center justify-center shrink-0">
               <RotateCcw className="size-6 text-white" />
@@ -411,7 +411,7 @@ export function ReturnsRefundsPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-12">
         {/* Track Return Section (Live DB Query) */}
         <Card className="p-6 sm:p-8 mb-16 bg-gradient-to-r from-orange-50 via-white to-orange-50/40 dark:from-card dark:via-card dark:to-muted/40 border-orange-200 dark:border-border shadow-sm">
           <div className="max-w-3xl mx-auto text-center">

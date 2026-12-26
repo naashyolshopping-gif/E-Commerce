@@ -1178,7 +1178,7 @@ export function CheckoutPage() {
 
   return (
     <div className="min-h-screen bg-muted/40 dark:bg-transparent pt-5 sm:pt-7 lg:pt-8 pb-28 lg:pb-14 overflow-x-clip">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
         {/* Page Heading */}
         <div className="flex items-center gap-3 mb-5 sm:mb-6">
           <div className="size-10 rounded-xl bg-[var(--primary-color)]/12 border border-[var(--primary-color)]/25 flex items-center justify-center shrink-0">

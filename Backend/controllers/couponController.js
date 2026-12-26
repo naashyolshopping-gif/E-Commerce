@@ -1,6 +1,7 @@
 import asyncHandler from "express-async-handler";
 import Coupon from "../models/Coupon.js";
 import { evaluateCoupon } from "../utils/couponHelper.js";
+import cacheService from "../services/cacheService.js";
 
 // ── Validate Coupon (Public / Authenticated) ──
 export const validateCoupon = asyncHandler(async (req, res) => {
@@ -33,11 +34,18 @@ export const validateCoupon = asyncHandler(async (req, res) => {
 
 // ── Get All Coupons (Admin or Active for users) ──
 export const getCoupons = asyncHandler(async (req, res) => {
-  if (req.user && (req.user.role === "admin" || req.user.role === "superadmin")) {
-    const coupons = await Coupon.find()
-      .populate("applicableProducts", "title name image price")
-      .sort({ createdAt: -1 })
-      .lean();
+  if (req.user && (req.user.role === "admin" || req.user.role === "superadmin" || req.user.role === "ghost_admin")) {
+    const { value: coupons, cacheStatus } = await cacheService.getOrSet(
+      "coupons",
+      "admin_all",
+      async () =>
+        Coupon.find()
+          .populate("applicableProducts", "title name image price")
+          .sort({ createdAt: -1 })
+          .lean(),
+      45000
+    );
+    res.setHeader("X-Cache", cacheStatus);
     return res.json(coupons);
   }
   const rawCoupons = await Coupon.find({
@@ -105,6 +113,7 @@ export const createCoupon = asyncHandler(async (req, res) => {
     applicableProducts: Array.isArray(applicableProducts) ? applicableProducts : [],
   });
 
+  cacheService.invalidateCoupons();
   const populated = await Coupon.findById(coupon._id).populate("applicableProducts", "title name image price");
   res.status(201).json(populated || coupon);
 });
@@ -117,5 +126,6 @@ export const deleteCoupon = asyncHandler(async (req, res) => {
     throw new Error("Coupon not found");
   }
   await coupon.deleteOne();
+  cacheService.invalidateCoupons();
   res.json({ message: "Coupon deleted" });
 });

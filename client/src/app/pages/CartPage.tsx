@@ -205,9 +205,9 @@ export function CartPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-orange-50/20 to-purple-50/10 dark:from-transparent dark:via-transparent dark:to-transparent dark:bg-transparent pt-24 pb-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        <div className="flex items-center gap-4 mb-8">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-orange-50/20 to-purple-50/10 dark:from-transparent dark:via-transparent dark:to-transparent dark:bg-transparent pt-5 sm:pt-8 md:pt-12 pb-12 px-4 sm:px-6 lg:px-10">
+      <div className="max-w-[1600px] mx-auto">
+        <div className="flex items-center gap-3.5 sm:gap-4 mb-5 sm:mb-8">
           <div className="p-3 bg-gradient-to-br from-[var(--primary-color)] to-orange-600 rounded-2xl shadow-lg">
             <ShoppingBag className="size-6 text-inverse" />
           </div>
@@ -383,7 +383,7 @@ export function CartPage() {
                 </div>
                 <div className="flex items-center gap-3 text-sm text-muted-foreground font-medium">
                   <div className="size-1.5 bg-green-500 rounded-full" />
-                  Free 30-Day Returns
+                  Delivery in 2-3 days
                 </div>
             </div>
           </Card>

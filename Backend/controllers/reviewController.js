@@ -144,6 +144,7 @@ export const createReview = asyncHandler(async (req, res) => {
     .populate("product", "title images");
 
   // Recalculate product rating and emit real-time updates
+  cacheService.invalidateReviews();
   const updatedProduct = await recalculateProductRatings(productId);
   notifyReviewCreated(populated, updatedProduct);
   sendRealtimeNotification({
@@ -190,11 +191,19 @@ export const getProductReviews = asyncHandler(async (req, res) => {
 // @route   GET /api/reviews/admin
 // @access  Private/Admin
 export const getAllReviewsAdmin = asyncHandler(async (req, res) => {
-  const reviews = await Review.find()
-    .populate("user", "name email")
-    .populate("product", "title images")
-    .sort("-createdAt");
+  const { value: reviews, cacheStatus } = await cacheService.getOrSet(
+    "reviews",
+    "admin_all",
+    async () =>
+      Review.find()
+        .populate("user", "name email")
+        .populate("product", "title images")
+        .sort("-createdAt")
+        .lean(),
+    45000
+  );
 
+  res.setHeader("X-Cache", cacheStatus);
   res.json(reviews);
 });
 
@@ -224,6 +233,7 @@ export const updateReviewStatus = asyncHandler(async (req, res) => {
     .populate("user", "name email")
     .populate("product", "title images");
 
+  cacheService.invalidateReviews();
   const updatedProduct = await recalculateProductRatings(review.product);
   notifyReviewUpdated(populated, updatedProduct);
 
@@ -249,6 +259,7 @@ export const deleteReview = asyncHandler(async (req, res) => {
     });
   } catch (e) {}
 
+  cacheService.invalidateReviews();
   const updatedProduct = await recalculateProductRatings(review.product);
   notifyReviewDeleted(review._id, review.product, updatedProduct);
 

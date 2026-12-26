@@ -5,6 +5,8 @@ import {
   getProductById,
   getFeaturedProducts,
   getOffers,
+  getBrands,
+  getSearchSuggestions,
   createProduct,
   updateProduct,
   deleteProduct,
@@ -25,6 +27,10 @@ router.get("/", getProducts);
 router.get("/featured", getFeaturedProducts);
 
 router.get("/offers", getOffers);
+
+router.get("/brands", getBrands);
+
+router.get("/search/suggestions", getSearchSuggestions);
 
 router.get("/:id/variants", getProductVariants);
 

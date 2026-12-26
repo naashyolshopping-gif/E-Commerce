@@ -24,6 +24,7 @@ import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { StarRating, formatRating } from "../components/StarRating";
+import { Pagination } from "../components/Pagination";
 import {
   Select,
   SelectContent,
@@ -40,6 +41,7 @@ import {
   SheetTrigger,
 } from "../components/ui/sheet";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
+import { HeroCarousel } from "../components/HeroCarousel";
 import { useCart } from "../contexts/CartContext";
 import { useWishlist } from "../contexts/WishlistContext";
 import { toast } from "sonner";
@@ -153,28 +155,172 @@ function CategoryPageInner() {
   const [categorySearch, setCategorySearch] = useState("");
   const { addItem, closeDrawer } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
-  const [categoryBanners, setCategoryBanners] = useState<any[]>([]);
+  const [allBanners, setAllBanners] = useState<any[]>([]);
+  const [isMobileView, setIsMobileView] = useState(false);
+  const [activePopupBanner, setActivePopupBanner] = useState<any>(null);
+  const [activeFloatBanner, setActiveFloatBanner] = useState<any>(null);
+  const [dismissedPopupIds, setDismissedPopupIds] = useState<string[]>([]);
   const [shareItem, setShareItem] = useState<any>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 20;
+
+  useEffect(() => {
+    const check = () => setIsMobileView(window.innerWidth < 640);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [categoryParam, subcategoryParam, sortBy, selectedPriceRange, selectedMinRating, inStockOnly, onSaleOnly, categorySearch]);
+
+  useEffect(() => {
+    // Reset active popups when navigating to a different category
+    setActivePopupBanner(null);
+    setActiveFloatBanner(null);
+    setDismissedPopupIds([]);
+  }, [categoryParam]);
 
   useEffect(() => {
     bannersApi.list().then((list) => {
       if (Array.isArray(list)) {
-        setCategoryBanners(
-          list.filter(
-            (b) =>
-              b.isActive !== false &&
-              (b.position === "Category Page" || (b as any).placement === "Category Page")
-          )
-        );
+        setAllBanners(list.filter((b) => b.isActive !== false));
       }
     }).catch(() => {});
   }, []);
+
+  const matchesActiveCategory = (b: any) => {
+    const isCategoryTarget =
+      b.targetPage === "category" ||
+      b.position === "Category Page" ||
+      (b as any).placement === "Category Page";
+    if (!isCategoryTarget) return false;
+
+    const targetCatName = (
+      (typeof b.targetCategory === "object" ? b.targetCategory?.name : "") ||
+      b.targetCategoryName ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!targetCatName) return true; // All live category pages
+    return targetCatName === (categoryParam || "").trim().toLowerCase();
+  };
+
+  const categoryBanners = useMemo(
+    () =>
+      allBanners.filter((b) => {
+        if (b.type === "popup" || !matchesActiveCategory(b)) return false;
+        if (!b.image && b.mobileImage && !isMobileView) return false;
+        return Boolean(b.image || b.mobileImage);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allBanners, categoryParam, isMobileView]
+  );
+
+  const categoryPopupBanners = useMemo(
+    () =>
+      allBanners.filter(
+        (b) =>
+          b.type === "popup" &&
+          matchesActiveCategory(b) &&
+          (isMobileView ? Boolean(b.mobileImage || b.image) : Boolean(b.image))
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allBanners, categoryParam, isMobileView]
+  );
+
+  // Trigger category-targeted popups (Immediate / On Load & Bottom Corner Float)
+  useEffect(() => {
+    if (categoryPopupBanners.length === 0) return;
+
+    const onLoadBanner = categoryPopupBanners.find(
+      (b: any) =>
+        !dismissedPopupIds.includes(b._id || b.title) &&
+        (b.position?.includes("Immediate") ||
+          b.position?.includes("On Load") ||
+          !b.position ||
+          b.position === "Category Page")
+    );
+    if (onLoadBanner && !activePopupBanner) {
+      const timer = setTimeout(() => {
+        setActivePopupBanner(onLoadBanner);
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+
+    const floatBanner = categoryPopupBanners.find(
+      (b: any) =>
+        !dismissedPopupIds.includes(b._id || b.title) &&
+        b.position?.includes("Bottom Corner")
+    );
+    if (floatBanner && !activeFloatBanner) {
+      setActiveFloatBanner(floatBanner);
+    }
+  }, [categoryPopupBanners, dismissedPopupIds, activePopupBanner, activeFloatBanner]);
+
+  // Scroll triggers (40% & 80%) for category-targeted popups
+  useEffect(() => {
+    if (categoryPopupBanners.length === 0) return;
+    let rafId: number | null = null;
+    const handleScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const totalHeight = document.documentElement.scrollHeight;
+        if (totalHeight <= 0) return;
+        const scrollPercent = (window.scrollY + window.innerHeight) / totalHeight;
+
+        if (scrollPercent >= 0.75) {
+          const bottomBanner = categoryPopupBanners.find(
+            (b: any) =>
+              !dismissedPopupIds.includes(b._id || b.title) &&
+              (b.position?.includes("80%") || b.position?.includes("Bottom Page"))
+          );
+          if (bottomBanner && !activePopupBanner) {
+            setActivePopupBanner(bottomBanner);
+            return;
+          }
+        }
+        if (scrollPercent >= 0.4) {
+          const midBanner = categoryPopupBanners.find(
+            (b: any) =>
+              !dismissedPopupIds.includes(b._id || b.title) &&
+              (b.position?.includes("40%") || b.position?.includes("Mid Page"))
+          );
+          if (midBanner && !activePopupBanner) {
+            setActivePopupBanner(midBanner);
+          }
+        }
+      });
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [categoryPopupBanners, dismissedPopupIds, activePopupBanner]);
+
+  const dismissCategoryPopup = (banner: any) => {
+    const id = banner?._id || banner?.title || "cat-popup";
+    setDismissedPopupIds((prev) => [...prev, id]);
+    setActivePopupBanner(null);
+  };
+
+  const dismissCategoryFloat = (banner: any) => {
+    const id = banner?._id || banner?.title || "cat-float";
+    setDismissedPopupIds((prev) => [...prev, id]);
+    setActiveFloatBanner(null);
+  };
 
   useEffect(() => {
     setLoading(true);
     productsApi.list({
       category: categoryParam,
       subcategory: subcategoryParam || undefined,
+      limit: 500,
     })
       .then((res) => {
         const raw = Array.isArray(res) ? res : res.products || [];
@@ -519,7 +665,7 @@ function CategoryPageInner() {
   );
 
   return (
-    <div className="min-h-screen bg-background dark:bg-transparent relative overflow-hidden">
+    <div className="min-h-screen bg-background dark:bg-transparent relative w-full">
 
       {/* Ambient background blobs */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
@@ -536,10 +682,10 @@ function CategoryPageInner() {
           <div className="absolute inset-0 opacity-10"
             style={{ backgroundImage: "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)", backgroundSize: "60px 60px" }}
           />
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 relative">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-6 relative">
             {/* Breadcrumb */}
-            <nav className="flex items-center gap-1.5 text-white/80 text-xs mb-1.5">
-              <Link href="/products" className="hover:text-white transition-colors">All Products</Link>
+            <nav className="flex items-center gap-1.5 text-white/85 text-sm mb-1.5">
+              <Link href="/all-products" className="hover:text-white transition-colors">All Products</Link>
               <ChevronRight className="w-3.5 h-3.5" />
               {subcategoryParam ? (
                 <>
@@ -554,19 +700,19 @@ function CategoryPageInner() {
               )}
             </nav>
 
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white mb-1 tracking-tight leading-tight">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-white mb-1 tracking-tight leading-tight">
               {subcategoryParam ?? meta.title}
             </h1>
-            <p className="text-white/90 text-xs sm:text-sm max-w-xl leading-snug">
+            <p className="text-white/95 text-sm sm:text-base max-w-2xl leading-snug">
               {meta.subtitle}
             </p>
-            <div className="mt-2.5 flex items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white text-xs font-medium px-3 py-1 rounded-full">
+            <div className="mt-3 flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white text-xs sm:text-sm font-medium px-3.5 py-1 rounded-full">
                 <ShoppingBag className="w-3.5 h-3.5" />
                 {products.length} products
               </span>
-              <Link href="/products"
-                className="inline-flex items-center gap-1.5 bg-background text-foreground text-xs font-semibold px-3 py-1 rounded-full hover:bg-background/90 transition-colors"
+              <Link href="/all-products"
+                className="inline-flex items-center gap-1.5 bg-background text-foreground text-xs sm:text-sm font-semibold px-3.5 py-1 rounded-full hover:bg-background/90 transition-colors"
               >
                 All Products
               </Link>
@@ -577,7 +723,7 @@ function CategoryPageInner() {
         {/* ── 2. SUBCATEGORY ICON GRID ────────────────────────────────────────── */}
         {subcategories.length > 0 && (
           <section className="py-8 bg-background dark:bg-transparent border-b border-border">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
               <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
                 <div className="flex items-center gap-3">
                   <h2 className="text-xl font-bold text-foreground">Browse {categoryParam}</h2>
@@ -643,7 +789,7 @@ function CategoryPageInner() {
         )}
 
         {/* ── 7. PRODUCT GRID ─────────────────────────────────────────────────── */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-10">
 
           {/* Toolbar */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-3">
@@ -835,37 +981,65 @@ function CategoryPageInner() {
             </div>
           )}
 
-          {/* Category Placement Card Banner per Issue 33 */}
+          {/* Category Placement Carousel / Card Banner */}
           {categoryBanners.length > 0 && (
-            <div className="mb-6 rounded-3xl overflow-hidden border border-border shadow-md bg-card">
-              <div className="relative aspect-[21/9] sm:aspect-[4/1] w-full overflow-hidden">
-                <ImageWithFallback
-                  src={categoryBanners[0].image}
-                  alt={categoryBanners[0].title || "Special Promotion"}
-                  className="w-full h-full object-cover"
+            <div className="mb-8 rounded-3xl overflow-hidden border border-border shadow-md bg-card">
+              {categoryBanners.length > 1 ? (
+                <HeroCarousel
+                  slides={categoryBanners.map((b, i) => ({
+                    id: b._id || String(i),
+                    bannerId: b._id,
+                    image: b.image || b.mobileImage || "",
+                    mobileImage: b.mobileImage || "",
+                    title: b.title || "",
+                    description: b.subtitle || "",
+                    buttonText: b.linkText || "Shop Now",
+                    buttonLink: b.link || `/category?category=${encodeURIComponent(categoryParam)}`,
+                    textPosition: "left",
+                  }))}
+                  autoPlayInterval={5000}
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/40 to-transparent flex items-center p-6 sm:p-8">
-                  <div className="max-w-md text-white">
-                    {categoryBanners[0].title && (
-                      <h3 className="text-xl sm:text-2xl font-black mb-1 drop-shadow-md">
-                        {categoryBanners[0].title}
-                      </h3>
-                    )}
-                    {categoryBanners[0].subtitle && (
-                      <p className="text-xs sm:text-sm text-white/90 mb-3 drop-shadow">
-                        {categoryBanners[0].subtitle}
-                      </p>
-                    )}
-                    {categoryBanners[0].link && (
-                      <Link href={categoryBanners[0].link}>
-                        <Button size="sm" className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold rounded-xl text-xs">
-                          {categoryBanners[0].linkText || "Shop Now"}
-                        </Button>
-                      </Link>
-                    )}
+              ) : (
+                <div className="relative min-h-[220px] sm:min-h-[280px] md:min-h-[320px] w-full overflow-hidden flex items-center">
+                  <ImageWithFallback
+                    src={
+                      isMobileView && categoryBanners[0].mobileImage
+                        ? categoryBanners[0].mobileImage
+                        : categoryBanners[0].image || categoryBanners[0].mobileImage
+                    }
+                    alt={categoryBanners[0].title || "Special Promotion"}
+                    className="absolute inset-0 w-full h-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/20 flex items-center p-6 sm:p-10">
+                    <div className="max-w-xl text-white">
+                      {categoryBanners[0].title && (
+                        <h3 className="text-2xl sm:text-3xl font-extrabold mb-2 drop-shadow-md">
+                          {categoryBanners[0].title}
+                        </h3>
+                      )}
+                      {categoryBanners[0].subtitle && (
+                        <p className="text-sm sm:text-base text-white/95 mb-4 drop-shadow">
+                          {categoryBanners[0].subtitle}
+                        </p>
+                      )}
+                      {categoryBanners[0].link && (
+                        <Link
+                          href={categoryBanners[0].link}
+                          onClick={() => {
+                            if (categoryBanners[0]._id) {
+                              bannersApi.click(categoryBanners[0]._id).catch(() => {});
+                            }
+                          }}
+                        >
+                          <Button size="sm" className="bg-[var(--primary-color)] hover:bg-orange-600 text-white font-bold rounded-full px-6 h-10 text-sm border-0 shadow-lg">
+                            {categoryBanners[0].linkText || "Shop Now"}
+                          </Button>
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -897,8 +1071,14 @@ function CategoryPageInner() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 items-stretch">
-              {filteredAndSortedProducts.map((product, index) => (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-5 items-stretch">
+                {filteredAndSortedProducts
+                  .slice(
+                    (currentPage - 1) * ITEMS_PER_PAGE,
+                    currentPage * ITEMS_PER_PAGE
+                  )
+                  .map((product, index) => (
                 <div
                   key={product.id}
                   className="bg-card border border-border group overflow-hidden hover:scale-[1.02] transition-all duration-300 rounded-xl shadow-sm hover:shadow-lg flex flex-col"
@@ -972,35 +1152,35 @@ function CategoryPageInner() {
                     />
                   </Link>
 
-                  <div className="p-2.5 flex-1 flex flex-col">
-                    <Badge variant="outline" className="mb-1.5 w-fit text-[9px] border-border text-muted-foreground">
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col">
+                    <Badge variant="outline" className="mb-1.5 w-fit text-xs border-border text-muted-foreground">
                       {product.category}
                     </Badge>
-                    <h3 className="font-semibold text-xs text-foreground mb-1.5 line-clamp-2 min-h-[2rem] leading-tight">
+                    <h3 className="font-semibold text-sm sm:text-base text-foreground mb-1.5 line-clamp-2 min-h-[2.4rem] leading-snug">
                       <Link href={`/products/${product.id}`} className="hover:text-[var(--primary-color)] transition-colors">
                         {product.name}
                       </Link>
                     </h3>
-                    <div className="flex items-center gap-1 mb-2">
-                      <StarRating rating={product.rating} starClassName="size-2.5 sm:size-3" />
-                      <span className="text-[10px] text-muted-foreground">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <StarRating rating={product.rating} starClassName="size-3.5" />
+                      <span className="text-xs sm:text-sm text-muted-foreground">
                         {formatRating(product.rating)} ({product.reviewsCount ?? product.reviews ?? 0})
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-baseline gap-1.5 mb-2 mt-auto">
+                    <div className="flex flex-wrap items-baseline gap-1.5 mb-2.5 mt-auto">
                       {product.originalPrice && product.originalPrice > product.price && (
-                        <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                        <span className="text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                           ↓{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
                         </span>
                       )}
                       {product.originalPrice && product.originalPrice > product.price && (
-                        <span className="text-[11px] text-muted-foreground line-through">AED {product.originalPrice}</span>
+                        <span className="text-xs sm:text-sm text-muted-foreground line-through">AED {product.originalPrice}</span>
                       )}
-                      <span className="text-sm font-extrabold text-foreground">AED {product.price}</span>
+                      <span className="text-base sm:text-lg font-extrabold text-foreground">AED {product.price}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 mt-2">
                       <Button
-                        className="w-full bg-[var(--primary-color)] hover:bg-orange-600 h-7 text-[11px] font-semibold border-0 px-1 truncate"
+                        className="w-full bg-[var(--primary-color)] hover:bg-orange-600 h-8 sm:h-9 text-xs sm:text-sm font-semibold border-0 px-1.5 truncate rounded-lg"
                         disabled={!product.inStock}
                         onClick={async (e) => {
                           e.preventDefault();
@@ -1024,7 +1204,7 @@ function CategoryPageInner() {
                         {product.inStock ? "Add to Cart" : "Out of Stock"}
                       </Button>
                       <Button
-                        className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-7 text-[11px] font-bold border-0 px-2 shadow-sm inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
+                        className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white h-8 sm:h-9 text-xs sm:text-sm font-bold border-0 px-2 shadow-sm inline-flex items-center justify-center text-center leading-none whitespace-nowrap rounded-lg"
                         disabled={!product.inStock}
                         onClick={async (e) => {
                           e.preventDefault();
@@ -1059,11 +1239,117 @@ function CategoryPageInner() {
                   </div>
                 </div>
               ))}
-            </div>
+              </div>
+              <Pagination
+                currentPage={currentPage}
+                totalItems={filteredAndSortedProducts.length}
+                itemsPerPage={ITEMS_PER_PAGE}
+                onPageChange={setCurrentPage}
+                itemLabel="products"
+              />
+            </>
           )}
         </div>
 
       </div>
+
+      {/* Category-Targeted Popup Modal */}
+      {activePopupBanner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 animate-in fade-in duration-300">
+          <div className="relative bg-white dark:bg-stone-900 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden max-w-lg w-full max-h-[90vh] flex flex-col border border-orange-200 dark:border-stone-800">
+            <button
+              type="button"
+              onClick={() => dismissCategoryPopup(activePopupBanner)}
+              className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center font-bold text-lg shadow-md cursor-pointer"
+              aria-label="Close popup"
+            >
+              ×
+            </button>
+            <div className="relative h-48 sm:h-64 w-full bg-stone-100 dark:bg-stone-800 shrink-0">
+              <ImageWithFallback
+                src={
+                  isMobileView && activePopupBanner.mobileImage
+                    ? activePopupBanner.mobileImage
+                    : activePopupBanner.image || activePopupBanner.mobileImage
+                }
+                alt={activePopupBanner.title || "Category Offer"}
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="p-5 sm:p-6 text-center overflow-y-auto">
+              {activePopupBanner.title && (
+                <h3 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-white mb-2">
+                  {activePopupBanner.title}
+                </h3>
+              )}
+              {activePopupBanner.subtitle && (
+                <p className="text-sm text-stone-600 dark:text-stone-300 mb-5 line-clamp-3">
+                  {activePopupBanner.subtitle}
+                </p>
+              )}
+              <Link
+                href={activePopupBanner.link || `/category?category=${encodeURIComponent(categoryParam)}`}
+                onClick={() => {
+                  if (activePopupBanner._id) {
+                    bannersApi.click(activePopupBanner._id).catch(() => {});
+                  }
+                  dismissCategoryPopup(activePopupBanner);
+                }}
+                className="inline-block w-full py-3 px-5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl shadow-lg text-sm sm:text-base transition-colors"
+              >
+                {activePopupBanner.linkText || "Shop Now"}
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Category-Targeted Floating Bottom Corner Ad */}
+      {activeFloatBanner && !activePopupBanner && (
+        <div className="fixed bottom-20 right-3 sm:bottom-6 sm:right-6 z-40 max-w-[calc(100vw-1.5rem)] sm:max-w-xs w-full bg-white dark:bg-stone-900 border border-orange-200 dark:border-stone-800 rounded-2xl shadow-2xl overflow-hidden p-3 animate-in slide-in-from-bottom-5 duration-300">
+          <div className="flex items-center gap-3">
+            <div className="w-16 h-16 rounded-xl overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
+              <ImageWithFallback
+                src={
+                  isMobileView && activeFloatBanner.mobileImage
+                    ? activeFloatBanner.mobileImage
+                    : activeFloatBanner.image || activeFloatBanner.mobileImage
+                }
+                alt={activeFloatBanner.title || "Offer"}
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="text-sm font-bold text-stone-900 dark:text-white truncate">
+                {activeFloatBanner.title || "Exclusive Offer"}
+              </h4>
+              <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 mt-0.5">
+                {activeFloatBanner.subtitle || "Special deal in this category"}
+              </p>
+              <Link
+                href={activeFloatBanner.link || `/category?category=${encodeURIComponent(categoryParam)}`}
+                onClick={() => {
+                  if (activeFloatBanner._id) {
+                    bannersApi.click(activeFloatBanner._id).catch(() => {});
+                  }
+                  dismissCategoryFloat(activeFloatBanner);
+                }}
+                className="inline-block text-xs font-bold text-orange-600 dark:text-orange-400 hover:underline mt-1"
+              >
+                {activeFloatBanner.linkText || "View Deal →"}
+              </Link>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissCategoryFloat(activeFloatBanner)}
+              className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 text-sm font-bold p-1 self-start cursor-pointer"
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Social Share Sheet Modal per Issue 34 */}
       <ShareModal

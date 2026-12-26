@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
 import { bannersApi, productsApi, homePageApi } from "@/services/api";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { MobileHomeView } from "../components/MobileHomeView";
 import { HomePageSectionRenderer } from "../components/HomePageSectionRenderer";
 
 interface HeroSlide {
   id: string;
+  bannerId?: string;
   image: string;
+  mobileImage?: string;
   title: string;
   description: string;
   buttonText: string;
@@ -40,7 +43,7 @@ function mapApiProduct(p: Record<string, unknown>) {
 export function HomePage() {
   const [isMobile, setIsMobile] = useState(false);
   const [sections, setSections] = useState<any[]>([]);
-  const [apiBanners, setApiBanners] = useState<Array<{ _id?: string; image: string; title?: string; subtitle?: string; link?: string; linkText?: string; type?: string; isActive?: boolean }>>([]);
+  const [apiBanners, setApiBanners] = useState<Array<{ _id?: string; image?: string; mobileImage?: string; title?: string; subtitle?: string; link?: string; linkText?: string; type?: string; position?: string; targetPage?: string; targetCategory?: any; targetCategoryName?: string; isActive?: boolean }>>([]);
   const [apiFeatured, setApiFeatured] = useState<Array<{ id: string; name: string; category: string; price: number; originalPrice?: number; image: string; badge?: string; rating: number; reviews: number; inStock?: boolean }>>([]);
   const [activePopupBanner, setActivePopupBanner] = useState<any>(null);
   const [activeFloatBanner, setActiveFloatBanner] = useState<any>(null);
@@ -74,14 +77,27 @@ export function HomePage() {
       });
   }, []);
 
-  const cardBanners = apiBanners.filter(
-    (b) =>
-      b.type !== "popup" &&
-      (!(b as any).position || (b as any).position === "Homepage Hero" || (b as any).placement === "Homepage Hero")
-  );
+  const isHomepageBanner = (b: any) => {
+    if (b.targetPage) {
+      return b.targetPage === "homepage" || b.targetPage === "all";
+    }
+    const pos = String(b.position || b.placement || "").toLowerCase();
+    return !pos || pos === "homepage hero" || pos.startsWith("homepage") || pos.includes("bottom corner");
+  };
+
+  const cardBanners = apiBanners.filter((b) => {
+    if (b.type === "popup" || !isHomepageBanner(b)) return false;
+    // If a banner ONLY has mobileImage (no desktop image), display it on mobile screens only
+    if (!b.image && b.mobileImage && !isMobile) return false;
+    return Boolean(b.image || b.mobileImage);
+  });
 
   const popupBanners = apiBanners.filter(
-    (b) => b.type === "popup" && b.isActive !== false
+    (b) =>
+      b.type === "popup" &&
+      b.isActive !== false &&
+      isHomepageBanner(b) &&
+      (isMobile ? Boolean(b.mobileImage || b.image) : Boolean(b.image))
   );
 
   // Trigger popups based on their configured placement / trigger conditions
@@ -186,19 +202,15 @@ export function HomePage() {
   };
 
   const getPopupImg = (url?: string) => {
-    if (!url) return "/placeholder-image.jpg";
-    const base = (process.env.NEXT_PUBLIC_API_URL || "https://naashyol-backend.onrender.com").replace(/\/+$/, "");
-    if (url.includes("localhost:5000") || url.includes("127.0.0.1:5000")) {
-      return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):5000/i, base);
-    }
-    if (url.startsWith("http://") || url.startsWith("https://")) return url;
-    return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+    const resolved = resolveMediaUrl(url);
+    return resolved || "/placeholder-image.jpg";
   };
 
   const heroSlides: HeroSlide[] = cardBanners.map((b, i) => ({
     id: b._id || String(i),
     bannerId: b._id,
-    image: b.image,
+    image: b.image || b.mobileImage || "",
+    mobileImage: b.mobileImage || "",
     title: b.title ?? "",
     description: b.subtitle ?? "",
     buttonText: b.linkText ?? "Shop Now",
@@ -209,7 +221,7 @@ export function HomePage() {
   const featuredProducts = apiFeatured;
 
   return (
-    <div className="min-h-screen relative overflow-x-clip bg-background dark:bg-transparent">
+    <div className="min-h-screen relative bg-background dark:bg-transparent w-full">
       {/* Background blur accents - hardware accelerated to prevent scroll repaints */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 transform-gpu contain-strict">
         <div className="absolute -left-16 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-stone-300/80 via-orange-200/60 to-transparent blur-3xl dark:opacity-10 will-change-transform" />
@@ -242,7 +254,7 @@ export function HomePage() {
             {/* Popup Image */}
             <div className="relative h-44 xs:h-52 sm:h-64 w-full bg-stone-100 dark:bg-stone-800 shrink-0">
               <img
-                src={getPopupImg(activePopupBanner.image)}
+                src={getPopupImg((isMobile && activePopupBanner.mobileImage) ? activePopupBanner.mobileImage : (activePopupBanner.image || activePopupBanner.mobileImage))}
                 alt={activePopupBanner.title || "Special Offer"}
                 className="w-full h-full object-cover"
                 onError={(e) => {
@@ -289,7 +301,7 @@ export function HomePage() {
           <div className="flex items-center gap-2.5 sm:gap-3">
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
               <img
-                src={getPopupImg(activeFloatBanner.image)}
+                src={getPopupImg((isMobile && activeFloatBanner.mobileImage) ? activeFloatBanner.mobileImage : (activeFloatBanner.image || activeFloatBanner.mobileImage))}
                 alt={activeFloatBanner.title || "Offer"}
                 className="w-full h-full object-cover"
               />
